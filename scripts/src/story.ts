@@ -378,7 +378,7 @@ async function late() {
   await waitUntil(due + factory.delays.grace + 1);
   await vault.send(fourth, "ask for a verdict on a paid loan", "confirmOverdue", [Rank.Senior]);
   await vault.crankUntil(async () => (await vault.state()) === State.Open);
-  assert((await vault.get<number>("refusedAt", [fourth.address, false])) > 0, "the answer is no");
+  assert((await vault.get<number>("refusedAt", [fourth.address, true])) > 0, "the answer is no");
   await vault.send(fund, "ask to close the empty position", "requestClose", [Rank.Senior, fourth.address]);
   await vault.crankUntil(async () => !(await vault.get<Position>("position", [Rank.Senior, fourth.address])).admitted);
 }

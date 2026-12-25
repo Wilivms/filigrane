@@ -367,6 +367,8 @@ export class Demo {
     calm: this.calm.address,
     votes: this.votes.map((v) => v.address),
     sale: this.sale.address,
+    /** Accounts of the open vault that the page can read as. Lender A and Lender B are rivals in it. */
+    readers: Object.fromEntries(Object.entries(this.readers()).map(([role, actor]) => [role, actor.address])),
   });
 
   /** Every vault of the demo. The site and the server treat the others as made by visitors. */
