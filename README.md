@@ -46,6 +46,23 @@ Yes. Lenders would see each other's book, and traders could target the fund's li
 
 **Built with Zama:** ERC-7984 confidential tokens, `FHE.select` for all-or-nothing loans, `FHE.mulDiv` for encrypted fees, per-user decryption, and KMS-verified public results.
 
+## Try it alone, in a few minutes
+
+Press **Lender** or **Fund** on the site and create an account with a passkey. There is nothing to install, and test money is included. One passkey gives two accounts, so one person can play the whole story:
+
+1. **Fund:** open a vault, deposit collateral, send an offer to your own lender account. Choose a term of a few minutes.
+2. **Lender:** accept it. Once the due date has passed, prove it, open the sale, bid, and collect your share.
+
+A normal wallet works too. The [Attack page](https://filigrane-nu.vercel.app/#attack) lets anyone try to break in.
+
+## Who is looking stays private too
+
+Encryption hides the amounts, not the visitor. The servers that answer a site see the internet address of a lender and the vaults it asks about. With the **private connection** on, every request of the page goes through the [Nym mixnet](https://nym.com): chain readings, encryption, decryption, and the transactions of a passkey account.
+
+- **Nothing falls back.** If the mixnet is down, requests fail. A content security policy also makes the browser refuse any direct connection to these servers.
+- **Check it yourself.** The Attack page shows the address a server sees, the route of every request, and the time each kind takes.
+- **Limits:** a browser wallet sends its own transactions outside it, and the site's host still sees who opens the page. See [SECURITY.md](SECURITY.md).
+
 ## What it does not solve
 
 - We can't see debt that a fund hides. We make declaring it worthwhile and assume a hidden minimum.
@@ -64,8 +81,9 @@ All known limits are in [SECURITY.md](SECURITY.md).
 1. An independent audit. None has been made.
 2. A pilot with one fund and its real lenders, to set the ratios and the delays.
 3. The opening of the Zama Protocol on BNB Smart Chain mainnet, [planned for 2027](https://theblock.co/news/ecosystems/2026-12-15-zama-expands-beyond-ethereum-with-confidential-tokens-bnb-chain-targets-2027-mainnet-launch-455300), and a confidential dollar there. On 25 December 2026, the [official registry](https://github.com/zama-ai/protocol-registry) listed none on that chain.
-4. A [relayer API key](https://docs.zama.org/protocol/sdk/guides/relayer-api-keys.md) kept on a server, never in the page, and a paid RPC endpoint.
-5. Several independent operators for the public steps. Anyone can already run them.
+4. Passkey accounts as smart accounts, with a way to recover them. Today the page holds the key in memory while it is open.
+5. A [relayer API key](https://docs.zama.org/protocol/sdk/guides/relayer-api-keys.md) kept on a server, never in the page, and a paid RPC endpoint.
+6. Several independent operators for the public steps. Anyone can already run them.
 
 ## Run it
 
