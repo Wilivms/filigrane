@@ -10,6 +10,7 @@
     "export": "tsx src/export.ts",
     "crank": "tsx src/crank.ts",
     "story": "tsx src/story.ts",
+    "seed": "tsx src/seed.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {

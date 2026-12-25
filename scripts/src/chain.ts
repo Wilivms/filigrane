@@ -22,7 +22,7 @@ export type Handle = Hex;
 export const ZERO_HANDLE: Handle = `0x${"0".repeat(64)}`;
 
 export const chainId = Number(process.env.CHAIN_ID ?? 97);
-const local = chainId === 31337;
+export const local = chainId === 31337;
 const rpcUrl = process.env.RPC_URL ?? (local ? "http://127.0.0.1:8545" : "https://bsc-testnet-rpc.publicnode.com");
 const chain = local ? foundry : bscTestnet;
 const transport = http(rpcUrl, { retryCount: 5, retryDelay: 500 });
@@ -45,6 +45,9 @@ const zamaLocalStack = {
   verifyingContractAddressInputVerification: "0x6189F6c0c3E40B4a3c72ec86262295D78d845297",
   verifyingContractAddressDecryption: "0xEaaA2FC6BC259dF015Aa7Dc8e59e0B67df622721",
 } as const;
+
+/** The public RPC spreads requests over several nodes, so a few more blocks avoid reading an older state. */
+export const confirm = (hash: Hex) => client.waitForTransactionReceipt({ hash, confirmations: local ? 1 : 4 });
 
 /** One account of the test phrase, with its own wallet and its own decryption permits. */
 export class Actor {
@@ -85,7 +88,7 @@ export class Actor {
     const request = { address, abi: contractAbi, functionName, args, account: this.wallet.account } as const;
     const estimate = await client.estimateContractGas(request as never);
     const hash = await this.wallet.writeContract({ ...request, chain, gas: (estimate * 13n) / 10n } as never);
-    const receipt = await client.waitForTransactionReceipt({ hash });
+    const receipt = await confirm(hash);
     if (receipt.status !== "success") throw new Error(`${functionName} reverted: ${hash}`);
     return receipt;
   }

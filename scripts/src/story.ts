@@ -11,23 +11,18 @@
  */
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { parseEther, type Address, type Hex, type TransactionReceipt } from "viem";
-import { abi, Actor, chainId, client, decryptPublic, deployment, events, now, sleep, vaultAbi, view, waitUntil, type Handle } from "./chain.js";
+import { type Address, type Hex, type TransactionReceipt } from "viem";
+import { abi, Actor, chainId, decryptPublic, deployment, events, local, now, sleep, vaultAbi, view, waitUntil, type Handle } from "./chain.js";
 import { crankVault, Rank, State, type Position } from "./crank.js";
 import { path } from "./paths.js";
+import * as supply from "./supply.js";
 
-const local = chainId === 31337;
+const { assetAbi } = supply;
 const factory = deployment.factories.demo;
 const cash: Address = factory.cash;
 const assets: { token: Address; ltv: number[] }[] = factory.assets;
 const factoryAbi = abi("FiligraneFactory");
-const assetAbi = abi("TestAsset");
-const wrapperAbi = abi("ERC7984ERC20Wrapper");
 const shockAbi = abi("ShockFeed");
-const erc20Abi = [
-  { type: "function", name: "mint", stateMutability: "nonpayable", inputs: [{ type: "address" }, { type: "uint256" }], outputs: [] },
-  { type: "function", name: "approve", stateMutability: "nonpayable", inputs: [{ type: "address" }, { type: "uint256" }], outputs: [{ type: "bool" }] },
-] as const;
 
 const DONE = 1n;
 const NOT_COVERED = 2n;
@@ -69,30 +64,15 @@ async function freshBorrower(name: string, used: Address[]) {
 }
 
 async function giveGas(actor: Actor) {
-  const wanted = parseEther(local ? "1" : "0.004");
-  const balance = await client.getBalance({ address: actor.address });
-  if (balance >= wanted / 2n) return;
-  const hash = await operator.wallet.sendTransaction({ to: actor.address, value: wanted - balance });
-  await client.waitForTransactionReceipt({ hash });
-  note(`gas for ${actor.name}`, operator.name, hash);
+  const hash = await supply.giveGas(operator, actor);
+  if (hash) note(`gas for ${actor.name}`, operator.name, hash);
 }
 
-async function giveCash(actor: Actor, amount: bigint) {
-  if (local) {
-    const r = await actor.send(cash, assetAbi, "mint", [actor.address, amount]);
-    return note("get cash", actor.name, r.transactionHash);
-  }
-  const underlying = await view<Address>(cash, wrapperAbi, "underlying");
-  await actor.send(underlying, erc20Abi as never, "mint", [actor.address, amount]);
-  await actor.send(underlying, erc20Abi as never, "approve", [cash, amount]);
-  const r = await actor.send(cash, wrapperAbi, "wrap", [actor.address, amount]);
-  note("wrap test dollars into cUSDC", actor.name, r.transactionHash);
-}
+const giveCash = async (actor: Actor, amount: bigint) =>
+  note(local ? "get cash" : "wrap test dollars into cUSDC", actor.name, await supply.giveCash(actor, amount));
 
-async function approve(actor: Actor, token: Address, vault: Address) {
-  const r = await actor.send(token, assetAbi, "setOperator", [vault, (await now()) + 7 * 86_400]);
-  note("let the vault move the token", actor.name, r.transactionHash);
-}
+const approve = async (actor: Actor, token: Address, vault: Address) =>
+  note("let the vault move the token", actor.name, await supply.approve(actor, token, vault));
 
 const balance = async (actor: Actor, token: Address) => {
   const handle = await view<Handle>(token, assetAbi, "confidentialBalanceOf", [actor.address]);
