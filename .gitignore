@@ -7,5 +7,6 @@ node_modules/
 .env.*
 !.env.example
 .DS_Store
+deployments/31337.*
+deployments/story-31337.json
 app/dist/
-app/node_modules/

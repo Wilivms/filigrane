@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.27;
+
+import {externalEuint64} from "encrypted-types/EncryptedTypes.sol";
+import {IVaultErrors} from "../src/interfaces/IVaultErrors.sol";
+import "./utils/VaultTest.sol";
+
+/// @dev Price feeds: decimals, staleness, and what still works when a feed stops.
+contract PricesTest is VaultTest {
+    function _stop(uint256 i) internal {
+        feeds[i].freeze(block.timestamp);
+        vm.warp(block.timestamp + 1 days + 1);
+    }
+
+    function test_decimals_are_normalised() public {
+        (uint128 price, bool fresh) = vault.priceOf(0);
+        assertEq(price, 1e9);
+        assertTrue(fresh);
+        // 1 BTC with 8 decimals at 49,459.94: 494.5994 cash units per asset unit.
+        AssetConfig[3] memory a = _assets();
+        a[0].token = new TestAsset("BTC", "BTC", 8);
+        a[0].feed = new MockFeed(8, 4_945_994_221_140);
+        a[1].token = new TestAsset("ETH", "ETH", 6);
+        a[1].feed = new MockFeed(18, 1_564.5e18);
+        FiligraneFactory f = new FiligraneFactory(cash, a, _delays());
+        FiligraneVault v = FiligraneVault(f.createVault());
+        (price,) = v.priceOf(0);
+        assertEq(price, 494_599_422_114);
+        (price,) = v.priceOf(1);
+        assertEq(price, 1_564.5e9);
+    }
+
+    function test_new_risk_ignores_a_stopped_asset() public {
+        _stop(0);
+        assertEq(_outcome(_lend(L1, 160 * M + 1)), NOT_COVERED); // two assets left: 160
+        assertEq(_outcome(_lend(L1, 160 * M)), DONE);
+        assertEq(_outcome(_withdraw(1, 1)), NOT_COVERED);
+        assertEq(_outcome(_withdraw(0, 100 * M)), DONE); // it counted for nothing
+    }
+
+    function test_collateral_is_never_trapped_without_debt() public {
+        for (uint256 i; i < 3; i++) {
+            feeds[i].setBroken(true);
+        }
+        for (uint8 i; i < 3; i++) {
+            assertEq(_outcome(_withdraw(i, 100 * M)), DONE);
+        }
+    }
+
+    function test_no_outside_loan_on_a_stopped_asset() public {
+        uint256 id = _propose(Rank.Junior, X1, 0, uint40(block.timestamp + 60 days), 0);
+        _stop(0);
+        (externalEuint64 h, bytes memory p) = _enc(X1, M);
+        _fails(IVaultErrors.StalePrice.selector, X1, abi.encodeCall(vault.register, (id, h, p)));
+    }
+
+    function test_no_shortfall_on_an_old_price() public {
+        _twoLoans();
+        _setPrice(45);
+        _stop(1);
+        _fails(IVaultErrors.StalePrice.selector, L1, abi.encodeCall(vault.reportShortfall, ()));
+        _fails(IVaultErrors.StalePrice.selector, L1, abi.encodeCall(vault.checkCoverage, ()));
+    }
+
+    function test_repayment_and_due_dates_work_without_prices() public {
+        _twoLoans();
+        for (uint256 i; i < 3; i++) {
+            feeds[i].setBroken(true);
+        }
+        assertEq(_outcome(_repay(Rank.Senior, L1, ALL)), DONE);
+        vm.warp(due);
+        assertTrue(_reportOverdue(Rank.Senior, L2));
+        vm.warp(block.timestamp + 1 days);
+        _send("confirmOverdue", L2, abi.encodeCall(vault.confirmOverdue, (Rank.Senior, L2)));
+        assertTrue(_verdict());
+        _sell(250 * M, 245 * M); // minimum from the last known price
+        assertEq(uint256(vault.state()), uint256(State.Settled));
+    }
+
+    /// If a feed dies high while the asset is worthless, the minimum keeps falling until someone buys.
+    function test_a_dead_feed_cannot_block_the_sale() public {
+        _twoLoans();
+        _setPrice(45);
+        assertTrue(_declareShortfall());
+        for (uint256 i; i < 3; i++) {
+            feeds[i].setBroken(true);
+        }
+        for (uint256 i; i < 8; i++) {
+            _tallyBids();
+        }
+        (,,, uint256 minimum,,,,) = vault.sale();
+        assertEq(minimum, 62); // 0.62% of 135 = 0.84
+        _sell(1 * M, 2 * M);
+        assertEq(uint256(vault.state()), uint256(State.Settled));
+    }
+
+    function test_bad_answers_are_never_fresh() public {
+        int256[2] memory bad = [int256(0), -1];
+        for (uint256 i; i < 2; i++) {
+            feeds[0].set(bad[i]);
+            (uint128 price, bool fresh) = vault.priceOf(0);
+            assertFalse(fresh);
+            assertEq(price, 1e9); // last valid price
+        }
+        feeds[0].set(1e8);
+        feeds[0].freeze(block.timestamp + 1); // from the future
+        (, bool ok) = vault.priceOf(0);
+        assertFalse(ok);
+    }
+
+    /// `try` does not catch these two: the call must be made by hand.
+    function test_a_feed_that_disappears_does_not_lock_the_vault() public {
+        _lend(L1, 10 * M);
+        bytes[2] memory code = [bytes(""), hex"60206000f3"]; // no code, then an answer of 32 bytes only
+        for (uint256 i; i < 2; i++) {
+            vm.etch(address(feeds[0]), code[i]);
+            (uint128 price, bool fresh) = vault.priceOf(0);
+            assertFalse(fresh);
+            assertEq(price, 1e9);
+            assertEq(_outcome(_repay(Rank.Senior, L1, M)), DONE);
+        }
+    }
+
+    function test_bad_settings_are_refused() public {
+        AssetConfig[3] memory a = _assets();
+        a[0].ltv = [50, 80, 20];
+        _expectBadConfig(a, _delays());
+        a = _assets();
+        a[0].tiers = [200 * M, 100 * M, 800 * M];
+        _expectBadConfig(a, _delays());
+        a = _assets();
+        a[1].token = a[0].token;
+        _expectBadConfig(a, _delays());
+        a = _assets();
+        a[2].token = cash;
+        _expectBadConfig(a, _delays());
+        a = _assets();
+        feeds[2].setBroken(true);
+        _expectBadConfig(a, _delays());
+        feeds[2].setBroken(false);
+        Delays memory d = _delays();
+        d.grace = 0;
+        _expectBadConfig(a, d);
+    }
+
+    function _expectBadConfig(AssetConfig[3] memory a, Delays memory d) internal {
+        FiligraneFactory f = new FiligraneFactory(cash, a, d);
+        vm.expectRevert(IVaultErrors.InvalidConfig.selector);
+        f.createVault();
+    }
+
+    function test_one_vault_per_borrower() public {
+        assertEq(factory.vaultOf(FUND), address(vault));
+        vm.prank(FUND);
+        vm.expectRevert(abi.encodeWithSelector(FiligraneFactory.VaultExists.selector, address(vault)));
+        factory.createVault();
+        vm.prank(OUTSIDER);
+        address other = factory.createVault();
+        assertEq(FiligraneVault(other).borrower(), OUTSIDER);
+        assertEq(factory.vaults().length, 2);
+    }
+}

@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.27;
+
+import "./utils/VaultTest.sol";
+
+import {console2} from "forge-std/console2.sol";
+
+/// @dev HCU limits with every seat taken, contract sizes, the clock, and the README example.
+contract LimitsTest is VaultTest {
+    function _senior(uint256 i) internal pure returns (address) {
+        return address(uint160(0x4001 + i));
+    }
+
+    function _junior(uint256 i) internal pure returns (address) {
+        return address(uint160(0x5001 + i));
+    }
+
+    /// `_send` checks 20M HCU and 5M depth on each call. This runs every function with 8 lenders per rank.
+    function test_limits_with_full_ranks_and_sixteen_bids() public {
+        for (uint256 i; i < 8; i++) {
+            if (i > 3) _fund(_senior(i), 1000 * M);
+            if (i > 2) _fund(_junior(i), 1000 * M);
+            assertEq(_outcome(_lendAt(_senior(i), 12 * M, 200, due)), DONE);
+            assertEq(_outcome(_registerAt(_junior(i), uint8(i % 3), 10 * M, 200, due)), DONE);
+        }
+        _request(10, 100);
+        for (uint256 i; i < 8; i++) {
+            _vote(_senior(i), 90);
+        }
+        assertTrue(_endVote());
+        for (uint256 i; i < 8; i++) {
+            assertEq(_claim(Rank.Senior, _senior(i)), 12_362_400);
+        }
+        assertTrue(_holds());
+
+        _addCash(3 * M);
+        _withdrawCash(1 * M);
+        _withdraw(1, 5 * M);
+        _repay(Rank.Senior, _senior(7), M);
+        _repay(Rank.Junior, _junior(7), ALL);
+        _release(_junior(7));
+        _close(Rank.Junior, _junior(7));
+        _registerAt(_junior(7), 1, 10 * M, 0, due);
+        _repay(Rank.Junior, _junior(1), ALL);
+        _release(_junior(1));
+        _close(Rank.Junior, _junior(1));
+        _offer(_junior(4), _junior(1), 9 * M);
+        assertEq(_outcome(_buy(_junior(1), _junior(4), 9 * M, 9 * M)), DONE);
+
+        vm.warp(due);
+        assertTrue(_reportOverdue(Rank.Senior, _senior(0)));
+        _setPrice(30);
+        assertTrue(_declareShortfall());
+        for (uint256 i; i < 16; i++) {
+            address b = address(uint160(0x9000 + i));
+            _fund(b, 1000 * M);
+            _invite(i < 8 ? _senior(i) : _junior(i - 8), b);
+            assertEq(_outcome(_bid(b, uint64(75 + i) * M)), DONE);
+        }
+        _tallyBids();
+        _settle();
+        for (uint256 i; i < 16; i++) {
+            _settleBid(1, address(uint160(0x9000 + i)));
+        }
+        for (uint256 i; i < 8; i++) {
+            _collect(Rank.Senior, _senior(i));
+            if (i != 4) _collect(Rank.Reserve, _junior(i));
+        }
+        assertEq(_cashOf(address(uint160(0x900F))), 910 * M); // the best bid, 90
+        assertLe(_cashOf(address(vault)), 20);
+        console2.log("highest HCU  ", peakTxName, peakTx);
+        console2.log("highest depth", peakDepthName, peakDepth);
+    }
+
+    function test_ninth_lender_is_refused() public {
+        for (uint256 i; i < 8; i++) {
+            _propose(Rank.Senior, _senior(i), 0, due, 0);
+        }
+        vm.prank(FUND);
+        vm.expectRevert();
+        vault.admitLender(Rank.Senior, _senior(8));
+    }
+
+    /// The whole flow, for each day from today to 31 days ahead.
+    function test_clock_from_today_to_31_days_ahead() public {
+        uint256 start = block.timestamp;
+        for (uint256 day; day <= 31; day++) {
+            uint256 snapshot = vm.snapshotState();
+            vm.warp(start + day * 1 days);
+            due = uint40(block.timestamp + 40 days);
+            _lendAt(L1, 100 * M, 100, due);
+            _lendAt(L2, 50 * M, 100, due);
+            _registerAt(X1, 0, 50 * M, 100, due);
+            _repay(Rank.Senior, L1, 11 * M);
+            assertEq(_claim(Rank.Senior, L1), 90 * M);
+            uint256 middle = vm.snapshotState();
+            // Ending 1: the price falls.
+            _setPrice(40);
+            assertTrue(_declareShortfall());
+            _sell(115 * M, 110 * M);
+            assertEq(uint256(vault.state()), uint256(State.Settled));
+            vm.revertToState(middle);
+            // Ending 2: the due date is missed.
+            vm.warp(due);
+            assertTrue(_reportOverdue(Rank.Senior, L1));
+            vm.warp(block.timestamp + 1 days);
+            _send("confirmOverdue", L1, abi.encodeCall(vault.confirmOverdue, (Rank.Senior, L1)));
+            assertTrue(_verdict());
+            vm.revertToState(snapshot);
+        }
+    }
+
+    /// README example: five lenders, a 35% fall held by the reserve, then a 50% fall and a sale.
+    function test_readme_example() public {
+        address[5] memory l = [L1, L2, L3, L4, address(0x4005)];
+        _fund(l[4], 1000 * M);
+        for (uint256 i; i < 5; i++) {
+            _lend(l[i], 30 * M);
+        }
+        _register(X1, 0, 50 * M);
+        _setPrice(65);
+        assertEq(_outcome(_lend(L1, 1)), NOT_COVERED); // short without the reserve
+        assertFalse(_declareShortfall());
+        assertEq(uint256(vault.state()), uint256(State.Open));
+        _setPrice(50);
+        assertTrue(_declareShortfall());
+        _sell(145 * M, 140 * M);
+        for (uint256 i; i < 5; i++) {
+            _collect(Rank.Senior, l[i]);
+            assertEq(_cashOf(l[i]), 1000 * M);
+        }
+        _collect(Rank.Reserve, X1);
+        assertEq(_cashOf(X1), 955 * M);
+    }
+}

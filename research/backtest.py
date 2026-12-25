@@ -38,6 +38,14 @@ def reserve(share, slippage=.05):
                     alerts += 1; sales += end is not None; back += 1 if end is None else min(X, max(0, end - d)) / X
         print(f"  {name}: reserve {share:.0%} -> {sales / alerts:.0%} of alerts end in a sale, second rank recovers {back / alerts:.0%}")
 
+def haircuts():
+    """First haircut tier of each asset: what it was still worth at its worst within 48 hours, 99.9% of the time.
+    48 hours cover the 1-day grace period, the proofs and a 6-hour sale round."""
+    for a in ("BTC", "ETH", "BNB"):
+        worst = sorted(min(S[a][i + 1:i + 9]) / S[a][i] for i in range(N - 8))
+        print(f"  {a}: worst value within 48 hours, 99.9% of the time: {worst[int(.001 * len(worst))]:.2f}")
+
 if __name__ == "__main__":
     a, p = shared_vs_separate(); print(f"30-day periods with at least one seizure: separate lenders {a:.1f} %, shared vault {p:.1f} %")
     reserve(0); reserve(.2)
+    print("haircuts"); haircuts()

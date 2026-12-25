@@ -4,7 +4,7 @@
 
 **One encrypted collateral vault that rival lenders can share without seeing each other.**
 
-> **Status: prototype.** The contract runs in local tests only. It is not deployed and not audited.
+> **Status: testnet version, not deployed yet.** The contracts pass their local tests. They are not audited by a professional firm.
 
 ## The problem
 
@@ -19,12 +19,12 @@ Sharing the data would fix this, but no lender wants to show its book to competi
 
 All the collateral sits in one vault. The contract does the math on encrypted amounts.
 
-1. **Borrow.** A loan goes through only if first-rank lenders stay covered. Otherwise, no money moves.
+1. **Borrow.** Each loan has an encrypted interest and a due date. It goes through only if first-rank lenders stay covered. Otherwise, no money moves.
 2. **Declare outside debt.** An outside lender who registers a new loan gets second rank on the collateral. 20% of that loan stays in the vault as a safety reserve.
 3. **Ask for an exception.** The fund offers an encrypted fee to borrow up to about 11% more. Each lender secretly sets its minimum. Only yes or no comes out.
-4. **Survive a crash.** The reserve delays a forced sale. If it isn't enough, sealed bids open and the contract pays everyone in a fixed order.
+4. **Survive a crash.** The reserve delays a forced sale. If it isn't enough, or if a due date is missed, sealed bids open and the contract pays everyone in a fixed order.
 
-**Example** ([tested](contracts/test/Filigrane.t.sol), `test_exemple_du_readme`): five lenders share a vault and an outside lender adds 50. Prices drop 35%: the reserve holds and nothing is sold. Prices drop 50%: the vault sells, all five first-rank lenders are repaid in full, and the outside lender loses 45 of its 50. No lender ever saw another's loan.
+**Example** ([tested](contracts/test/Limits.t.sol), `test_readme_example`): five lenders share a vault and an outside lender adds 50. Prices drop 35%: the reserve holds and nothing is sold. Prices drop 50%: the vault sells, all five first-rank lenders are repaid in full, and the outside lender loses 45 of its 50. No lender ever saw another's loan.
 
 ## Would it break if the data were public?
 
@@ -32,7 +32,7 @@ Yes. Lenders would see each other's book, and traders could target the fund's li
 
 | | Can see |
 |---|---|
-| **Lender** | its own loan, and whether the vault is covered |
+| **Lender** | its own loan, and whether first-rank lenders are covered |
 | **Fund** | its collateral and its own debts |
 | **Invited bidder** | the collateral, only at default |
 | **Public** | addresses, votes cast (not their content), yes/no results, and totals per rank at default |
@@ -48,15 +48,46 @@ Yes. Lenders would see each other's book, and traders could target the fund's li
 
 - We can't see debt that a fund hides. We make declaring it worthwhile and assume a hidden minimum.
 - A fund can add friendly lenders to help guess who refused an exception. They can never force a yes.
-- Asset prices come from an oracle, which must be trusted.
+- An outside lender is not protected if the fund lends to itself through friends at the same rank.
+- Asset prices come from Chainlink, which must be trusted.
+
+All known limits are in [SECURITY.md](SECURITY.md).
 
 ## Run it
+
+You need [Foundry](https://getfoundry.sh), Node.js 22 or later, and Python 3.
 
 ```bash
 cd contracts
 forge soldeer install
-forge test --isolate
-python3 -I ../research/backtest.py   # reproduces the figures above
+forge test --isolate                    # --isolate measures the HCU limits per transaction
+python3 -I ../research/backtest.py      # reproduces the figures above
 ```
+
+The whole story, with real transactions on a local node:
+
+```bash
+anvil                                   # in another terminal
+cd contracts
+export CHAIN_ID=31337 TESTNET_MNEMONIC="test test test test test test test test test test test junk"
+forge script script/LocalStack.s.sol    # Zama Protocol, cleartext test version
+cast rpc anvil_setCode 0x7109709ECfa91a80626fF3989D68f67F5b1DD12D 0x00   # that version calls Foundry's test address
+forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
+cd ../scripts && npm ci
+npm run export -- 31337
+npm run story
+```
+
+On BSC testnet, `npm run keys` creates a test key in `.env` and prints the address to fund. `npm run crank` then does the steps that anyone can do, for every vault.
+
+## Find your way
+
+| | |
+|---|---|
+| [docs/SPEC.md](docs/SPEC.md) | rules, design decisions, limits |
+| [docs/FRONT.md](docs/FRONT.md) | everything needed to build a front |
+| [SECURITY.md](SECURITY.md) | attacks closed, with their tests, and known limits |
+| [contracts/](contracts) | contracts, tests, deployment |
+| [scripts/](scripts) | keys, crank, end-to-end story |
 
 *Backtest: 7 assets, Chainlink prices on BNB Chain, June 2021 to December 2026, 60% loan-to-value.*
