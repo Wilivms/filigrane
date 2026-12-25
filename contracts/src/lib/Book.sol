@@ -5,7 +5,7 @@ import {FHE, ebool, euint8, euint64} from "@fhevm/solidity/lib/FHE.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {IVaultEvents} from "../interfaces/IVaultEvents.sol";
-import {ASSETS, Kind, Operation, Position, Rank, State, VaultState} from "../VaultTypes.sol";
+import {ASSETS, Kind, NO_ASSET, Operation, Position, Rank, State, VaultState} from "../VaultTypes.sol";
 
 /// @title Shared bookkeeping: who can read what, transfers, and the outcome of each encrypted operation.
 library Book {
@@ -95,8 +95,31 @@ library Book {
         euint64 amount,
         ebool covered,
         ebool filled
-    ) internal returns (uint256 id) {
-        euint8 outcome = FHE.select(covered, FHE.select(filled, FHE.asEuint8(1), FHE.asEuint8(3)), FHE.asEuint8(2));
+    ) internal returns (uint256) {
+        return _store(s, kind, NO_ASSET, actor, counterparty, amount, _outcome(covered, filled));
+    }
+
+    /// @notice Same for a move of collateral by the borrower: the amount is in units of asset `i`.
+    function recordCollateral(VaultState storage s, Kind kind, uint8 i, euint64 amount, ebool covered, ebool filled)
+        internal
+        returns (uint256)
+    {
+        return _store(s, kind, i, s.borrower, address(0), amount, _outcome(covered, filled));
+    }
+
+    function _outcome(ebool covered, ebool filled) private returns (euint8) {
+        return FHE.select(covered, FHE.select(filled, FHE.asEuint8(1), FHE.asEuint8(3)), FHE.asEuint8(2));
+    }
+
+    function _store(
+        VaultState storage s,
+        Kind kind,
+        uint8 asset,
+        address actor,
+        address counterparty,
+        euint64 amount,
+        euint8 outcome
+    ) private returns (uint256 id) {
         FHE.allowThis(outcome);
         FHE.allow(outcome, actor);
         share(amount, actor);
@@ -105,8 +128,8 @@ library Book {
             FHE.allow(amount, counterparty);
         }
         id = s.operations.length;
-        s.operations.push(Operation(kind, actor, counterparty, uint40(block.timestamp), amount, outcome));
-        emit IVaultEvents.OperationRecorded(id, kind, actor, counterparty, amount, outcome);
+        s.operations.push(Operation(kind, asset, actor, counterparty, uint40(block.timestamp), amount, outcome));
+        emit IVaultEvents.OperationRecorded(id, kind, actor, counterparty, asset, amount, outcome);
     }
 
     // ---------------------------------------------------------------- proofs

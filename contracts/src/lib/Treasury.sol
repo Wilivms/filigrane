@@ -19,7 +19,7 @@ library Treasury {
         euint64 moved = Book.pull(s.assets[i].token, s.borrower, address(this), Risk.fitCollateral(held, asked));
         held = FHE.add(held, moved);
         Book.setCollateral(s, i, held, Risk.vaultWeight(s, i, held));
-        return Book.record(s, Kind.Deposit, s.borrower, address(0), moved, FHE.asEbool(true), FHE.eq(moved, asked));
+        return Book.recordCollateral(s, Kind.Deposit, i, moved, FHE.asEbool(true), FHE.eq(moved, asked));
     }
 
     /// @notice All or nothing: refused if the vault holds less, or if senior claims would not stay covered.
@@ -41,7 +41,7 @@ library Treasury {
         weight = FHE.select(covered, weight, s.weight[i]);
         Book.setCollateral(s, i, FHE.sub(held, x), weight);
         euint64 moved = Book.push(s.assets[i].token, s.borrower, x);
-        return Book.record(s, Kind.Withdraw, s.borrower, address(0), moved, covered, FHE.eq(moved, asked));
+        return Book.recordCollateral(s, Kind.Withdraw, i, moved, covered, FHE.eq(moved, asked));
     }
 
     /// @dev Coverage if the weight of asset `i` became `weight`.

@@ -51,7 +51,7 @@ Each one has a test in `contracts/test/`, almost all in `Attacks.t.sol`. Do not 
 
 **Privacy**
 
-- Addresses, dates, and the kind of each operation are public. So is the number of lenders.
+- Addresses, dates, the kind of each operation and the collateral asset it moves are public. So is the number of lenders.
 - Rank totals and the best bid plus the cash of the vault become public at default. With one lender in a rank, its total is its claim.
 - Every loan attempt tells its lender one bit about the headroom, and every private check tells all lenders one bit about coverage. With many prices and time, that narrows the total down.
 - Friends of the fund among the lenders still weaken the anonymity of a refusal to an exception.

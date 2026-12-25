@@ -7,11 +7,13 @@ import {Kind, Rank, State} from "../VaultTypes.sol";
 /// @notice Every event of a vault. Amounts are always encrypted handles, except the public results of a sale.
 interface IVaultEvents {
     /// @notice One encrypted operation. `actor` and `counterparty` can decrypt `amount` and `outcome`.
+    ///         `amount` is in units of collateral `asset`, or in cash if `asset` is 255.
     event OperationRecorded(
         uint256 indexed id,
         Kind indexed kind,
         address indexed actor,
         address counterparty,
+        uint8 asset,
         euint64 amount,
         euint8 outcome
     );

@@ -98,7 +98,7 @@ An event that carries an amount carries the same handle. A value that is still z
 
 **A refused loan or withdrawal succeeds onchain and moves zero.** If it reverted, everyone would learn something about the vault. The receipt is therefore never enough. After each encrypted operation:
 
-1. Read the event `OperationRecorded(id, kind, actor, counterparty, amount, outcome)` in the receipt.
+1. Read the event `OperationRecorded(id, kind, actor, counterparty, asset, amount, outcome)` in the receipt.
 2. Decrypt `outcome` and `amount` with the connected wallet, on the vault address.
 3. Show the result:
 
@@ -107,6 +107,8 @@ An event that carries an amount carries the same handle. A value that is still z
 | 1 | Done. `amount` is what moved | "Done" |
 | 2 | Refused by the coverage rule. Nothing moved | "Refused: senior lenders would not stay covered" |
 | 3 | Refused: the amount was not available. Nothing moved | "Refused: the amount is not available" |
+
+`asset` gives the unit of `amount`. For `Deposit` and `Withdraw`, it is the collateral asset (0, 1 or 2) and `amount` is in units of that token. For every other kind it is 255 and `amount` is in cUSDC. `asset` is public, and it was already: the call and the transfer of the token both show it.
 
 Until step 2 is over, show "Checking the private result", never "Success".
 
@@ -235,7 +237,7 @@ Someone has to send the steps that follow a public answer. `npm run crank` in `s
 | Event | Meaning |
 |---|---|
 | `VaultCreated(borrower, vault)` | from the factory |
-| `OperationRecorded(id, kind, actor, counterparty, amount, outcome)` | an encrypted operation, done or refused |
+| `OperationRecorded(id, kind, actor, counterparty, asset, amount, outcome)` | an encrypted operation, done or refused |
 | `StateChanged(state)` | |
 | `LenderAdmitted`, `TermsProposed`, `TermsCancelled`, `CloseRequested`, `PositionClosed` | lenders and loans |
 | `PositionOffered`, `OfferCancelled` | resale. An offer deleted by a new loan emits nothing: read `offerOf` |

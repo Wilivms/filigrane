@@ -7,6 +7,8 @@ import {IPriceFeed} from "./interfaces/IPriceFeed.sol";
 
 /// @dev Number of collateral assets in every vault.
 uint256 constant ASSETS = 3;
+/// @dev Asset id of an operation that moves cash.
+uint8 constant NO_ASSET = type(uint8).max;
 /// @dev Most lenders per rank, so that every loop stays under the HCU limits.
 uint256 constant MAX_LENDERS = 8;
 /// @dev Most bids in a sale round, so that the tally stays under the HCU limits. Each lender can invite an equal part.
@@ -124,6 +126,7 @@ struct Terms {
 
 struct Operation {
     Kind kind;
+    uint8 asset; // collateral moved by a deposit or a withdrawal, else NO_ASSET: the amount is in cash
     address actor;
     address counterparty; // zero if none
     uint40 timestamp;

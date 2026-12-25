@@ -3,6 +3,8 @@ pragma solidity ^0.8.27;
 
 import {externalEuint64} from "encrypted-types/EncryptedTypes.sol";
 import {IVaultErrors} from "../src/interfaces/IVaultErrors.sol";
+import {IVaultEvents} from "../src/interfaces/IVaultEvents.sol";
+import {Vm} from "forge-std/Vm.sol";
 import "./utils/VaultTest.sol";
 
 /// @dev Loans, terms, interest, repayments, reserve, collateral and cash.
@@ -253,6 +255,36 @@ contract LoansTest is VaultTest {
         assertEq(_amount(id), 0);
         assertEq(_held(1), 100 * M);
         assertEq(_outcome(_withdraw(0, 1)), UNAVAILABLE);
+    }
+
+    /// The asset is public anyway: it is in the call and in the transfer of its token.
+    function test_an_operation_names_its_collateral_asset() public {
+        for (uint8 i; i < 3; i++) {
+            vm.recordLogs();
+            _checkAsset(_deposit(i, M), i);
+            _checkAsset(_withdraw(i, M), i);
+            _checkAsset(_withdraw(i, 1000 * M), i); // refused, and named the same way
+        }
+        vm.recordLogs();
+        _checkAsset(_lend(L1, 10 * M), NO_ASSET);
+        _checkAsset(_register(X1, 2, 10 * M), NO_ASSET);
+        _checkAsset(_addCash(M), NO_ASSET);
+        _checkAsset(_withdrawCash(M), NO_ASSET);
+        _checkAsset(_repay(Rank.Senior, L1, M), NO_ASSET);
+    }
+
+    /// @dev The stored operation and its event say the same asset.
+    function _checkAsset(uint256 id, uint8 asset) private {
+        assertEq(vault.operation(id).asset, asset, "stored asset");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].topics[0] != IVaultEvents.OperationRecorded.selector) continue;
+            assertEq(uint256(logs[i].topics[1]), id, "event id");
+            (, uint8 emitted,,) = abi.decode(logs[i].data, (address, uint8, bytes32, bytes32));
+            assertEq(emitted, asset, "event asset");
+            return;
+        }
+        fail("no event");
     }
 
     function test_everything_comes_back_without_debt() public {

@@ -24,6 +24,7 @@ const erc20Abi = [
 type Step = (text: string) => void;
 type Seat = "public" | "lender" | "fund";
 interface Factory { address: Address; cash: Address; assets: { token: Address }[]; delays: Record<string, number> }
+const NO_ASSET = 255; // the amount of an operation is in cash; otherwise in units of this asset, shown at the live price
 const ZERO = `0x${"0".repeat(64)}`;
 const CASH = 1e6; // the cash token has 6 decimals
 const K = 1e3; // pages count in thousands of dollars
@@ -193,7 +194,7 @@ async function load() {
   const now = Date.now();
   db.loans = vaults.filter((v) => v.state === "open" || v.state === "confirming").flatMap((v) => v.raw.positions.filter((p: any) => p.due > 0).map((p: any) => ({ id: `${v.id}${p.rank}${p.who}`, v: v.id, who: p.who, rank: p.rank === 0 ? 1 : 2, claim: amount(p.claim), due: p.due * 1000, sale: p.offer && BigInt(p.offer.buyer) !== 0n ? { buyer: p.offer.buyer, price: amount(p.offer.price) } : null })));
   db.offers = vaults.filter((v) => v.state === "open").flatMap((v) => v.raw.terms.filter((t: any) => !t.used && t.due * 1000 > now).map((t: any) => { const rate = value(t.interestBps); return { id: `${v.id}${t.n}`, n: t.n, v: v.id, to: t.lender, rank: t.rank === 0 ? 1 : 2, days: Math.max(1, Math.round((t.due * 1000 - now) / 864e5)), due: t.due * 1000, rate: rate === undefined ? null : Number(rate) / 100 }; }));
-  db.ops = vaults.flatMap((v) => v.raw.operations.map((o: any) => { const units = value(o.amount), out = value(o.outcome), token = o.kind < 2; return { id: `${v.id}${o.n}`, n: o.n, at: o.timestamp * 1000, v: v.id, who: o.actor, to: BigInt(o.counterparty) === 0n ? null : o.counterparty, kind: KINDS[o.kind], amt: token ? null : dollars(units), out: out === undefined ? null : Number(out), handle: o.amount }; })).sort((a: any, b: any) => b.at - a.at);
+  db.ops = vaults.flatMap((v) => v.raw.operations.map((o: any) => { const units = value(o.amount), out = value(o.outcome); return { id: `${v.id}${o.n}`, n: o.n, at: o.timestamp * 1000, v: v.id, who: o.actor, to: BigInt(o.counterparty) === 0n ? null : o.counterparty, kind: KINDS[o.kind], amt: o.asset === NO_ASSET || units === undefined ? dollars(units) : usd(o.asset, units, v.raw.prices[o.asset][0]), out: out === undefined ? null : Number(out), handle: o.amount }; })).sort((a: any, b: any) => b.at - a.at);
   for (const v of vaults) {
     const e = v.raw.exception, fee = value(e.feeBps);
     v.raw.exc = e.round === 0 ? null : { v: v.id, round: e.round, points: e.points || e.grantedPoints, fee: fee === undefined || e.feeBps === ZERO ? null : Number(fee) / 100, ends: e.voteEnds * 1000, voted: v.raw.voted, votes: e.votesCast, state: e.phase !== 0 ? "open" : e.grantedUntil * 1000 > now ? "yes" : "done" };

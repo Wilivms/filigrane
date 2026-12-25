@@ -916,6 +916,11 @@
             "internalType": "enum Kind"
           },
           {
+            "name": "asset",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
             "name": "actor",
             "type": "address",
             "internalType": "address"
@@ -1874,6 +1879,12 @@
         "type": "address",
         "indexed": false,
         "internalType": "address"
+      },
+      {
+        "name": "asset",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "uint8"
       },
       {
         "name": "amount",
