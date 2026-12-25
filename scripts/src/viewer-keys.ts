@@ -5,18 +5,14 @@
  *
  * They are public on purpose: see viewers.ts. This never prints a key.
  */
-import { existsSync, writeFileSync } from "node:fs";
-import type { Hex } from "viem";
-import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts";
+import { existsSync } from "node:fs";
+import { mnemonicToAccount } from "viem/accounts";
 import { client } from "./chain.js";
 import { crankActor } from "./crank.js";
-import { newKeys, ROLES, viewer, VIEWERS_FILE } from "./viewers.js";
+import { makeViewers, ROLES, viewer, VIEWERS_FILE } from "./viewers.js";
 
 if (!existsSync(VIEWERS_FILE)) {
-  const keys = newKeys();
-  const note = "Public on purpose: these keys can only read the demo vault. They own nothing. See scripts/src/viewers.ts.";
-  const addresses = Object.fromEntries(ROLES.map((role) => [role, privateKeyToAccount(keys[role] as Hex).address]));
-  writeFileSync(VIEWERS_FILE, `${JSON.stringify({ note, addresses, keys }, null, 2)}\n`);
+  const addresses = makeViewers();
   console.log("written:", JSON.stringify(addresses));
   process.exit(0);
 }
