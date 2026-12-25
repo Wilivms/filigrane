@@ -9,8 +9,11 @@
     "keys": "tsx src/keys.ts",
     "export": "tsx src/export.ts",
     "crank": "tsx src/crank.ts",
+    "keep": "tsx src/keep.ts",
     "story": "tsx src/story.ts",
     "seed": "tsx src/seed.ts",
+    "aiven": "tsx src/aiven.ts",
+    "test:keep": "tsx src/test-keep.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {
