@@ -153,12 +153,14 @@ async function load() {
     const configs = await read<any[]>(factory.address, factoryAbi, "assets");
     rules = configs.map((a) => ({ tiers: a.tiers, ltv: a.ltv, floor: a.floor }));
     decimals = await Promise.all(configs.map((a) => read<number>(a.token, assetAbi, "decimals")));
-    db.delays = await read<any>(config.factories.standard.address, factoryAbi, "delays");
+    db.delays = await read<any>(factory.address, factoryAbi, "delays");
+    db.real = await read<any>(config.factories.standard.address, factoryAbi, "delays");
     db.ltv = rules.map((r) => r.ltv[0]);
   }
   const all = await read<Address[]>(factory.address, factoryAbi, "vaults");
   vaults = await Promise.all(all.slice(-MAX_VAULTS).map(readVault));
   const feeds = await Promise.all((await read<any[]>(factory.address, factoryAbi, "assets")).map((a) => Promise.all([read<any[]>(a.feed, feedAbi, "latestRoundData"), read<number>(a.feed, feedAbi, "decimals")])));
+  db.shock = Number(await read<bigint>((await read<any[]>(factory.address, factoryAbi, "assets"))[0].feed, feedAbi, "shockBps")) / 100;
   db.price = feeds.map(([round, d]) => Number(round[1]) / 10 ** d);
 
   if (account) {
@@ -220,6 +222,7 @@ let seen = "";
 const feedAbi = [
   { type: "function", name: "latestRoundData", stateMutability: "view", inputs: [], outputs: [{ type: "uint80" }, { type: "int256" }, { type: "uint256" }, { type: "uint256" }, { type: "uint80" }] },
   { type: "function", name: "decimals", stateMutability: "view", inputs: [], outputs: [{ type: "uint8" }] },
+  { type: "function", name: "shockBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
 ] as const satisfies Abi;
 
 const find = (id: string | null) => vaults.find((v) => v.id === id);
@@ -298,7 +301,7 @@ const api: any = {
     if (e instanceof BaseError) {
       const revert = e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null, reason = revert?.data?.errorName;
       if (/reject|denied/i.test(e.message)) return "You closed the wallet request. Nothing was sent.";
-      return ({ TermsUnavailable: "This offer is no longer available.", DifferentTerms: "This lender already has a loan here with another due date. It has to be the same.", TooEarly: "It is too early to ask again.", NotEnoughLenders: "An exception needs at least four first-rank lenders.", AlarmActive: "A payment is overdue. Repay it first.", AlreadyVoted: "You already voted.", ExceptionInProgress: "Lenders are voting on an exception. New loans wait until it ends.", TooManyLenders: "This rank is full.", TooLate: "The time is over.", StalePrice: "The price feed has stopped. Try again later.", WrongState: "The vault is not open any more." } as Record<string, string>)[reason ?? ""] ?? `${reason ?? e.shortMessage} Nothing moved.`;
+      return ({ TermsUnavailable: "This offer is no longer available.", DifferentTerms: "This lender already has a loan here with another due date. It has to be the same.", TooEarly: "It is too early to ask again.", NotEnoughLenders: "An exception needs at least four first-rank lenders.", AlarmActive: "A missed due date is proven. Withdrawals and new loans wait until it is cleared.", AlreadyVoted: "You already voted.", ExceptionInProgress: "Lenders are voting on an exception. New loans wait until it ends.", TooManyLenders: "This rank is full.", TooLate: "The time is over.", StalePrice: "The price feed has stopped. Try again later.", WrongState: "The vault is not open any more." } as Record<string, string>)[reason ?? ""] ?? `${reason ?? e.shortMessage} Nothing moved.`;
     }
     return (e as Error).message;
   },
@@ -322,9 +325,9 @@ const api: any = {
     await allow(factory.cash, own(), step);
     return operate(own(), step, "repay", [l.rank === 1 ? 0 : 2, l.who], cashUnits(Math.min(thousands, l.claim)));
   },
-  async propose(o: { to: string; rank: number; days: number; rate: number }, step: Step) {
+  async propose(o: { to: string; rank: number; days: number; rate: number; asset?: number }, step: Step) {
     if (!/^0x[0-9a-fA-F]{40}$/.test(o.to)) throw new Error("Enter the lender's address.");
-    return operate(own(), step, "proposeTerms", [o.rank === 1 ? 0 : 2, o.to, 0, await until(o.days)], BigInt(Math.round(o.rate * 100)));
+    return operate(own(), step, "proposeTerms", [o.rank === 1 ? 0 : 2, o.to, o.rank === 1 ? 0 : (o.asset ?? 0), await until(o.days)], BigInt(Math.round(o.rate * 100)));
   },
   cancelOffer: (id: string, step: Step) => { const o = db.offers.find((x: any) => x.id === id); return plain(o.v, step, "cancelTerms", [o.n]); },
   ask: async (points: number, fee: number, step: Step) => operate(own(), step, "requestException", [points, await until(30)], BigInt(Math.round(fee * 100))),

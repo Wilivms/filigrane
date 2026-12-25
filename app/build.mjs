@@ -5,10 +5,17 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs
 const root = new URL("./", import.meta.url).pathname;
 const chainId = process.argv[2] ?? "97";
 const file = process.env.DEPLOYMENT ?? `${root}../deployments/${chainId}.json`;
-if (!existsSync(file)) throw new Error(`${file} is missing: deploy the contracts first`);
 
 rmSync(`${root}dist`, { recursive: true, force: true });
 cpSync(`${root}public`, `${root}dist`, { recursive: true });
+if (!existsSync(file)) {
+  // Contracts not deployed yet: the same pages with sample figures, and the site says so.
+  cpSync(`${root}preview-model.js`, `${root}dist/model.js`);
+  const page = readFileSync(`${root}dist/index.html`, "utf8");
+  writeFileSync(`${root}dist/index.html`, page.replace('<script type="module" src="chain.js"></script>', '<script src="model.js"></script>\n<script src="app.js"></script>'));
+  console.log(`No ${file}: built the preview with sample figures.`);
+  process.exit(0);
+}
 const { factories, deploymentBlock } = JSON.parse(readFileSync(file, "utf8"));
 writeFileSync(`${root}dist/deployment.json`, JSON.stringify({ chainId: Number(chainId), deploymentBlock, factories }));
 await build({
