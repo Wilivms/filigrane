@@ -2,7 +2,7 @@
 
 *French for "watermark": hidden in the banknote, yet it proves the note is real.*
 
-**One encrypted collateral vault that rival lenders can share without seeing each other.** Built on BNB Chain with the Zama Protocol.
+**One encrypted collateral vault that rival lenders can share without seeing each other.**
 
 > **Status: prototype.** The contract runs in local tests only. It is not deployed and not audited.
 
