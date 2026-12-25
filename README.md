@@ -55,6 +55,18 @@ Yes. Lenders would see each other's book, and traders could target the fund's li
 
 All known limits are in [SECURITY.md](SECURITY.md).
 
+## Path to mainnet
+
+**Ready.** The contracts pick the Zama Protocol addresses from the chain, BNB Smart Chain mainnet included ([`ZamaBscConfig`](contracts/src/FiligraneVault.sol)). The standard factory has no test shock on its prices. Every vault call is measured against the HCU limits, once with every seat taken ([test](contracts/test/Limits.t.sol)).
+
+**Still needed, in this order:**
+
+1. An independent audit. None has been made.
+2. A pilot with one fund and its real lenders, to set the ratios and the delays.
+3. The opening of the Zama Protocol on BNB Smart Chain mainnet, [planned for 2027](https://theblock.co/news/ecosystems/2026-12-15-zama-expands-beyond-ethereum-with-confidential-tokens-bnb-chain-targets-2027-mainnet-launch-455300), and a confidential dollar there. On 25 December 2026, the [official registry](https://github.com/zama-ai/protocol-registry) listed none on that chain.
+4. A [relayer API key](https://docs.zama.org/protocol/sdk/guides/relayer-api-keys.md) kept on a server, never in the page, and a paid RPC endpoint.
+5. Several independent operators for the public steps. Anyone can already run them.
+
 ## Run it
 
 You need [Foundry](https://getfoundry.sh), Node.js 22 or later, and Python 3.
@@ -100,3 +112,5 @@ On BSC testnet, `npm run keys` creates a test key in `.env` and prints the addre
 | [deployments/97.json](deployments/97.json) | every address on BSC testnet |
 
 *Backtest: 7 assets, Chainlink prices on BNB Chain, June 2021 to December 2026, 60% loan-to-value.*
+
+[MIT licence](LICENSE).
