@@ -1,14 +1,16 @@
 /**
  * Every figure of the site comes from here. Nothing is stored by the site: public values are read from the contracts,
- * private ones are decrypted by the connected wallet, and limits are computed from both at the live price.
+ * private ones are decrypted by the account in use (a passkey or a wallet), and limits are computed from both at the live price.
  * Amounts given to the pages are in thousands of dollars; `null` means "this account cannot read it".
  */
+import { encryptWorker, net } from "./net"; // first: it replaces the fetch of the page
+import { passkeyAccounts } from "./passkey";
 import { ZamaSDK } from "@zama-fhe/sdk";
 import { bscTestnet as zamaBscTestnet, hardhat as zamaLocal } from "@zama-fhe/sdk/chains";
 import { cleartext } from "@zama-fhe/sdk/cleartext";
 import { createConfig } from "@zama-fhe/sdk/viem";
 import { web } from "@zama-fhe/sdk/web";
-import { BaseError, ContractFunctionRevertedError, createPublicClient, createWalletClient, custom, decodeEventLog, decodeFunctionData, getAddress, http, type Abi, type Address, type Hex } from "viem";
+import { BaseError, ContractFunctionRevertedError, createPublicClient, createWalletClient, custom, decodeEventLog, decodeFunctionData, getAddress, http, keccak256, toHex, type Abi, type Address, type Hex, type LocalAccount } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { bscTestnet, foundry } from "viem/chains";
 import vaultJson from "../../deployments/abi/FiligraneVault.json";
@@ -29,7 +31,8 @@ const NO_ASSET = 255; // the amount of an operation is in cash; otherwise in uni
 const ZERO = `0x${"0".repeat(64)}`;
 const CASH = 1e6; // the cash token has 6 decimals
 const K = 1e3; // pages count in thousands of dollars
-const MAX_VAULTS = 12, MAX_OPERATIONS = 25, POLL = 8_000;
+const MAX_VAULTS = 12, MAX_OPERATIONS = 25, POLL = net.on ? 30_000 : 8_000;
+const WAIT = net.on ? 60_000 : 10_000; // the mixnet adds about a second to each request, and more to the first ones
 const VAULT_STATES = ["open", "confirming", "sale", "tallied", "settled"] as const;
 const KINDS = ["Deposit", "Withdraw", "Lend", "Register", "Repay", "Release", "Add cash", "Withdraw cash", "Buy", "Bid"];
 
@@ -37,9 +40,9 @@ const config = (await (await fetch("deployment.json")).json()) as { chainId: num
 const local = config.chainId === 31337;
 const chain = local ? foundry : bscTestnet;
 const rpcUrl = local ? "http://127.0.0.1:8545" : "https://bsc-testnet-rpc.publicnode.com";
-const client = createPublicClient({ chain, transport: http(rpcUrl, { batch: { batchSize: 40 }, retryCount: 4 }), batch: { multicall: !local } });
+const client = createPublicClient({ chain, transport: http(rpcUrl, { batch: { batchSize: 40 }, retryCount: 4, timeout: WAIT }), batch: { multicall: local ? false : { batchSize: net.on ? 16_384 : 1_024 } } });
 /** The node above forgets receipts after a few hours. BNB Chain's own node keeps the two recorded loans. */
-const archive = local ? client : createPublicClient({ chain, transport: http("https://data-seed-prebsc-1-s1.bnbchain.org:8545", { retryCount: 4 }) });
+const archive = local ? client : createPublicClient({ chain, transport: http("https://bsc-testnet.bnbchain.org", { retryCount: 4, timeout: WAIT }) });
 const factory = config.factories.demo;
 const explorer = local ? null : "https://testnet.bscscan.com";
 
@@ -50,12 +53,21 @@ const same = (a?: string | null, b?: string | null) => !!a && !!b && a.toLowerCa
 // ---------------------------------------------------------------- wallet and decryption
 
 const ethereum = () => (window as any).ethereum;
+/** One account in use. A passkey gives two of them, so one person can play the fund and the lender in turn. */
+interface Session {
+  address: Address;
+  signer: LocalAccount | Address;
+  wallet: ReturnType<typeof createWalletClient>;
+  sdk: ZamaSDK;
+  /** A handle always means the same value, so each one is decrypted once. */
+  clear: Map<string, bigint>;
+  refused: Set<string>;
+}
+let session: Session | null = null;
+let keys: { lender: Session; fund: Session } | null = null;
 let account: Address | null = null;
-let sdk: ZamaSDK | null = null;
-let wallet: ReturnType<typeof createWalletClient> | null = null;
-/** A handle always means the same value, so each one is decrypted once. */
-const clear = new Map<string, bigint>();
-const refused = new Set<string>();
+let clear = new Map<string, bigint>();
+let refused = new Set<string>();
 
 // The local test stack signs for other gateway addresses than the SDK preset.
 const zamaLocalStack = { ...zamaLocal, gatewayChainId: 100733346448153, verifyingContractAddressInputVerification: "0x6189F6c0c3E40B4a3c72ec86262295D78d845297", verifyingContractAddressDecryption: "0xEaaA2FC6BC259dF015Aa7Dc8e59e0B67df622721" } as const;
@@ -65,23 +77,33 @@ function memory() {
   return { get: async (k: string) => kept.get(k) ?? null, set: async (k: string, v: unknown) => void kept.set(k, v), delete: async (k: string) => void kept.delete(k) };
 }
 
-function use(next: Address | null) {
-  const address = next && getAddress(next);
-  if (same(address, account)) return;
-  account = address;
-  api.ME = { lender: account, fund: account };
-  clear.clear();
-  refused.clear();
-  sdk = wallet = null;
-  if (!address) return;
-  wallet = createWalletClient({ account: address, chain, transport: custom(ethereum()) });
+function open(signer: LocalAccount | Address): Session {
+  const own = typeof signer !== "string", address = getAddress(own ? signer.address : signer);
+  const wallet = createWalletClient({ account: signer, chain, transport: own ? http(rpcUrl, { retryCount: 4, timeout: WAIT }) : custom(ethereum()) });
   const zamaChain = { ...(local ? zamaLocalStack : zamaBscTestnet), network: rpcUrl };
-  sdk = new ZamaSDK(createConfig({ chains: [zamaChain], publicClient: client, walletClient: wallet, storage: memory(), relayers: { [zamaChain.id]: local ? cleartext() : web() } } as never));
+  const sdk = new ZamaSDK(createConfig({ chains: [zamaChain], publicClient: client, walletClient: wallet, storage: memory(), relayers: { [zamaChain.id]: local ? cleartext() : web({ offloadWorker: encryptWorker }) } } as never));
+  return { address, signer: own ? signer : address, wallet, sdk, clear: new Map(), refused: new Set() };
+}
+
+function use(next: Session | null) {
+  session = next;
+  account = next?.address ?? null;
+  clear = next?.clear ?? new Map();
+  refused = next?.refused ?? new Set();
+  api.own = vaults.find((v) => same(v.borrower, account))?.id ?? null;
+  db.cash.lender = db.cash.fund = null;
+  db.payouts = db.forMe = [];
+  api.ME = keys ? { lender: keys.lender.address, fund: keys.fund.address } : { lender: account, fund: account };
+}
+/** What was read for the previous account must not stay on the screen, nor overwrite what is read for this one. */
+async function reread() {
+  await running?.catch(() => {});
+  await refresh();
 }
 
 async function connect() {
   const provider = ethereum();
-  if (!provider) throw new Error("No wallet found. Install one, then reload this page.");
+  if (!provider) throw new Error("No wallet found in this browser. A passkey needs no installation.");
   const [address] = (await provider.request({ method: "eth_requestAccounts" })) as Address[];
   const hexId = `0x${config.chainId.toString(16)}`;
   if (Number(await provider.request({ method: "eth_chainId" })) !== config.chainId) {
@@ -92,24 +114,57 @@ async function connect() {
       await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: hexId, chainName: chain.name, nativeCurrency: chain.nativeCurrency, rpcUrls: [rpcUrl], blockExplorerUrls: explorer ? [explorer] : [] }] });
     }
   }
-  use(address ?? null);
-  await running; // it was reading for nobody
-  void refresh().catch(() => {});
+  keys = null;
+  use(address ? open(address) : null);
+  void reread().catch(() => {});
 }
 
+async function passkey(create: boolean, seat: "lender" | "fund") {
+  const made = await passkeyAccounts(create);
+  keys = { lender: open(made.lender), fund: open(made.fund) };
+  use(keys[seat]);
+  void fuel().catch(() => {}); // in advance, so that the first action does not wait for it
+  void reread().catch(() => {});
+}
+
+/** Passkey accounts start empty. The site gives them the test gas they need, against a small proof of work. */
+const LOW = 600_000_000_000_000n; // 0.0006 tBNB: two of our largest transactions
+let filling: Promise<void> | null = null;
+const fuel = () => (filling ??= fill().finally(() => (filling = null)));
+async function fill() {
+  const s = session;
+  if (!s || typeof s.signer === "string" || (await client.getBalance({ address: s.address })) >= LOW) return;
+  if (local) return void (await (client as any).request({ method: "anvil_setBalance", params: [s.address, "0xde0b6b3a7640000"] }));
+  const day = Math.floor(Date.now() / 864e5);
+  let nonce = 0;
+  while (BigInt(keccak256(toHex(`${s.address.toLowerCase()}:${day}:${nonce}`))) >> 238n) if (++nonce % 2_000 === 0) await new Promise((r) => setTimeout(r));
+  const answer = await fetch("/api/gas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: s.address, day, nonce }) });
+  const { error } = (await answer.json().catch(() => ({}))) as { error?: string };
+  if (!answer.ok) throw new Error(error ?? "The test gas could not be sent. Try again in a minute, or connect a wallet.");
+  for (let n = 0; n < 20 && (await client.getBalance({ address: s.address })) < LOW; n++) await new Promise((r) => setTimeout(r, 1_500));
+}
+
+const tries = new Map<string, number>();
 /** Decrypts what this account may read. A handle it may not read stays null. */
-async function decrypt(items: { handle: string; contract: Address }[]) {
-  const wanted = items.filter((i) => i.handle !== ZERO && !clear.has(i.handle) && !refused.has(i.handle));
-  if (!sdk || !wanted.length) return;
+async function decrypt(items: { handle: string; contract: Address }[], s = session) {
+  if (!s) return;
+  const wanted = items.filter((i) => i.handle !== ZERO && !s.clear.has(i.handle) && !s.refused.has(i.handle));
+  if (!wanted.length) return;
   const ask = async (list: typeof wanted) => {
-    const values = await sdk!.decryption.decryptValues(list.map((i) => ({ encryptedValue: i.handle as Hex, contractAddress: i.contract })));
-    for (const i of list) clear.set(i.handle, BigInt(values[i.handle as Hex] as bigint | boolean));
+    const values = await s.sdk.decryption.decryptValues(list.map((i) => ({ encryptedValue: i.handle as Hex, contractAddress: i.contract })));
+    for (const i of list) s.clear.set(i.handle, BigInt(values[i.handle as Hex] as bigint | boolean));
   };
   try {
     await ask(wanted);
   } catch (error) {
-    if (/reject|denied/i.test(String((error as Error).message))) return void wanted.forEach((i) => refused.add(i.handle));
-    for (const i of wanted) await ask([i]).catch(() => refused.add(i.handle)); // one unreadable handle must not hide the others
+    if (/reject|denied/i.test(String((error as Error).message))) return void wanted.forEach((i) => s.refused.add(i.handle));
+    // One unreadable handle must not hide the others. A network error is not a refusal: it gets a few more chances.
+    for (const i of wanted)
+      await ask([i]).catch((e) => {
+        const n = (tries.get(i.handle) ?? 0) + 1;
+        tries.set(i.handle, n);
+        if ((e as Error).name === "NotEntitledError" || n >= 5) s.refused.add(i.handle);
+      });
   }
 }
 const value = (handle: string) => (handle === ZERO ? 0n : clear.get(handle));
@@ -119,27 +174,28 @@ const amount = (handle: string) => dollars(value(handle));
 // ---------------------------------------------------------------- reading
 
 interface Vault { id: Address; borrower: Address; state: (typeof VAULT_STATES)[number]; raw: any }
-const db: any = { loans: [], offers: [], ops: [], assets: ["BTC", "ETH", "BNB"], cash: { lender: null, fund: null }, exc: null, sale: null, past: null, vaults: 0, operations: 0, books: null, delays: {} };
+const db: any = { loans: [], offers: [], ops: [], assets: ["BTC", "ETH", "BNB"], cash: { lender: null, fund: null }, exc: null, sale: null, past: null, forMe: [], payouts: [], vaults: 0, operations: 0, books: null, delays: {} };
 let vaults: Vault[] = [];
 let decimals: number[] = [];
 let rules: { tiers: bigint[]; ltv: number[]; floor: bigint }[] = [];
 
 async function readVault(id: Address): Promise<Vault> {
   const get = <T>(name: string, args: unknown[] = []) => read<T>(id, vaultAbi, name, args);
-  const [borrower, state, books, senior, junior, termsCount, opsCount, exception, sale, threshold, prices] = await Promise.all([
+  const [borrower, state, books, senior, junior, termsCount, opsCount, exception, sale, threshold, prices, alarm, seats] = await Promise.all([
     get<Address>("borrower"), get<number>("state"), get<any[]>("books"), get<Address[]>("lenders", [0]), get<Address[]>("lenders", [2]), get<bigint>("termsCount"), get<bigint>("operationsCount"), get<any>("exception"), get<any[]>("sale"), get<bigint>("coverageThreshold"),
-    Promise.all([0, 1, 2].map((i) => get<[bigint, boolean]>("priceOf", [i]))),
+    Promise.all([0, 1, 2].map((i) => get<[bigint, boolean]>("priceOf", [i]))), get<any[]>("alarm"), get<bigint>("invitesPerLender"),
   ]);
   const last = (n: bigint, max: number) => Array.from({ length: Math.min(Number(n), max) }, (_, k) => Number(n) - 1 - k);
   const [positions, terms, operations, bidders] = await Promise.all([
-    Promise.all([...senior.map((a) => [0, a] as const), ...junior.map((a) => [2, a] as const)].map(async ([rank, who]) => ({ rank, who, ...(await get<any>("position", [rank, who])), offer: rank === 0 ? await get<any>("offerOf", [who]) : null }))),
+    Promise.all([...senior.map((a) => [0, a] as const), ...junior.map((a) => [2, a] as const)].map(async ([rank, who]) => ({ rank, who, ...(await get<any>("position", [rank, who])), offer: rank === 2 ? await get<any>("offerOf", [who]) : null, report: rank === 0 ? await get<any>("shortfallReport", [who]) : null }))),
     Promise.all(last(termsCount, 30).map(async (n) => ({ n, ...(await get<any>("terms", [n])) }))),
     Promise.all(last(opsCount, MAX_OPERATIONS).map(async (n) => ({ n, ...(await get<any>("operation", [n])) }))),
     sale[0] > 0 ? get<Address[]>("bidders", [sale[0]]) : Promise.resolve([]),
   ]);
   const own = account && sale[0] > 0 ? await Promise.all([get<any>("bidOf", [sale[0], account]), get<boolean>("isInvited", [account])]) : null;
   const voted = account && exception.round > 0 ? await get<boolean>("hasVoted", [exception.round, account]) : false;
-  return { id, borrower, state: VAULT_STATES[state]!, raw: { books, positions, terms, operations, opsCount, exception, sale, threshold, prices, bidders, own, voted } };
+  const collected = account && VAULT_STATES[state] === "settled" ? await Promise.all([0, 1, 2].map((rank) => get<boolean>("hasCollected", [rank, account]))) : [];
+  return { id, borrower, state: VAULT_STATES[state]!, raw: { surplusLeft: account && VAULT_STATES[state] === "settled" && same(borrower, account) && sale[7] > 0n ? (await answer(id, "collectSurplus", [], account).catch(() => "?")) === null : false, alarm, seats: Number(seats), collected, books, positions, terms, operations, opsCount, exception, sale, threshold, prices, bidders, own, voted } };
 }
 
 const usd = (i: number, units: bigint, price: bigint) => Number((units * price) / 10n ** 9n) / CASH / K;
@@ -153,6 +209,7 @@ let running: Promise<void> | null = null;
 const refresh = () => (running ??= load().finally(() => (running = null)));
 
 async function load() {
+  const at = session;
   if (!rules.length) {
     const configs = await read<any[]>(factory.address, factoryAbi, "assets");
     rules = configs.map((a) => ({ tiers: a.tiers, ltv: a.ltv, floor: a.floor }));
@@ -163,11 +220,15 @@ async function load() {
   }
   const all = await read<Address[]>(factory.address, factoryAbi, "vaults");
   // The vaults of the demo stay in the list, however many vaults visitors create.
-  vaults = await Promise.all(all.filter((v, i) => i >= all.length - MAX_VAULTS || config.demo?.all.some((d) => same(d, v))).map(readVault));
+  // The vaults of the demo and those of this account stay in the list, however many vaults visitors create.
+  const me = account, older = all.slice(0, -MAX_VAULTS).filter((v) => !config.demo?.all.some((d) => same(d, v)));
+  const linked = !me ? [] : (await Promise.all(older.map(async (v) => ((await Promise.all([read<Address>(v, vaultAbi, "borrower").then((b) => same(b, me)), ...[0, 2].map((rank) => read<any>(v, vaultAbi, "position", [rank, me]).then((p) => p.admitted as boolean))])).some(Boolean) ? v : null)))).filter(Boolean);
+  vaults = await Promise.all(all.filter((v) => !older.includes(v) || linked.includes(v)).map(readVault));
   const feeds = await Promise.all((await read<any[]>(factory.address, factoryAbi, "assets")).map((a) => Promise.all([read<any[]>(a.feed, feedAbi, "latestRoundData"), read<number>(a.feed, feedAbi, "decimals")])));
   db.shock = Number(await read<bigint>((await read<any[]>(factory.address, factoryAbi, "assets"))[0].feed, feedAbi, "shockBps")) / 100;
   db.price = feeds.map(([round, d]) => Number(round[1]) / 10 ** d);
 
+  if (session !== at) return; // the account changed on the way: the next pass reads for the new one
   if (account) {
     const ask: { handle: string; contract: Address }[] = [];
     const me = (a: string) => same(a, account);
@@ -176,16 +237,17 @@ async function load() {
       const lender = r.positions.some((p: any) => p.rank === 0 && me(p.who));
       if (mine) add(...r.books[0], ...r.books[1], ...r.books[2], r.books[3]);
       if (r.own?.[1]) add(...r.books[0]);
-      for (const p of r.positions) if (mine || me(p.who)) add(p.claim);
+      for (const p of r.positions) if (mine || me(p.who)) add(p.claim, ...(p.rank === 2 ? [p.reserve] : []));
       for (const t of r.terms) if (mine || me(t.lender)) add(t.interestBps);
       for (const o of r.operations) if (me(o.actor) || me(o.counterparty)) add(o.amount, o.outcome);
-      for (const p of r.positions) if (p.offer && (me(p.who) || me(p.offer.buyer))) add(p.offer.price);
+      for (const p of r.positions) if (p.offer && (me(p.who) || me(p.offer.buyer))) add(p.offer.price, p.claim, p.reserve);
       if (r.exception.round > 0 && (mine || lender)) add(r.exception.feeBps);
       if (r.own?.[0].placed) add(r.own[0].amount);
     }
     const balance = await read<string>(factory.cash, assetAbi, "confidentialBalanceOf", [account]);
     ask.push({ handle: balance, contract: factory.cash });
-    await decrypt(ask);
+    await decrypt(ask, at);
+    if (session !== at) return;
     db.cash.lender = db.cash.fund = amount(balance);
   } else db.cash.lender = db.cash.fund = null;
 
@@ -196,20 +258,33 @@ async function load() {
   db.vaults = all.length;
   db.operations = vaults.reduce((n, v) => n + Number(v.raw.opsCount), 0);
   const now = Date.now();
-  db.loans = vaults.filter((v) => v.state === "open" || v.state === "confirming").flatMap((v) => v.raw.positions.filter((p: any) => p.due > 0).map((p: any) => ({ id: `${v.id}${p.rank}${p.who}`, v: v.id, who: p.who, rank: p.rank === 0 ? 1 : 2, claim: amount(p.claim), due: p.due * 1000, sale: p.offer && BigInt(p.offer.buyer) !== 0n ? { buyer: p.offer.buyer, price: amount(p.offer.price) } : null })));
+  db.loans = vaults.filter((v) => v.state === "open" || v.state === "confirming").flatMap((v) => v.raw.positions.filter((p: any) => p.due > 0).map((p: any) => ({ id: `${v.id}${p.rank}${p.who}`, v: v.id, who: p.who, rank: p.rank === 0 ? 1 : 2, claim: amount(p.claim), due: p.due * 1000, alarm: alarmOf(v, p), sale: p.offer && BigInt(p.offer.buyer) !== 0n ? { buyer: p.offer.buyer, price: amount(p.offer.price) } : null })));
   db.offers = vaults.filter((v) => v.state === "open").flatMap((v) => v.raw.terms.filter((t: any) => !t.used && t.due * 1000 > now).map((t: any) => { const rate = value(t.interestBps); return { id: `${v.id}${t.n}`, n: t.n, v: v.id, to: t.lender, rank: t.rank === 0 ? 1 : 2, days: Math.max(1, Math.round((t.due * 1000 - now) / 864e5)), due: t.due * 1000, rate: rate === undefined ? null : Number(rate) / 100 }; }));
   db.ops = vaults.flatMap((v) => v.raw.operations.map((o: any) => { const units = value(o.amount), out = value(o.outcome); return { id: `${v.id}${o.n}`, n: o.n, at: o.timestamp * 1000, v: v.id, who: o.actor, to: BigInt(o.counterparty) === 0n ? null : o.counterparty, kind: KINDS[o.kind], amt: o.asset === NO_ASSET || units === undefined ? dollars(units) : usd(o.asset, units, v.raw.prices[o.asset][0]), out: out === undefined ? null : Number(out), handle: o.amount }; })).sort((a: any, b: any) => b.at - a.at);
+  /** Positions other lenders offer to this account. */
+  db.forMe = vaults.filter((v) => v.state === "open").flatMap((v) => v.raw.positions.filter((p: any) => p.offer && same(p.offer.buyer, account)).map((p: any) => ({ id: `${v.id}${p.who}`, v: v.id, who: p.who, price: amount(p.offer.price), gets: value(p.claim) === undefined || value(p.reserve) === undefined ? null : dollars(value(p.claim)! + value(p.reserve)!), due: p.due * 1000 })));
+  /** What a sold vault still owes to this account. */
+  db.payouts = vaults.filter((v) => v.state === "settled" && account).flatMap((v) => {
+    const { sale, positions, collected } = v.raw, owed = sale[5] as bigint[], paid = sale[6] as bigint[], out: any[] = [];
+    for (const [rank, seat, field] of [[0, 0, "claim"], [1, 2, "reserve"], [2, 2, "claim"]] as const) {
+      const p = positions.find((p: any) => p.rank === seat && same(p.who, account)), claim = p && value(p[field]);
+      if (p && paid[rank]! > 0n && !collected[rank] && claim !== 0n) out.push({ id: `${v.id}${rank}`, v: v.id, rank, what: ["First-rank loan", "Reserve", "Second-rank loan"][rank], amt: claim === undefined ? null : dollars((claim * paid[rank]!) / owed[rank]!) });
+    }
+    if (same(v.borrower, account) && v.raw.surplusLeft) out.push({ id: `${v.id}s`, v: v.id, rank: null, what: "What remains", amt: dollars(sale[7]) });
+    return out;
+  });
   for (const v of vaults) {
     const e = v.raw.exception, fee = value(e.feeBps);
     v.raw.exc = e.round === 0 ? null : { v: v.id, round: e.round, points: e.points || e.grantedPoints, fee: fee === undefined || e.feeBps === ZERO ? null : Number(fee) / 100, ends: e.voteEnds * 1000, voted: v.raw.voted, votes: e.votesCast, state: e.phase !== 0 ? "open" : e.grantedUntil * 1000 > now ? "yes" : "done" };
   }
-  const selling = vaults.findLast((v) => v.state === "sale" || v.state === "tallied");
+  const inSale = vaults.filter((v) => v.state === "sale" || v.state === "tallied"), party = (v: Vault) => same(v.borrower, account) || !!v.raw.own?.[1] || v.raw.positions.some((p: any) => same(p.who, account));
+  const selling = inSale.findLast(party) ?? inSale.at(-1);
   db.sale = null;
   if (selling) {
     const { sale, bidders, own: bid, books, prices } = selling.raw;
     const held = books[0].map((h: string, i: number) => { const units = value(h); return bid?.[1] && units !== undefined ? usd(i, units, prices[i][0]) : null; });
     const market = held.some((x: number | null) => x === null) ? null : held.reduce((a: number, b: number) => a + b, 0), pct = Number(sale[3]) / 100;
-    db.sale = { v: selling.id, held, market, pct, min: market === null ? null : (market * pct) / 100, bids: bidders, mine: bid?.[0].placed ? amount(bid[0].amount) : null, placed: !!bid?.[0].placed, invited: !!bid?.[1], ends: sale[1] * 1000, open: selling.state === "sale" && sale[1] * 1000 > now };
+    db.sale = { v: selling.id, held, market, pct, min: market === null ? null : (market * pct) / 100, bids: bidders, mine: bid?.[0].placed ? amount(bid[0].amount) : null, placed: !!bid?.[0].placed, invited: !!bid?.[1], ends: sale[1] * 1000, open: selling.state === "sale" && sale[1] * 1000 > now, lender: selling.raw.positions.some((p: any) => same(p.who, account)), seats: selling.raw.seats };
   }
   const settled = vaults.findLast((v) => v.state === "settled");
   db.past = null;
@@ -225,6 +300,15 @@ async function load() {
   }
 }
 let seen = "";
+/** The alarm that concerns a position: a missed due date of its own, or a shortfall of the vault for the first rank. */
+function alarmOf(v: Vault, p: any) {
+  const grace = db.delays.grace, now = Date.now() / 1000, overdue = p.due > 0 && p.due < now;
+  if (p.overdueSince) return { kind: "overdue", ready: (p.overdueSince + grace) * 1000, waiting: false };
+  if (overdue) return { kind: "overdue", ready: 0, waiting: p.overdueReportedAt > 0 && now < p.overdueReportedAt + db.delays.proofWindow };
+  if (p.rank !== 0) return null;
+  const at = Number(v.raw.alarm[0]), live = at > 0 && now < at + grace + db.delays.alarmWindow;
+  return { kind: "shortfall", ready: live ? (at + grace) * 1000 : 0, waiting: !live && p.report?.at > 0 && now < Number(p.report.at) + db.delays.proofWindow };
+}
 const feedAbi = [
   { type: "function", name: "latestRoundData", stateMutability: "view", inputs: [], outputs: [{ type: "uint80" }, { type: "int256" }, { type: "uint256" }, { type: "uint256" }, { type: "uint80" }] },
   { type: "function", name: "decimals", stateMutability: "view", inputs: [], outputs: [{ type: "uint8" }] },
@@ -251,16 +335,18 @@ function books(id: string | null) {
 // ---------------------------------------------------------------- writing
 
 async function transact(address: Address, abi: Abi, functionName: string, args: unknown[]) {
-  const request = { address, abi, functionName, args, account: account! } as never;
+  const s = session!;
+  await fuel();
+  const request = { address, abi, functionName, args, account: s.signer } as never;
   const gas = await client.estimateContractGas(request);
-  const hash = await wallet!.writeContract({ ...(request as object), chain, gas: (gas * 13n) / 10n } as never);
+  const hash = await s.wallet.writeContract({ ...(request as object), chain, gas: (gas * 13n) / 10n } as never);
   const receipt = await client.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error("The transaction failed onchain. Nothing moved.");
   return receipt;
 }
 
 async function encrypt(contractAddress: Address, ...values: bigint[]) {
-  const { encryptedValues, inputProof } = await sdk!.encrypt({ values: values.map((v) => ({ value: v, type: "euint64" as const })), contractAddress, userAddress: account! });
+  const { encryptedValues, inputProof } = await session!.sdk.encrypt({ values: values.map((v) => ({ value: v, type: "euint64" as const })), contractAddress, userAddress: account! });
   return [...encryptedValues, inputProof] as Hex[];
 }
 
@@ -269,6 +355,21 @@ async function allow(token: Address, vault: Address, step: Step) {
   step("Allow the vault to move the token");
   const time = Number((await client.getBlock()).timestamp);
   await transact(token, assetAbi, "setOperator", [vault, time + 30 * 86_400]);
+}
+
+/** Test dollars are free, so the missing part is created first instead of failing. */
+async function topUp(units: bigint, step: Step) {
+  const handle = await read<string>(factory.cash, assetAbi, "confidentialBalanceOf", [account!]);
+  await decrypt([{ handle, contract: factory.cash }]);
+  if ((value(handle) ?? 0n) < units) await mintCash(units > 200_000n * BigInt(CASH) ? units : 200_000n * BigInt(CASH), step);
+}
+async function mintCash(units: bigint, step: Step) {
+  step("Getting test dollars");
+  if (local) return void (await transact(factory.cash, assetAbi, "mint", [account!, units]));
+  const underlying = await read<Address>(factory.cash, wrapperAbi, "underlying");
+  await transact(underlying, erc20Abi, "mint", [account!, units]);
+  await transact(underlying, erc20Abi, "approve", [factory.cash, units]);
+  await transact(factory.cash, wrapperAbi, "wrap", [account!, units]);
 }
 
 const cashUnits = (thousands: number) => BigInt(Math.round(thousands * K * CASH));
@@ -295,6 +396,22 @@ async function operate(vault: Address, step: Step, name: string, args: unknown[]
   await refresh();
   return outcome;
 }
+/** Publishes an answer that only Zama's network can prove. The crank does it within seconds; this is for when it is away. */
+async function publish(step: Step, handles: string[]) {
+  step("Waiting for the proof");
+  for (let n = 0; ; n++) {
+    try {
+      const r = await session!.sdk.decryption.decryptPublicValues(handles as Hex[]);
+      return { values: handles.map((h) => (r.clearValues as any)[h] as bigint | boolean), proof: r.decryptionProof as Hex };
+    } catch (error) { if (n === 7) throw error; await new Promise((r) => setTimeout(r, 3_000)); }
+  }
+}
+/** Lets the crank go first, then does the public step itself. `done` tells from the chain that the step is over. */
+async function settle(done: () => Promise<boolean>, act: () => Promise<unknown>, step: Step) {
+  step("Waiting for the proof");
+  for (let n = 0; n < 5; n++) { if (await done()) return; await new Promise((r) => setTimeout(r, local ? 100 : 3_000)); }
+  try { await act(); } catch (error) { if (!(await done())) throw error; }
+}
 const plain = async (vault: Address, step: Step, name: string, args: unknown[]) => { step("Confirming onchain"); await transact(vault, vaultAbi, name, args); await running; await refresh(); return 1; };
 
 // ---------------------------------------------------------------- attacks anyone can try from the Attack page
@@ -303,9 +420,8 @@ const plain = async (vault: Address, step: Step, name: string, args: unknown[]) 
 let thief: { account: ReturnType<typeof privateKeyToAccount>; sdk: ZamaSDK } | null = null;
 function stranger() {
   if (thief) return thief;
-  const key = privateKeyToAccount(generatePrivateKey()), zamaChain = { ...(local ? zamaLocalStack : zamaBscTestnet), network: rpcUrl };
-  const signer = createWalletClient({ account: key, chain, transport: http(rpcUrl) });
-  return (thief = { account: key, sdk: new ZamaSDK(createConfig({ chains: [zamaChain], publicClient: client, walletClient: signer, storage: memory(), relayers: { [zamaChain.id]: local ? cleartext() : web() } } as never)) });
+  const key = privateKeyToAccount(generatePrivateKey());
+  return (thief = { account: key, sdk: open(key).sdk });
 }
 /** Zama's input verifier rejects a proof made for another account or contract with this error. */
 const verifierError = [{ type: "error", name: "InvalidSigner", inputs: [{ type: "address", name: "signer" }] }] as const;
@@ -325,18 +441,25 @@ const until = async (days: number) => Number((await client.getBlock()).timestamp
 
 const api: any = {
   live: true, loaded: false, db, unit: { word: "thousands of dollars", size: 1e3 }, ME: { lender: null, fund: null }, own: null, featured: null, explorer, onchange: null,
-  account: () => account, connect, refresh, books,
+  account: () => account, connect, refresh, books, net,
+  state: (id: string | null) => find(id)?.state,
+  kind: () => (keys ? "passkey" : account ? "wallet" : null),
+  passkey: (create: boolean, seat: "lender" | "fund") => passkey(create, seat),
+  /** Changes the account in use. With a wallet, both seats are the same account. */
+  play(seat: Seat) { if (!keys || seat === "public" || same(account, keys[seat].address)) return; use(keys[seat]); void fuel().catch(() => {}); void reread().catch(() => {}); },
+  leave() { keys = null; use(null); void reread().catch(() => {}); },
   name: (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`,
   error: (e: unknown) => {
     if (e instanceof BaseError) {
       const revert = e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null, reason = revert?.data?.errorName;
       if (/reject|denied/i.test(e.message)) return "You closed the wallet request. Nothing was sent.";
-      return ({ TermsUnavailable: "This offer is no longer available.", DifferentTerms: "This lender already has a loan here with another due date. It has to be the same.", TooEarly: "It is too early to ask again.", NotEnoughLenders: "An exception needs at least four first-rank lenders.", AlarmActive: "A missed due date is proven. Withdrawals and new loans wait until it is cleared.", AlreadyVoted: "You already voted.", ExceptionInProgress: "Lenders are voting on an exception. New loans wait until it ends.", TooManyLenders: "This rank is full.", TooLate: "The time is over.", StalePrice: "The price feed has stopped. Try again later.", WrongState: "The vault is not open any more." } as Record<string, string>)[reason ?? ""] ?? `${reason ?? e.shortMessage} Nothing moved.`;
+      return ({ TermsUnavailable: "This offer is no longer available.", DifferentTerms: "This lender already has a loan here with another due date. It has to be the same.", TooEarly: "It is too early to ask again.", NotEnoughLenders: "An exception needs at least four first-rank lenders.", AlarmActive: "A missed due date is proven. Withdrawals and new loans wait until it is cleared.", AlreadyVoted: "You already voted.", ExceptionInProgress: "Lenders are voting on an exception. New loans wait until it ends.", TooManyLenders: "This rank is full.", TooLate: "The time is over.", StalePrice: "The price feed has stopped. Try again later.", WrongState: "The vault has moved on. Look again in a moment.", NoInviteLeft: "You have used all your invitations for this round.", AlreadyInvited: "This account is already invited.", NothingToCollect: "There is nothing left to collect.", NoOffer: "This position is no longer offered to you.", AlreadyAdmitted: "This account can already hold a loan here." } as Record<string, string>)[reason ?? ""] ?? `${reason ?? e.shortMessage} Nothing moved.`;
     }
     return (e as Error).message;
   },
   async lend(id: string, thousands: number, step: Step) {
     const o = db.offers.find((x: any) => x.id === id);
+    await topUp(cashUnits(thousands), step);
     await allow(factory.cash, o.v, step);
     return operate(o.v, step, o.rank === 1 ? "lend" : "register", [o.n], cashUnits(thousands));
   },
@@ -372,9 +495,56 @@ const api: any = {
     return clear.get(handle) === 1n ? 1 : 2;
   },
   async bid(thousands: number, step: Step) {
+    await topUp(cashUnits(thousands), step);
     await allow(factory.cash, db.sale.v, step);
     return operate(db.sale.v, step, "bid", [], cashUnits(thousands));
   },
+  /** Reports a missed due date, or that the collateral no longer covers the first rank. 1: proven, 2: there is no problem. */
+  async report(l: any, step: Step) {
+    const v = l.v as Address, rank = l.rank === 1 ? 0 : 2, late = l.alarm.kind === "overdue", get = <T>(name: string, args: unknown[] = []) => read<T>(v, vaultAbi, name, args);
+    step("Confirming onchain");
+    if (!l.alarm.waiting) await transact(v, vaultAbi, late ? "reportOverdue" : "reportShortfall", late ? [rank] : []);
+    let yes: boolean | null = null;
+    const proven = async () => (late ? (await get<any>("position", [rank, account])).overdueSince > 0 : Number((await get<any[]>("alarm"))[0]) > 0 && Date.now() / 1000 < Number((await get<any[]>("alarm"))[0]) + db.delays.grace + db.delays.alarmWindow);
+    const handle = late ? (await get<any>("position", [rank, account])).overdueCheck : (await get<any>("shortfallReport", [account])).short;
+    if (handle !== ZERO) { const { values, proof } = await publish(step, [handle]); yes = values[0] as boolean; if (yes) await settle(proven, () => transact(v, vaultAbi, late ? "proveOverdue" : "proveShortfall", late ? [rank, account, true, proof] : [account, true, proof]), step); }
+    const out = yes ?? (await proven());
+    await running; await refresh();
+    return out ? 1 : 2;
+  },
+  /** After the grace period: the second proof, which opens the sale. 1: the vault goes on sale, 2: the fund has fixed it. */
+  async force(l: any, step: Step) {
+    const v = l.v as Address, late = l.alarm.kind === "overdue", state = () => read<number>(v, vaultAbi, "state");
+    step("Confirming onchain");
+    await transact(v, vaultAbi, late ? "confirmOverdue" : "confirmShortfall", late ? [l.rank === 1 ? 0 : 2, account] : []);
+    const [, verdict] = await read<any[]>(v, vaultAbi, "alarm");
+    await settle(async () => (await state()) !== 1, async () => { const { values, proof } = await publish(step, [verdict]); await transact(v, vaultAbi, "resolveVerdict", [values[0], proof]); }, step);
+    await running; await refresh();
+    return (await state()) === 2 ? 1 : 2;
+  },
+  invite: (v: Address, who: string, step: Step) => { if (!/^0x[0-9a-fA-F]{40}$/.test(who)) throw new Error("Enter the bidder's address."); return plain(v, step, "inviteBidder", [who]); },
+  /** Closes a round whose time is over, and publishes its result. */
+  async finish(v: Address, step: Step) {
+    const state = () => read<number>(v, vaultAbi, "state");
+    if ((await state()) === 2) { step("Confirming onchain"); await transact(v, vaultAbi, "tallyBids", []); }
+    if ((await state()) === 3) await settle(async () => (await state()) !== 3, async () => {
+      const [sale, held] = await Promise.all([read<any[]>(v, vaultAbi, "sale"), read<any[]>(v, vaultAbi, "books")]), { values, proof } = await publish(step, [sale[4], ...held[2]]);
+      await transact(v, vaultAbi, "settleSale", [values[0], values.slice(1), proof]);
+    }, step);
+    const [round] = await read<any[]>(v, vaultAbi, "sale"), mine = await read<any>(v, vaultAbi, "bidOf", [round, account]);
+    if (mine.placed && !mine.settled && (await state()) === 4) { step("Getting your bid back or your collateral"); await transact(v, vaultAbi, "settleBid", [round, account]); }
+    await running; await refresh();
+    return 1;
+  },
+  async buy(o: any, step: Step) {
+    await topUp(cashUnits(o.price), step);
+    await allow(factory.cash, o.v, step);
+    const p = find(o.v)!.raw.positions.find((p: any) => p.rank === 2 && same(p.who, o.who)); // the exact units, so that a change of price or claim cancels the purchase
+    return operate(o.v, step, "buyPosition", [o.who], value(p.offer.price)!, value(p.claim)! + value(p.reserve)!);
+  },
+  collect: (p: any, step: Step) => plain(p.v, step, p.rank === null ? "collectSurplus" : "collect", p.rank === null ? [] : [p.rank]),
+  /** The address this page shows to the servers it talks to. Asked only when the visitor presses the button. */
+  async trace() { return (await (await fetch("https://api.ipify.org")).text()).trim(); },
   /** Tries one attack on the live contracts. `said` is their answer, or null if the attack went through. */
   async attack(kind: string, step: Step) {
     const target = vaults.find((v) => v.id === api.featured), me = stranger().account.address;
@@ -408,6 +578,15 @@ const api: any = {
     step("Calling the default");
     return { as: lender, vault: target.id, said: await answer(target.id, "confirmShortfall", [], lender) };
   },
+  /** One request of each kind, with an account made for this: a reading, an encryption, a decryption. Nothing is sent onchain. */
+  async probe(step: Step) {
+    const v = vaults[0]!, sold = vaults.find((x) => x.state === "settled"), me = stranger(), out: [string, number, string?][] = [];
+    const run = async (name: string, f: () => Promise<unknown>) => { step(name); const from = performance.now(); try { await f(); out.push([name, performance.now() - from]); } catch (e) { out.push([name, performance.now() - from, (e as Error).message.split("\n")[0]!.slice(0, 120)]); } };
+    await run("Read the chain", () => client.getBlockNumber({ cacheTime: 0 }));
+    await run("Encrypt an amount", () => me.sdk.encrypt({ values: [{ value: 1n, type: "euint64" }], contractAddress: v.id, userAddress: me.account.address }));
+    if (sold) await run("Decrypt a published amount", () => me.sdk.decryption.decryptPublicValues([sold.raw.sale[4]]));
+    return out;
+  },
   /** Two real loans of the same size, one refused and one accepted: everything the chain shows of them. */
   async duel() {
     const look = async (hash: Hex) => {
@@ -419,15 +598,7 @@ const api: any = {
   async open(step: Step) { step("Confirming onchain"); await transact(factory.address, factoryAbi, "createVault", []); await running; await refresh(); return 1; },
   /** Test dollars: a direct mint locally, Zama's mock dollar wrapped into its confidential version on testnet. */
   async faucet(step: Step) {
-    const units = 200_000n * BigInt(CASH);
-    step("Getting test dollars");
-    if (local) await transact(factory.cash, assetAbi, "mint", [account!, units]);
-    else {
-      const underlying = await read<Address>(factory.cash, wrapperAbi, "underlying");
-      await transact(underlying, erc20Abi, "mint", [account!, units]);
-      await transact(underlying, erc20Abi, "approve", [factory.cash, units]);
-      await transact(factory.cash, wrapperAbi, "wrap", [account!, units]);
-    }
+    await mintCash(200_000n * BigInt(CASH), step);
     await running; await refresh();
     return 1;
   },
@@ -435,8 +606,9 @@ const api: any = {
 const unitsOf = (i: number, thousands: number) => BigInt(Math.round((thousands * K * 10 ** decimals[i]!) / db.price[i]));
 
 (window as any).Model = api;
+net.onchange = () => api.onnet?.();
 const provider = ethereum();
-provider?.on?.("accountsChanged", (list: Address[]) => { use(list[0] ?? null); void refresh().catch(() => {}); });
+provider?.on?.("accountsChanged", (list: Address[]) => { if (keys || !account || same(list[0], account)) return; use(list[0] ? open(list[0]) : null); void reread().catch(() => {}); });
 // The home page opens at once; the other pages say that they are reading until the first answer of the chain.
 const script = document.createElement("script");
 script.src = "app.js";
