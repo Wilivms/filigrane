@@ -300,6 +300,16 @@ contract AttacksTest is VaultTest {
         }
     }
 
+    /// @dev Buys with no limit, and expects the plain refusal of an alarmed position.
+    function _buyFails(address buyer, address seller) internal {
+        TypedValue[] memory v = new TypedValue[](2);
+        (v[0], v[1]) = (tvUint64(ALL), tvUint64(0));
+        EncryptedInput memory e = encryptValues(v, address(vault), buyer);
+        bytes memory data =
+            abi.encodeCall(vault.buyPosition, (seller, e.externalEuint64At(0), e.externalEuint64At(1), e.inputProof()));
+        _fails(IVaultErrors.AlarmActive.selector, buyer, data);
+    }
+
     function test_attack_resale_does_not_skip_the_grace_period() public {
         _register(X1, 0, 50 * M);
         _register(X2, 0, 50 * M);
@@ -308,11 +318,69 @@ contract AttacksTest is VaultTest {
         assertTrue(_reportOverdue(Rank.Junior, X1));
         _repay(Rank.Junior, X1, ALL);
         vm.warp(block.timestamp + 1 days);
-        assertEq(_outcome(_buy(X1, X2, 0, 0)), DONE);
+        _buyFails(X1, X2); // the old alarm cannot be used for another claim
         bytes memory confirm = abi.encodeCall(vault.confirmOverdue, (Rank.Junior, X1));
+        _send("confirmOverdue", FUND, confirm);
+        assertFalse(_verdict());
+        assertEq(_outcome(_buy(X1, X2, 0, 0)), DONE);
         _fails(IVaultErrors.NoAlarm.selector, X1, confirm);
-        assertTrue(_reportOverdue(Rank.Junior, X1)); // a new notice, so a new grace period
-        _fails(IVaultErrors.TooEarly.selector, X1, confirm);
+    }
+
+    /// A friend of the borrower raises its price just before the purchase, which then moves nothing.
+    function test_attack_a_failed_purchase_does_not_clear_the_alarm() public {
+        _register(X1, 0, 50 * M);
+        _register(X2, 0, 1 * M);
+        _offer(X2, X1, 1000 * M);
+        vm.warp(due);
+        assertTrue(_reportOverdue(Rank.Junior, X1));
+        _buyFails(X1, X2);
+        _withdrawalsAreLocked();
+    }
+
+    function test_attack_reselling_an_overdue_position_does_not_lose_the_lock() public {
+        _register(X1, 0, 50 * M);
+        _offer(X1, X2, 30 * M);
+        vm.warp(due);
+        assertTrue(_reportOverdue(Rank.Junior, X1));
+        _buyFails(X2, X1);
+        _withdrawalsAreLocked();
+    }
+
+    function _withdrawalsAreLocked() internal {
+        assertEq(_claim(Rank.Junior, X1), 40 * M);
+        (externalEuint64 h, bytes memory p) = _enc(FUND, M);
+        _fails(IVaultErrors.AlarmActive.selector, FUND, abi.encodeCall(vault.withdraw, (0, h, p)));
+    }
+
+    /// A friendly senior loan, or a fee paid to friendly seniors, would take the value ahead of the unpaid lender.
+    function test_attack_no_new_senior_debt_after_a_missed_due_date() public {
+        uint40 later = due + 30 days;
+        address[4] memory friends = [L1, L2, L3, L4];
+        for (uint256 i; i < 4; i++) {
+            _lendAt(friends[i], 10 * M, 0, later);
+        }
+        uint256 senior = _propose(Rank.Senior, L4, 0, later, 2000);
+        uint256 junior = _propose(Rank.Junior, X2, 0, later, 2000);
+        _register(X1, 0, 50 * M);
+        vm.warp(due);
+        assertTrue(_reportOverdue(Rank.Junior, X1));
+        (externalEuint64 h, bytes memory p) = _enc(L4, 100 * M);
+        _fails(IVaultErrors.AlarmActive.selector, L4, abi.encodeCall(vault.lend, (senior, h, p)));
+        (h, p) = _enc(X2, 100 * M);
+        _fails(IVaultErrors.AlarmActive.selector, X2, abi.encodeCall(vault.register, (junior, h, p)));
+        (h, p) = _enc(FUND, 1000);
+        _fails(IVaultErrors.AlarmActive.selector, FUND, abi.encodeCall(vault.requestException, (10, later, h, p)));
+    }
+
+    function test_attack_an_outsider_cannot_stop_a_position_from_closing() public {
+        _register(X1, 0, 50 * M);
+        _repay(Rank.Junior, X1, ALL);
+        _release(X1);
+        _send("requestClose", X1, abi.encodeCall(vault.requestClose, (Rank.Junior, X1)));
+        (bool empty, bytes memory proof) = decryptPublicWithSignatures(vault.position(Rank.Junior, X1).closeCheck);
+        _release(X1); // sent by an outsider before the proof arrives
+        _send("closePosition", X1, abi.encodeCall(vault.closePosition, (Rank.Junior, X1, empty, proof)));
+        assertFalse(vault.position(Rank.Junior, X1).admitted);
     }
 
     function test_attack_borrower_cannot_empty_the_vault_after_a_missed_due_date() public {
@@ -336,7 +404,7 @@ contract AttacksTest is VaultTest {
     }
 
     /// Closing an alarmed position must clear its alarm, or withdrawals would stay blocked forever.
-    function test_closing_or_reselling_a_position_clears_its_alarm() public {
+    function test_closing_a_position_clears_its_alarm() public {
         _lend(L1, 10 * M);
         vm.warp(due);
         assertTrue(_reportOverdue(Rank.Senior, L1));
@@ -365,13 +433,13 @@ contract AttacksTest is VaultTest {
             _lendAt(lender, 12 * M, 0, i == 7 ? uint40(block.timestamp + 2 days) : due);
         }
         address last = address(0x4008);
-        vm.warp(block.timestamp + 2 days);
-        assertTrue(_reportOverdue(Rank.Senior, last));
-        vm.warp(block.timestamp + 1 days);
-        _request(10, 1000);
+        _request(10, 1000); // before the alarm: afterwards it is refused
         for (uint256 i; i < 8; i++) {
             _vote(address(uint160(0x4001 + i)), 1000);
         }
+        vm.warp(block.timestamp + 2 days);
+        assertTrue(_reportOverdue(Rank.Senior, last));
+        vm.warp(block.timestamp + 1 days);
         _send("tallyVote", last, abi.encodeCall(vault.tallyVote, ()));
         (bool ok, bytes memory proof) = decryptPublicWithSignatures(vault.exception().consent);
         _send("resolveVote", last, abi.encodeCall(vault.resolveVote, (ok, proof)));
