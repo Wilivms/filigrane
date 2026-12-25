@@ -59,4 +59,20 @@ Each one has a test in `contracts/test/`, almost all in `Attacks.t.sol`. Do not 
 - Any lender can invite itself as a bidder and then read the collateral, at default only.
 - Closing a position just after its first loan tells everyone that the loan was refused.
 
+**Private connection**
+
+- It hides the internet address of a visitor from the nodes, from Zama's relayer and from the route that gives test gas. Accounts, dates and kinds of operation stay public onchain.
+- The host of the site still sees who downloads the page. A copy run on your own computer avoids that.
+- A browser wallet uses its own connection for its transactions. Only passkey accounts are covered from end to end.
+- The exit of the mixnet sees which server is called, not the content (HTTPS), and not who calls. Two accounts used in the same session leave by the same exit, so a node can link them.
+- The mixnet protects better when many people use it. It does not resist someone who watches the whole network for a long time.
+- It is slower and can be down. The page then stops instead of going around it.
+
+**Passkey accounts**
+
+- They are made for the test network. Both keys are derived from a secret of the passkey (WebAuthn PRF), kept in the memory of the page while it is open, and never stored or sent. A malicious script in the page could read them.
+- A passkey belongs to one site address. On another domain, the same passkey gives nothing, and losing it loses the accounts.
+- The route that gives test gas holds its own test key. The proof of work slows down someone who wants to empty it, and does not stop them. Then passkey accounts wait for a refill, and the rest of the demo goes on.
+- The fund and lender accounts of one passkey receive gas from the same address, close in time.
+
 **Trust.** The confidentiality and the public results depend on the Zama Protocol (coprocessors and KMS). A silent KMS cannot lock a vault for good: every step that waits for a proof has a way out after `proofWindow`. The vault has no owner, no upgrade and no pause.
