@@ -108,6 +108,19 @@ contract PricesTest is VaultTest {
         assertFalse(ok);
     }
 
+    /// `try` does not catch these two: the call must be made by hand.
+    function test_a_feed_that_disappears_does_not_lock_the_vault() public {
+        _lend(L1, 10 * M);
+        bytes[2] memory code = [bytes(""), hex"60206000f3"]; // no code, then an answer of 32 bytes only
+        for (uint256 i; i < 2; i++) {
+            vm.etch(address(feeds[0]), code[i]);
+            (uint128 price, bool fresh) = vault.priceOf(0);
+            assertFalse(fresh);
+            assertEq(price, 1e9);
+            assertEq(_outcome(_repay(Rank.Senior, L1, M)), DONE);
+        }
+    }
+
     function test_bad_settings_are_refused() public {
         AssetConfig[3] memory a = _assets();
         a[0].ltv = [50, 80, 20];

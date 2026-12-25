@@ -4,6 +4,7 @@ pragma solidity ^0.8.27;
 import {FHE, ebool, euint64, euint128} from "@fhevm/solidity/lib/FHE.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
+import {IPriceFeed} from "../interfaces/IPriceFeed.sol";
 import {ASSETS, MAX_COLLATERAL, Asset, AssetConfig, Rank, VaultState} from "../VaultTypes.sol";
 
 /// @notice What to do with an asset whose price feed has stopped.
@@ -50,14 +51,17 @@ library Risk {
     // ---------------------------------------------------------------- prices
 
     /// @return price Latest valid price, or the last one seen if the feed answers nothing usable.
-    /// @return fresh False when the feed is late, reverts, or returns a non-positive or future answer.
+    /// @return fresh False when the feed is late, gone, reverts, or returns a non-positive or future answer.
     function read(Asset storage a) internal view returns (uint128 price, bool fresh) {
-        try a.feed.latestRoundData() returns (uint80, int256 answer, uint256, uint256 updatedAt, uint80) {
+        // Called by hand: `try` would still revert on a feed without code or with a malformed answer.
+        (bool ok, bytes memory data) = address(a.feed).staticcall(abi.encodeCall(IPriceFeed.latestRoundData, ()));
+        if (ok && data.length >= 160) {
+            (, int256 answer,, uint256 updatedAt,) = abi.decode(data, (uint256, int256, uint256, uint256, uint256));
             if (answer > 0 && updatedAt <= block.timestamp && uint256(answer) <= type(uint128).max) {
                 uint256 p = Math.mulDiv(uint256(answer), a.numerator, a.denominator);
                 if (p > 0) return (uint128(Math.min(p, MAX_PRICE)), block.timestamp - updatedAt <= a.maxAge);
             }
-        } catch {}
+        }
         return (a.lastPrice, false);
     }
 
