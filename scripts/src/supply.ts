@@ -11,7 +11,7 @@ const erc20Abi = [
 ] as const;
 
 /** Fills the account up again when half of its gas is spent. */
-export async function giveGas(from: Actor, to: Actor, amount = local ? "1" : "0.004"): Promise<Hex | null> {
+export async function giveGas(from: Actor, to: Actor, amount = local ? "1" : "0.001"): Promise<Hex | null> {
   const wanted = parseEther(amount);
   const balance = await client.getBalance({ address: to.address });
   if (balance >= wanted / 2n) return null;

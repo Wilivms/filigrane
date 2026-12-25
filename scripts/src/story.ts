@@ -64,7 +64,7 @@ async function freshBorrower(name: string, used: Address[]) {
 }
 
 async function giveGas(actor: Actor) {
-  const hash = await supply.giveGas(operator, actor);
+  const hash = await supply.giveGas(operator, actor, local ? "1" : "0.004");
   if (hash) note(`gas for ${actor.name}`, operator.name, hash);
 }
 

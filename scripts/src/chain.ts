@@ -7,6 +7,7 @@ import { createConfig } from "@zama-fhe/sdk/viem";
 import {
   createPublicClient,
   createWalletClient,
+  custom,
   decodeEventLog,
   fallback,
   http,
@@ -28,11 +29,46 @@ export const local = chainId === 31337;
 const ARCHIVE = "https://data-seed-prebsc-1-s1.bnbchain.org:8545";
 const rpcUrl = process.env.RPC_URL ?? (local ? "http://127.0.0.1:8545" : "https://bsc-testnet-rpc.publicnode.com");
 const chain = local ? foundry : bscTestnet;
-const node1 = http(rpcUrl, { retryCount: 5, retryDelay: 500 });
-const transport = local ? node1 : fallback([node1, http(ARCHIVE, { retryCount: 3 })]);
+const main = http(rpcUrl, { retryCount: local ? 5 : 2, retryDelay: 500, timeout: 8_000 });
+const spare = http(ARCHIVE, { retryCount: 2, retryDelay: 500, timeout: 8_000 });
+
+/**
+ * A public node can answer well and still be minutes late. Every few seconds the heights of both nodes are compared, and
+ * the one that is ahead is used. A signed transaction is given to both.
+ */
+const nodes = [main({ chain }), spare({ chain })] as const;
+const routes = [fallback([main, spare])({ chain }), fallback([spare, main])({ chain })] as const;
+const LATE = 12; // blocks, about 6 seconds
+export const network = { using: 0, switches: 0, requests: 0 };
+let comparedAt = 0;
+async function compare() {
+  comparedAt = Date.now();
+  const heights = await Promise.all(nodes.map((n) => n.request({ method: "eth_blockNumber" }).then((h) => Number(h), () => 0)));
+  network.requests += 2;
+  const best = heights[0]! + LATE >= heights[1]! ? 0 : 1;
+  if (best !== network.using) network.switches++;
+  network.using = best;
+}
+const twoNodes = custom(
+  {
+    async request({ method, params }: { method: string; params?: unknown }) {
+      network.requests++;
+      if (method === "eth_sendRawTransaction") {
+        const sent = await Promise.allSettled(nodes.map((n) => n.request({ method, params } as never)));
+        const done = sent.find((s) => s.status === "fulfilled");
+        if (done) return done.value;
+        throw (sent[0] as PromiseRejectedResult).reason;
+      }
+      if (Date.now() - comparedAt > 5_000) await compare();
+      return routes[network.using]!.request({ method, params } as never);
+    },
+  },
+  { retryCount: 0 },
+);
+const transport = local ? main : twoNodes;
 
 // On testnet, reads made at the same time travel in one call.
-export const client = createPublicClient({ chain, transport, pollingInterval: local ? 100 : 1_000, batch: { multicall: !local } });
+export const client = createPublicClient({ chain, transport, pollingInterval: local ? 100 : 1_000, batch: { multicall: local ? false : { batchSize: 12_000, wait: 8 } } });
 export const archive = local ? client : createPublicClient({ chain, transport: http(ARCHIVE, { retryCount: 5 }) });
 export const abi = (name: string): Abi => JSON.parse(readFileSync(path(`deployments/abi/${name}.json`), "utf8"));
 export const vaultAbi = abi("FiligraneVault");
@@ -53,15 +89,40 @@ const zamaLocalStack = {
 } as const;
 
 /** The public RPC spreads requests over several nodes, so a few more blocks avoid reading an older state. */
-export const confirm = (hash: Hex) => client.waitForTransactionReceipt({ hash, confirmations: local ? 1 : 4 });
+export async function confirm(hash: Hex): Promise<TransactionReceipt> {
+  for (const start = Date.now(); ; await sleep(local ? 50 : 700)) {
+    const [receipt, height] = await Promise.all([
+      client.getTransactionReceipt({ hash }).catch(() => null),
+      client.getBlockNumber({ cacheTime: 0 }).catch(() => 0n),
+    ]);
+    if (receipt && (local || height >= receipt.blockNumber + 3n || Date.now() - start > 30_000)) return receipt;
+    if (Date.now() - start > 120_000) throw new Error(`no receipt for ${hash}`);
+  }
+}
+
+/** A transaction that failed onchain still costs its gas. */
+export class Reverted extends Error {
+  constructor(
+    name: string,
+    readonly receipt: TransactionReceipt,
+  ) {
+    super(`${name} reverted: ${receipt.transactionHash}`);
+  }
+}
+export const costOf = (receipt: TransactionReceipt) => receipt.gasUsed * receipt.effectiveGasPrice;
 
 /** Some BSC testnet validators take half the usual gas price, so a transaction waits up to 25 seconds for one of them. */
 const LOW_PRICE = 50_000_000n;
-const USUAL_PRICE = 110_000_000n;
-const PATIENCE = 45_000;
+const USUAL_PRICE = 100_000_000n;
+const PATIENCE = 90_000;
 
 /** Everything paid by this process, in wei. */
-export const spent = { wei: 0n, transactions: 0 };
+export const spent = { wei: 0n, transactions: 0, recent: [] as { at: number; wei: bigint }[] };
+export function count(wei: bigint) {
+  spent.wei += wei;
+  spent.recent.push({ at: Date.now(), wei });
+  while (spent.recent[0]!.at < Date.now() - 86_400_000) spent.recent.shift();
+}
 const queues = new Map<Address, Promise<unknown>>();
 const nextNonce = new Map<Address, number>();
 
@@ -100,14 +161,14 @@ export class Actor {
     return [...encryptedValues, inputProof] as Hex[];
   }
 
-  /** `urgent` pays the usual price at once instead of waiting for a cheap validator. */
-  async send(address: Address, contractAbi: Abi, functionName: string, args: unknown[] = [], urgent = false) {
+  /** After `patience` milliseconds without a cheap validator, the usual price is paid. 0 pays it at once. */
+  async send(address: Address, contractAbi: Abi, functionName: string, args: unknown[] = [], patience = PATIENCE) {
     const request = { address, abi: contractAbi, functionName, args, account: this.wallet.account } as const;
     const receipt = await this.submit(async () => {
       const estimate = await client.estimateContractGas(request as never);
       return (price) => this.wallet.writeContract({ ...request, chain, gas: (estimate * 13n) / 10n, ...price } as never);
-    }, urgent);
-    if (receipt.status !== "success") throw new Error(`${functionName} reverted: ${receipt.transactionHash}`);
+    }, patience);
+    if (receipt.status !== "success") throw new Reverted(functionName, receipt);
     return receipt;
   }
 
@@ -115,12 +176,12 @@ export class Actor {
     this.submit(async () => (price) => this.wallet.sendTransaction({ to, value, gas: 21_000n, ...price } as never));
 
   /** One transaction at a time per account. It is sent at the low price, then again at the usual one if it waits. */
-  private submit(prepare: () => Promise<(price: object) => Promise<Hex>>, urgent = false): Promise<TransactionReceipt> {
+  private submit(prepare: () => Promise<(price: object) => Promise<Hex>>, patience = PATIENCE): Promise<TransactionReceipt> {
     const run = async () => {
       const send = await prepare();
       const known = await client.getTransactionCount({ address: this.address });
       const nonce = Math.max(known, nextNonce.get(this.address) ?? 0); // a node may lag behind the last receipt
-      let raised = local || urgent;
+      let raised = local || patience === 0;
       const hashes = [
         await (raised
           ? send(local ? { nonce } : { nonce, gasPrice: USUAL_PRICE })
@@ -131,18 +192,18 @@ export class Actor {
         const mined = found.find((r) => r !== null);
         if (mined) {
           nextNonce.set(this.address, nonce + 1);
-          spent.wei += mined.gasUsed * mined.effectiveGasPrice;
+          count(costOf(mined));
           spent.transactions++;
           return confirm(mined.transactionHash);
         }
-        if (!raised && Date.now() - start > PATIENCE) {
+        if (!raised && Date.now() - start > patience) {
           raised = true;
           // Refused if the first one was mined in the meantime: its receipt then shows up above.
           await send({ nonce, gasPrice: USUAL_PRICE }).then((hash) => hashes.push(hash), () => {});
         }
-        if (Date.now() - start > 180_000) {
+        if (Date.now() - start > patience + 120_000) {
           nextNonce.delete(this.address);
-          throw new Error(`no receipt after 3 minutes: ${hashes.join(", ")}`);
+          throw new Error(`no receipt: ${hashes.join(", ")}`);
         }
       }
     };
