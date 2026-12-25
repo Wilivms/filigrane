@@ -1,6 +1,7 @@
 /**
  * Accounts that come out of a passkey. The passkey computes a secret that never leaves the device in another form (WebAuthn
- * PRF extension), and both test accounts are derived from it: the same passkey always gives the same two accounts. The keys
+ * PRF extension), and every test account is derived from it: the same passkey always gives the same fund, the same lender, and the same
+ * test lenders that the page plays to make a vote possible. The keys
  * live in the memory of the page and are never stored.
  */
 import { concat, keccak256, toHex, type Hex } from "viem";
@@ -36,5 +37,5 @@ export async function passkeyAccounts(create: boolean) {
   try { secret = await (create ? make() : ask()); }
   catch (error) { if ((error as Error).name === "NotAllowedError") throw new Error("The passkey request was closed. Nothing happened."); throw error; }
   const key = (role: string): Hex => keccak256(concat([toHex(new Uint8Array(secret)), toHex(`filigrane/${role}`)]));
-  return { lender: privateKeyToAccount(key("lender")), fund: privateKeyToAccount(key("fund")) };
+  return { lender: privateKeyToAccount(key("lender")), fund: privateKeyToAccount(key("fund")), helpers: [1, 2, 3, 4].map((n) => privateKeyToAccount(key(`helper ${n}`))) };
 }

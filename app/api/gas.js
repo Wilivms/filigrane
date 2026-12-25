@@ -7,7 +7,7 @@ import { createPublicClient, createWalletClient, http, isAddress, keccak256, par
 import { privateKeyToAccount } from "viem/accounts";
 import { bscTestnet } from "viem/chains";
 
-const GIFT = parseEther("0.002"), LOW = parseEther("0.0006");
+const GIFT = parseEther("0.002"), LOW = parseEther("0.0012");
 const transport = http("https://bsc-testnet-rpc.publicnode.com", { retryCount: 3 });
 const client = createPublicClient({ chain: bscTestnet, transport });
 
@@ -28,7 +28,7 @@ export default async function handler(request, response) {
     const { address } = request.body, account = privateKeyToAccount(process.env.GAS_KEY);
     const [has, left] = await Promise.all([client.getBalance({ address }), client.getBalance({ address: account.address })]);
     if (has >= LOW) return response.status(200).json({ sent: false });
-    if (left < GIFT + LOW) return response.status(503).json({ error: "The test gas is used up for now. Connect a wallet instead, or come back tomorrow." });
+    if (left < GIFT + parseEther("0.0006")) return response.status(503).json({ error: "The test gas is used up for now. Connect a wallet instead, or come back tomorrow." });
     // Two requests at the same time can pick the same number: the second one asks for the next.
     for (let n = 0; ; n++)
       try {

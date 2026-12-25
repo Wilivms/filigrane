@@ -64,7 +64,7 @@ interface Session {
   refused: Set<string>;
 }
 let session: Session | null = null;
-let keys: { lender: Session; fund: Session } | null = null;
+let keys: { lender: Session; fund: Session; helpers: Session[] } | null = null;
 let account: Address | null = null;
 let clear = new Map<string, bigint>();
 let refused = new Set<string>();
@@ -121,14 +121,15 @@ async function connect() {
 
 async function passkey(create: boolean, seat: "lender" | "fund") {
   const made = await passkeyAccounts(create);
-  keys = { lender: open(made.lender), fund: open(made.fund) };
+  keys = { lender: open(made.lender), fund: open(made.fund), helpers: made.helpers.map(open) };
   use(keys[seat]);
   void fuel().catch(() => {}); // in advance, so that the first action does not wait for it
   void reread().catch(() => {});
 }
 
 /** Passkey accounts start empty. The site gives them the test gas they need, against a small proof of work. */
-const LOW = 600_000_000_000_000n; // 0.0006 tBNB: two of our largest transactions
+const HELPER_GAS = 700_000_000_000_000n; // 0.0007 tBNB: a first-rank loan (4.6M gas) and a vote (0.8M)
+const LOW = 1_200_000_000_000_000n; // 0.0012 tBNB: our largest transaction, a second-rank loan (8.8M gas), with its margin
 let filling: Promise<void> | null = null;
 const fuel = () => (filling ??= fill().finally(() => (filling = null)));
 async function fill() {
@@ -142,6 +143,14 @@ async function fill() {
   const { error } = (await answer.json().catch(() => ({}))) as { error?: string };
   if (!answer.ok) throw new Error(error ?? "The test gas could not be sent. Try again in a minute, or connect a wallet.");
   for (let n = 0; n < 20 && (await client.getBalance({ address: s.address })) < LOW; n++) await new Promise((r) => setTimeout(r, 1_500));
+}
+
+/** Test gas for a test lender, taken from the account in use. */
+async function share(to: Session, least: bigint) {
+  if ((await client.getBalance({ address: to.address })) >= least) return;
+  await fuel();
+  const from = session!;
+  await client.waitForTransactionReceipt({ hash: await from.wallet.sendTransaction({ to: to.address, value: HELPER_GAS, gas: 21_000n, account: from.signer, chain } as never) });
 }
 
 const tries = new Map<string, number>();
@@ -174,7 +183,7 @@ const amount = (handle: string) => dollars(value(handle));
 // ---------------------------------------------------------------- reading
 
 interface Vault { id: Address; borrower: Address; state: (typeof VAULT_STATES)[number]; raw: any }
-const db: any = { loans: [], offers: [], ops: [], assets: ["BTC", "ETH", "BNB"], cash: { lender: null, fund: null }, exc: null, sale: null, past: null, forMe: [], payouts: [], vaults: 0, operations: 0, books: null, delays: {} };
+const db: any = { loans: [], offers: [], ops: [], assets: ["BTC", "ETH", "BNB"], cash: { lender: null, fund: null }, exc: null, sale: null, past: null, forMe: [], payouts: [], votes: [], vaults: 0, operations: 0, books: null, delays: {} };
 let vaults: Vault[] = [];
 let decimals: number[] = [];
 let rules: { tiers: bigint[]; ltv: number[]; floor: bigint }[] = [];
@@ -280,8 +289,13 @@ async function load() {
   });
   for (const v of vaults) {
     const e = v.raw.exception, fee = value(e.feeBps);
-    v.raw.exc = e.round === 0 ? null : { v: v.id, round: e.round, points: e.points || e.grantedPoints, fee: fee === undefined || e.feeBps === ZERO ? null : Number(fee) / 100, ends: e.voteEnds * 1000, voted: v.raw.voted, votes: e.votesCast, state: e.phase !== 0 ? "open" : e.grantedUntil * 1000 > now ? "yes" : "done" };
+    v.raw.exc = e.round === 0 ? null : { v: v.id, round: e.round, points: e.points || e.grantedPoints, fee: fee === undefined || e.feeBps === ZERO ? null : Number(fee) / 100, ends: e.voteEnds * 1000, voted: v.raw.voted, votes: e.votesCast, of: v.raw.positions.filter((p: any) => p.rank === 0).length,
+      // A yes copies the date that was asked for. If the dates differ, the last answer was no.
+      state: e.phase !== 0 ? "open" : e.grantedUntil !== e.until ? "no" : e.grantedUntil * 1000 > now ? "yes" : "done" };
   }
+  /** Votes in progress, for everyone. The vaults of this account come first, then those of the demo. */
+  const near = (v: Vault) => (same(v.borrower, account) || v.raw.positions.some((p: any) => same(p.who, account)) ? 0 : config.demo?.all.some((d) => same(d, v.id)) ? 1 : 2);
+  db.votes = vaults.filter((v) => v.state === "open" && v.raw.exc?.state === "open").sort((a, b) => near(a) - near(b)).slice(0, 4).map((v) => v.raw.exc);
   const inSale = vaults.filter((v) => v.state === "sale" || v.state === "tallied"), party = (v: Vault) => same(v.borrower, account) || !!v.raw.own?.[1] || v.raw.positions.some((p: any) => same(p.who, account));
   // Without a sale of their own, everyone sees the sale of the demo: one abandoned by a visitor must not hide it.
   const selling = inSale.findLast(party) ?? inSale.find((v) => config.demo?.all.some((d) => same(d, v.id))) ?? inSale.at(-1);
@@ -340,9 +354,8 @@ function books(id: string | null) {
 
 // ---------------------------------------------------------------- writing
 
-async function transact(address: Address, abi: Abi, functionName: string, args: unknown[]) {
-  const s = session!;
-  await fuel();
+async function transact(address: Address, abi: Abi, functionName: string, args: unknown[], s = session!) {
+  if (s === session) await fuel();
   const request = { address, abi, functionName, args, account: s.signer } as never;
   const gas = await client.estimateContractGas(request);
   const hash = await s.wallet.writeContract({ ...(request as object), chain, gas: (gas * 13n) / 10n } as never);
@@ -351,10 +364,11 @@ async function transact(address: Address, abi: Abi, functionName: string, args: 
   return receipt;
 }
 
-async function encrypt(contractAddress: Address, ...values: bigint[]) {
-  const { encryptedValues, inputProof } = await session!.sdk.encrypt({ values: values.map((v) => ({ value: v, type: "euint64" as const })), contractAddress, userAddress: account! });
+async function encryptAs(s: Session, contractAddress: Address, ...values: bigint[]) {
+  const { encryptedValues, inputProof } = await s.sdk.encrypt({ values: values.map((v) => ({ value: v, type: "euint64" as const })), contractAddress, userAddress: s.address });
   return [...encryptedValues, inputProof] as Hex[];
 }
+const encrypt = (contract: Address, ...values: bigint[]) => encryptAs(session!, contract, ...values);
 
 async function allow(token: Address, vault: Address, step: Step) {
   if (await read<boolean>(token, assetAbi, "isOperator", [account!, vault])) return;
@@ -484,12 +498,80 @@ const api: any = {
     await allow(factory.cash, own(), step);
     return operate(own(), step, "repay", [l.rank === 1 ? 0 : 2, l.who], cashUnits(Math.min(thousands, l.claim)));
   },
+  /** A position has one due date until it is closed, even if its first loan was refused. */
   async propose(o: { to: string; rank: number; days: number; rate: number; asset?: number }, step: Step) {
     if (!/^0x[0-9a-fA-F]{40}$/.test(o.to)) throw new Error("Enter the lender's address.");
-    return operate(own(), step, "proposeTerms", [o.rank === 1 ? 0 : 2, o.to, o.rank === 1 ? 0 : (o.asset ?? 0), await until(o.days)], BigInt(Math.round(o.rate * 100)));
+    const v = own(), rank = o.rank === 1 ? 0 : 2, now = Number((await client.getBlock()).timestamp);
+    const p = await read<any>(v, vaultAbi, "position", [rank, o.to]);
+    let due = await until(o.days), asset = rank === 0 ? 0 : (o.asset ?? 0);
+    if (p.due > now + 60) { due = p.due; if (rank === 2) asset = p.asset; }
+    else if (p.due > 0) {
+      await decrypt([{ handle: p.claim, contract: v }]);
+      if (value(p.claim) !== 0n) throw new Error("This lender has a loan here that is due. Repay it first.");
+      step("Freeing its place");
+      await transact(v, vaultAbi, "requestClose", [rank, o.to]);
+      const at = async () => read<any>(v, vaultAbi, "position", [rank, o.to]);
+      await settle(async () => (await at()).due === 0, async () => { const { values, proof } = await publish(step, [(await at()).closeCheck]); await transact(v, vaultAbi, "closePosition", [rank, o.to, values[0], proof]); }, step);
+    }
+    return operate(v, step, "proposeTerms", [rank, o.to, asset, due], BigInt(Math.round(o.rate * 100)));
+  },
+  /** How many test lenders this passkey still has to add before a vote is possible. Null with a wallet. */
+  missing() {
+    const v = keys && find(api.own);
+    if (!v) return null;
+    const held = v.raw.positions.filter((p: any) => p.rank === 0 && value(p.claim) !== 0n);
+    return { lenders: Math.max(0, 4 - held.length), me: held.some((p: any) => same(p.who, keys!.lender.address)), need: 2 * Math.max(0, 4 - held.length) };
+  },
+  /** Three more first-rank lenders, played by the page: a vote needs four. Their accounts come from the same passkey. */
+  async practice(step: Step) {
+    const v = own(), fund = session!, list = keys!.helpers.slice(0, api.missing().lenders), amount = 2_000n * BigInt(CASH), due = await until(60);
+    step("Creating the lenders");
+    if (local) for (const h of list) { await (client as any).request({ method: "anvil_setBalance", params: [h.address, "0xde0b6b3a7640000"] }); await transact(factory.cash, assetAbi, "mint", [h.address, amount]); }
+    else {
+      const underlying = await read<Address>(factory.cash, wrapperAbi, "underlying"), total = amount * BigInt(list.length);
+      await transact(underlying, erc20Abi, "mint", [fund.address, total]);
+      await transact(underlying, erc20Abi, "approve", [factory.cash, total]);
+      for (const h of list) {
+        await transact(factory.cash, wrapperAbi, "wrap", [h.address, amount]);
+        await share(h, HELPER_GAS - HELPER_GAS / 10n);
+      }
+    }
+    for (const [i, h] of list.entries()) {
+      step(`Lender ${i + 1} of ${list.length} is lending`);
+      const position = await read<any>(v, vaultAbi, "position", [0, h.address]);
+      const receipt = await transact(v, vaultAbi, "proposeTerms", [0, h.address, 0, position.due || due, ...(await encrypt(v, 200n))]);
+      const terms = receipt.logs.filter((l) => same(l.address, v)).map((l) => { try { return decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }) as any; } catch { return null; } }).find((e) => e?.eventName === "TermsProposed").args.termsId;
+      const time = Number((await client.getBlock()).timestamp), money = await encryptAs(h, v, amount);
+      await transact(factory.cash, assetAbi, "setOperator", [v, time + 30 * 86_400], h);
+      await transact(v, vaultAbi, "lend", [terms, ...money], h);
+    }
+    await running; await refresh();
+    return api.missing()?.lenders ? 2 : 1;
+  },
+  /** The test lenders say yes at once, whatever the fee. The last word belongs to the visitor. */
+  async helpersVote(v: Address, step: Step) {
+    const round = (await read<any>(v, vaultAbi, "exception")).round;
+    for (const h of keys?.helpers ?? []) {
+      const [p, voted] = await Promise.all([read<any>(v, vaultAbi, "position", [0, h.address]), read<boolean>(v, vaultAbi, "hasVoted", [round, h.address])]);
+      if (!p.admitted || voted) continue;
+      step("The test lenders are voting");
+      if (!local) await share(h, HELPER_GAS / 4n);
+      await transact(v, vaultAbi, "voteOnException", await encryptAs(h, v, 0n), h);
+    }
+  },
+  /** Counts a finished vote and publishes yes or no. 1: accepted, 2: refused. */
+  async conclude(v: Address, step: Step) {
+    const get = () => read<any>(v, vaultAbi, "exception"), past = (phase: number) => async () => { const e = await get(); return e.phase === 0 || e.phase > phase; };
+    step("Counting the votes");
+    await settle(past(1), () => transact(v, vaultAbi, "tallyVote", []), step);
+    await settle(past(2), async () => { const { values, proof } = await publish(step, [(await get()).consent]); await transact(v, vaultAbi, "resolveVote", [values[0], proof]); }, step);
+    for (let n = 0; n < 2; n++) await settle(async () => (await get()).phase === 0, () => transact(v, vaultAbi, "creditFees", []), step);
+    const e = await get();
+    await running; await refresh();
+    return e.phase === 0 && e.grantedUntil === e.until ? 1 : 2;
   },
   cancelOffer: (id: string, step: Step) => { const o = db.offers.find((x: any) => x.id === id); return plain(o.v, step, "cancelTerms", [o.n]); },
-  ask: async (points: number, fee: number, step: Step) => operate(own(), step, "requestException", [points, await until(30)], BigInt(Math.round(fee * 100))),
+  ask: async (points: number, fee: number, step: Step) => operate(own(), step, "requestException", [points, await until(30)], BigInt(Math.round(fee * 100))).then(async (out) => { if (keys) { await api.helpersVote(own(), step); await running; await refresh(); } return out; }),
   vote: (v: Address, minimum: number, step: Step) => operate(v, step, "voteOnException", [], BigInt(Math.round(minimum * 100))),
   sell: (l: any, thousands: number | null, buyer: string | null, step: Step) => (thousands ? operate(l.v, step, "offerPosition", [buyer], cashUnits(thousands)) : plain(l.v, step, "cancelOffer", [])),
   async check(v: Address, step: Step) {

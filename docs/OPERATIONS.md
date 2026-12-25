@@ -10,7 +10,7 @@
 | an open, covered vault with first-rank loans, used by the Attack page | five loans, renewed one after the other five days before their due date, so four remain at any time. If prices fall, the fund adds collateral |
 | test gas for passkey accounts | the account of `app/api/gas.js` is refilled to 0.012 tBNB, at most 0.03 a day |
 
-On the site, a vote shows only to a lender of that vault and to its fund.
+On the site, everyone sees that a vote is in progress and how many votes are in. Only the lenders of that vault can vote.
 
 Every task reads the chain and does what is missing, so the program can stop anywhere and start again. Only the daily limits are kept in memory: they start again with the program.
 

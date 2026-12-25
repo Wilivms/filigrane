@@ -54,6 +54,7 @@ Press **Lender** or **Fund** on the site and create an account with a passkey. T
 
 1. **Fund:** open a vault, deposit collateral, send an offer to your own lender account. Choose a term of a few minutes.
 2. **Lender:** accept it. Once the due date has passed, prove it, open the sale, bid, and collect your share.
+3. **Vote:** with a loan that is not due yet, ask for an exception from the fund. The page adds three test lenders that vote yes. Your own vote is the last one: refuse, and see that the fund only learns "no".
 
 A normal wallet works too. The [Attack page](https://filigrane-nu.vercel.app/#attack) lets anyone try to break in.
 

@@ -73,6 +73,7 @@ Each one has a test in `contracts/test/`, almost all in `Attacks.t.sol`. Do not 
 - They are made for the test network. Both keys are derived from a secret of the passkey (WebAuthn PRF), kept in the memory of the page while it is open, and never stored or sent. A malicious script in the page could read them.
 - A passkey belongs to one site address. On another domain, the same passkey gives nothing, and losing it loses the accounts.
 - The route that gives test gas holds its own test key. The proof of work slows down someone who wants to empty it, and does not stop them. The server refills it, with a daily limit. Beyond it, passkey accounts wait for the next day, and the rest of the demo goes on.
+- The three test lenders of a practice vote are played by the page, with keys from the same passkey. They only show how a vote works: a real vote needs independent lenders.
 - The fund and lender accounts of one passkey receive gas from the same address, close in time.
 
 **Trust.** The confidentiality and the public results depend on the Zama Protocol (coprocessors and KMS). A silent KMS cannot lock a vault for good: every step that waits for a proof has a way out after `proofWindow`. The vault has no owner, no upgrade and no pause.
