@@ -172,6 +172,32 @@ contract PrivacyTest is VaultTest {
         assertEq(t1, t2);
     }
 
+    /// @dev Same state: only the encrypted amount differs. The price of the call data is removed, because it depends on
+    ///      how many bytes of the ciphertext happen to be zero, whatever the outcome.
+    function test_a_refused_loan_costs_the_same_gas_as_an_accepted_one() public {
+        uint256 id = _propose(Rank.Senior, L1, 0, due, 0);
+        uint256 snapshot = vm.snapshotState();
+        (uint256 accepted, uint256 yes) = _lendGas(id, 100 * M);
+        vm.revertToState(snapshot);
+        (uint256 refused, uint256 no) = _lendGas(id, 241 * M);
+        assertEq(yes, DONE);
+        assertEq(no, NOT_COVERED);
+        assertEq(accepted, refused);
+    }
+
+    function _lendGas(uint256 id, uint64 x) internal returns (uint256 used, uint256 outcome) {
+        (externalEuint64 h, bytes memory p) = _enc(L1, x);
+        vm.prank(L1);
+        uint256 before = gasleft();
+        uint256 op = vault.lend(id, h, p);
+        used = before - gasleft();
+        bytes memory data = abi.encodeCall(vault.lend, (id, h, p));
+        for (uint256 i; i < data.length; i++) {
+            used -= data[i] == 0 ? 4 : 16;
+        }
+        outcome = _outcome(op);
+    }
+
     function _lendAndHashLogs(uint256 id, uint64 x) internal returns (uint256 n, bytes32 hash) {
         (externalEuint64 h, bytes memory p) = _enc(L1, x);
         vm.recordLogs();

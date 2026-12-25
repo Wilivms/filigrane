@@ -27,7 +27,7 @@ header{position:fixed;z-index:6;inset:0 0 auto;display:grid;grid-template-column
 .seg{position:relative;display:flex}.seg i{position:absolute;left:0;bottom:4px;height:2px;width:100px;transform-origin:0 0;transform:scaleX(0);background:var(--gold);transition:transform .55s var(--e)}
 .seg a,.seg button{padding:12px 14px;min-height:46px;color:var(--mute);font-weight:500;text-decoration:none;white-space:nowrap;transition:color .2s}.seg a:hover,.seg button:hover,.seg [aria-current],.seg [aria-pressed=true]{color:var(--ink)}
 .seat{justify-self:end}
-.pg{display:none;position:relative;z-index:2}body[data-p=home] #home,body[data-p=lend] #lend,body[data-p=borrow] #borrow,body[data-p=positions] #positions,body[data-p=auctions] #auctions,body[data-p=activity] #activity{display:block}
+.pg{display:none;position:relative;z-index:2}body[data-p=home] #home,body[data-p=lend] #lend,body[data-p=borrow] #borrow,body[data-p=positions] #positions,body[data-p=auctions] #auctions,body[data-p=activity] #activity,body[data-p=attack] #attack{display:block}
 .pap .seg i,.tk .seg i{background:var(--grn)}.slot{aspect-ratio:2.2;width:100%}.flat .slot{background:url(img/flat.webp) center/contain no-repeat}
 .cip{display:inline-flex;align-items:center;gap:7px;color:var(--mute)}.cip svg{width:12px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6}.cip rect{fill:currentColor}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -36,7 +36,7 @@ header{position:fixed;z-index:6;inset:0 0 auto;display:grid;grid-template-column
 <body data-p="home">
 <div id="wall" aria-hidden="true"><canvas></canvas></div><canvas id="gl" aria-hidden="true"></canvas>
 <header><a class="logo" href="#home">Filigrane</a>
-<nav class="seg" id="tabs" aria-label="Main"><i></i><a href="#lend">Lend</a><a href="#borrow">Borrow</a><a href="#positions">Positions</a><a href="#auctions">Auctions</a><a href="#activity">Activity</a></nav>
+<nav class="seg" id="tabs" aria-label="Main"><i></i><a href="#lend">Lend</a><a href="#borrow">Borrow</a><a href="#positions">Positions</a><a href="#auctions">Auctions</a><a href="#activity">Activity</a><a href="#attack">Attack</a></nav>
 <div class="seg seat" id="seat" role="group" aria-label="Account"><i></i><button data-r="public">No wallet</button><button data-r="lender">Lender</button><button data-r="fund">Fund</button></div></header>
 <main>
 <style>
@@ -53,7 +53,7 @@ header{position:fixed;z-index:6;inset:0 0 auto;display:grid;grid-template-column
 <div class="pg" id="home">
 <section class="hero"><div class="txt calm"><h1>Rival lenders share one vault. None can read another's loan.</h1><p class="sub">A fund pledges its collateral once and borrows from several lenders. Each one knows its loan is covered, without seeing the others.</p>
 <div class="pap who"><p class="q">Who is looking?</p><div class="seg" id="views" role="group" aria-label="Who is looking"><button aria-pressed="true">Anyone</button><button>Lender A</button><button>The fund</button><i></i></div><ul id="wl"></ul></div></div><div class="slot"></div></section>
-<section class="fall" id="fall"><div class="hd calm"><h2 id="fh">When prices crash, the vault is sold</h2><p id="fp"></p></div><ul class="calm2" id="fl"></ul></section>
+<section class="fall" id="fall"><div class="hd calm"><h2 id="fh">If prices crash, who gets paid?</h2><p id="fp"></p></div><ul class="calm2" id="fl"></ul></section>
 <section class="go"><div class="txt calm"><h2>Take a seat at the vault</h2><div class="row"><a class="btn gold" href="#lend">Lend</a><a class="btn two" href="#borrow">Borrow</a></div></div><div class="slot"></div><div class="ft calm"><span id="cnt"></span><a href="https://github.com/Wilivms/filigrane">Code</a></div></section>
 </div>
 <div id="tip" role="status"></div>
@@ -70,13 +70,14 @@ header{position:fixed;z-index:6;inset:0 0 auto;display:grid;grid-template-column
 .lvl{position:relative;height:44px;margin-top:26px;border-radius:12px;background:var(--pap);overflow:hidden}.lvl i{position:absolute;inset:0;transform-origin:0 0;transition:transform .8s var(--e);background:repeating-linear-gradient(90deg,var(--grn) 0 2px,#3d7a57 2px 4px)}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}.row .btn{min-height:46px;padding:0 18px}.app>div>.row .btn:not(.two){background:var(--gold);color:#0b2316}
 input[type=range]{appearance:none;width:100%;height:40px;margin:0;background:none;cursor:ew-resize}input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--ink)}input[type=range]::-moz-range-track{height:2px;background:var(--ink)}input[type=range]::-webkit-slider-thumb{appearance:none;width:28px;height:28px;margin-top:-13px;border-radius:50%;background:var(--grn);box-shadow:0 0 0 6px var(--pap)}input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radius:50%;background:var(--grn)}
+.tb>p.m{font-weight:400}.duel h3{margin:4px 0 8px}.two2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}.two2 button{padding:16px 18px;border-radius:14px;box-shadow:inset 0 0 0 1px var(--line);transition:box-shadow .2s,background .2s}.two2 button:not(:disabled):hover{box-shadow:inset 0 0 0 2px var(--grn)}.two2 b{font-size:18px}.two2 .kv{margin-top:8px}.two2 .ans{display:block;margin-top:12px;font-weight:600;color:var(--grn)}.two2 .no{background:#f6e3d3}.two2 .no .ans{color:#8a3c12}.two2 .yes{background:#dcebd9}.duel .say{margin-top:14px;min-height:3em}
 .sp{display:flex;justify-content:space-between;color:var(--ink);font-weight:600;font-size:16px}
 @media(max-width:940px){body:not([data-p=home]) #gl{position:absolute;height:100svh}header{grid-template-columns:1fr auto;height:62px}.seat{grid-column:2;grid-row:1}.seat button{padding:12px 8px;font-size:15px}
-nav.seg{--ink:#0b2316;--mute:#40574a;position:fixed;z-index:7;left:8px;right:8px;bottom:8px;background:#f3f7f1;border-radius:16px;box-shadow:0 12px 34px -8px rgba(10,40,24,.45)}nav.seg i{bottom:8px;background:var(--grn)}nav.seg a{flex:1;text-align:center;padding:14px 2px;font-size:15px}
+nav.seg{--ink:#0b2316;--mute:#40574a;position:fixed;z-index:7;left:8px;right:8px;bottom:8px;background:#f3f7f1;border-radius:16px;box-shadow:0 12px 34px -8px rgba(10,40,24,.45)}nav.seg i{bottom:8px;background:var(--grn)}nav.seg a{flex:1;text-align:center;padding:14px 0;font-size:13.5px}.two2 button{padding:12px}.two2 .kv{font-size:15px}.fall li b{font-size:15px;line-height:1.2}.fall li span{line-height:1.15}
 .app{grid-template-columns:minmax(0,1fr);padding:78px var(--g) 110px;gap:30px}.app aside{display:contents}.app aside .slot{order:-1;margin:0}.tk{order:2}.r{gap:10px}.r .x{display:none}.r:has(.x){grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 92px}#activity .r{grid-template-columns:52px minmax(0,1fr) 92px}
 }
 </style>
-<div class="pg" id="lend"></div><div class="pg" id="borrow"></div><div class="pg" id="positions"></div><div class="pg" id="auctions"></div><div class="pg" id="activity"></div>
+<div class="pg" id="lend"></div><div class="pg" id="borrow"></div><div class="pg" id="positions"></div><div class="pg" id="auctions"></div><div class="pg" id="activity"></div><div class="pg" id="attack"></div>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="wall.js"></script>

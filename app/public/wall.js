@@ -3,7 +3,7 @@
    steps of opening; this shader assembles the wall, animates each door and moves the light. */
 const Wall = (() => {
   const wrap = document.getElementById('wall'), cv = wrap.firstElementChild, still = matchMedia('(prefers-reduced-motion:reduce)').matches, gl = cv.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
-  const OVER = 160, SW = 32, SH = 128, api = { cw: 160, ch: 107, cols: 9, set() { }, at: () => null, knock() { }, alarm() { }, gust() { }, ok: !!gl };
+  const OVER = 160, SW = 32, SH = 128, api = { cw: 160, ch: 107, cols: 9, set() { }, at: () => null, knock() { }, shake() { }, alarm() { }, gust() { }, ok: !!gl };
   api.measure = () => { const W = document.documentElement.clientWidth; api.cols = Math.max(3, Math.round(W / 160)); api.cw = W / api.cols; api.ch = api.cw / 1.5; const s = document.documentElement.style; s.setProperty('--cw', api.cw + 'px'); s.setProperty('--ch', api.ch + 'px'); s.setProperty('--lc', W <= 940 ? 1 : Math.round(api.cols * .44)); };
   api.measure(); if (!gl) { document.body.classList.add('nowall'); return api; }
   const FS = `#version 300 es
@@ -60,6 +60,8 @@ void main(){vec2 c=vec2(gl_FragCoord.x,R.y*q-gl_FragCoord.y)/q+vec2(0.,org),g=c/
   const arrive = () => { if (!laid) return; first = false; const t = performance.now() / 1000; for (let p = 0; p < now.length; p++) { const box = st[p * 4 + 1] === 1 || st[p * 4 + 1] === 2; now[p] = api.intro && !still && box ? 1 : still ? to[p] : 0; const i = p % SW, j = p / SW | 0, big = st[p * 4 + 1] === 2, x = big ? i - i % 2 : i, y = big ? j - j % 2 : j; if (now[p] !== to[p]) wait[p] = t + (api.intro ? .9 + (api.cols - x + y) * .085 : (x + y) * .05); } };
   api.at = (x, y) => { const i = Math.floor(x / api.cw), j = Math.floor(y / api.ch); return i < 0 || j < 0 || i >= SW || j >= SH ? null : { k: who[j * SW + i], open: to[j * SW + i], p: j * SW + i }; };
   api.knock = p => { const kind = st[p * 4 + 1], i = p % SW, j = p / SW | 0, ps = kind === 2 ? [0, 1, SW, SW + 1].map(d => (j - j % 2) * SW + i - i % 2 + d) : [p]; ps.forEach(e => { if (!to[e]) now[e] = .16; }); busy = true; };
+  /* a break-in: some of the closed doors jump, and hold */
+  api.shake = () => { const n = Math.random() * 7 | 0; for (let p = 0; p < now.length; p++) { const k = st[p * 4 + 1], i = p % SW, j = p / SW | 0; if (k !== 1 && k !== 2 || to[p]) continue; const x = k === 2 ? i - i % 2 : i, y = k === 2 ? j - j % 2 : j; if ((x * 3 + y * 5 + n) % 7 < 3) { now[p] = .13; wait[p] = 0; } } busy = true; };
   let W = 1, H = 1, q = Math.min(devicePixelRatio || 1, 1.5), T = 20, last = 0, slow = 16, n = 0, al = 0, alT = 0, lamp = 0, lampT = 0; const M = { x: -999, y: -999, a: -999, b: -999 };
   api.alarm = v => { alT = v; if (still) al = v; }; api.gust = () => { lampT = lamp = 1.8; };
   const size = () => { W = document.documentElement.clientWidth; H = innerHeight + OVER * 2; cv.width = Math.round(W * q); cv.height = Math.round(H * q); cv.style.height = H + 'px'; gl.viewport(0, 0, cv.width, cv.height); }; api.size = size;

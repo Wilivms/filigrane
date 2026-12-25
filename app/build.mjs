@@ -17,7 +17,11 @@ if (!existsSync(file)) {
   process.exit(0);
 }
 const { factories, deploymentBlock } = JSON.parse(readFileSync(file, "utf8"));
-writeFileSync(`${root}dist/deployment.json`, JSON.stringify({ chainId: Number(chainId), deploymentBlock, factories }));
+// Two recorded loans, one refused and one accepted, for the Attack page.
+const storyFile = `${root}../deployments/story-${chainId}.json`;
+const steps = existsSync(storyFile) ? JSON.parse(readFileSync(storyFile, "utf8")).transactions : [];
+const story = { refused: steps.find((t) => t.step === "lend above the limit")?.hash, accepted: steps.find((t) => t.step === "same loan, now accepted")?.hash };
+writeFileSync(`${root}dist/deployment.json`, JSON.stringify({ chainId: Number(chainId), deploymentBlock, factories, story }));
 await build({
   entryPoints: { chain: `${root}src/chain.ts` },
   outdir: `${root}dist`,

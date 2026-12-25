@@ -8,7 +8,8 @@ import { bscTestnet as zamaBscTestnet, hardhat as zamaLocal } from "@zama-fhe/sd
 import { cleartext } from "@zama-fhe/sdk/cleartext";
 import { createConfig } from "@zama-fhe/sdk/viem";
 import { web } from "@zama-fhe/sdk/web";
-import { BaseError, ContractFunctionRevertedError, createPublicClient, createWalletClient, custom, decodeEventLog, getAddress, http, type Abi, type Address, type Hex } from "viem";
+import { BaseError, ContractFunctionRevertedError, createPublicClient, createWalletClient, custom, decodeEventLog, decodeFunctionData, getAddress, http, type Abi, type Address, type Hex } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { bscTestnet, foundry } from "viem/chains";
 import vaultJson from "../../deployments/abi/FiligraneVault.json";
 import factoryJson from "../../deployments/abi/FiligraneFactory.json";
@@ -32,7 +33,7 @@ const MAX_VAULTS = 12, MAX_OPERATIONS = 25, POLL = 8_000;
 const VAULT_STATES = ["open", "confirming", "sale", "tallied", "settled"] as const;
 const KINDS = ["Deposit", "Withdraw", "Lend", "Register", "Repay", "Release", "Add cash", "Withdraw cash", "Buy", "Bid"];
 
-const config = (await (await fetch("deployment.json")).json()) as { chainId: number; factories: { demo: Factory; standard: Factory } };
+const config = (await (await fetch("deployment.json")).json()) as { chainId: number; factories: { demo: Factory; standard: Factory }; story: { refused: Hex; accepted: Hex } };
 const local = config.chainId === 31337;
 const chain = local ? foundry : bscTestnet;
 const rpcUrl = local ? "http://127.0.0.1:8545" : "https://bsc-testnet-rpc.publicnode.com";
@@ -292,6 +293,30 @@ async function operate(vault: Address, step: Step, name: string, args: unknown[]
   return outcome;
 }
 const plain = async (vault: Address, step: Step, name: string, args: unknown[]) => { step("Confirming onchain"); await transact(vault, vaultAbi, name, args); await running; await refresh(); return 1; };
+
+// ---------------------------------------------------------------- attacks anyone can try from the Attack page
+
+/** A fresh key, made in the browser and never funded: the stranger who tries to break in. */
+let thief: { account: ReturnType<typeof privateKeyToAccount>; sdk: ZamaSDK } | null = null;
+function stranger() {
+  if (thief) return thief;
+  const key = privateKeyToAccount(generatePrivateKey()), zamaChain = { ...(local ? zamaLocalStack : zamaBscTestnet), network: rpcUrl };
+  const signer = createWalletClient({ account: key, chain, transport: http(rpcUrl) });
+  return (thief = { account: key, sdk: new ZamaSDK(createConfig({ chains: [zamaChain], publicClient: client, walletClient: signer, storage: memory(), relayers: { [zamaChain.id]: local ? cleartext() : web() } } as never)) });
+}
+/** Zama's input verifier rejects a proof made for another account or contract with this error. */
+const verifierError = [{ type: "error", name: "InvalidSigner", inputs: [{ type: "address", name: "signer" }] }] as const;
+/** Runs a call against the live contract without sending it. Returns the error the contract answers with, or null if it lets the call through. */
+async function answer(vault: Address, name: string, args: unknown[], from: Address): Promise<string | null> {
+  try {
+    await client.simulateContract({ address: vault, abi: [...vaultAbi, ...verifierError], functionName: name, args, account: from } as never);
+    return null;
+  } catch (error) {
+    const revert = error instanceof BaseError ? error.walk((e) => e instanceof ContractFunctionRevertedError) : null;
+    if (!(revert instanceof ContractFunctionRevertedError)) throw error; // the network failed, which proves nothing
+    return revert.data?.errorName ?? revert.signature ?? "Reverted";
+  }
+}
 const own = () => api.own as Address;
 const until = async (days: number) => Number((await client.getBlock()).timestamp) + Math.round(days * 86_400);
 
@@ -346,6 +371,47 @@ const api: any = {
   async bid(thousands: number, step: Step) {
     await allow(factory.cash, db.sale.v, step);
     return operate(db.sale.v, step, "bid", [], cashUnits(thousands));
+  },
+  /** Tries one attack on the live contracts. `said` is their answer, or null if the attack went through. */
+  async attack(kind: string, step: Step) {
+    const target = vaults.find((v) => v.id === api.featured), me = stranger().account.address;
+    if (!target) throw new Error("No vault is open right now. Try again in a minute.");
+    if (kind === "read") {
+      const loan = target.raw.positions.find((p: any) => p.claim !== ZERO);
+      if (!loan) throw new Error("No loan is open right now. Try again in a minute.");
+      step("Asking for the amount");
+      const base = { as: me, vault: target.id, seen: loan.claim as string };
+      try {
+        await stranger().sdk.decryption.decryptValues([{ encryptedValue: loan.claim, contractAddress: target.id }]);
+        return { ...base, said: null };
+      } catch (error) {
+        if ((error as Error).name !== "NotEntitledError") throw error;
+        return { ...base, said: "NotEntitled" };
+      }
+    }
+    if (kind === "take") {
+      step("Calling withdraw");
+      return { as: me, vault: target.id, said: await answer(target.id, "withdraw", [0, `0x${"1".padStart(64, "0")}`, "0x"], me) };
+    }
+    if (kind === "copy") {
+      step("Copying the encrypted amount");
+      const { input } = await client.getTransaction({ hash: config.story.accepted });
+      const [, handle, proof] = decodeFunctionData({ abi: vaultAbi, data: input }).args as [bigint, Hex, Hex];
+      step("Sending it again");
+      return { as: target.borrower, vault: target.id, seen: handle as string, said: await answer(target.id, "deposit", [0, handle, proof], target.borrower) };
+    }
+    const lender = target.raw.positions.find((p: any) => p.rank === 0)?.who as Address | undefined;
+    if (!lender) throw new Error("No lender is in the vault right now. Try again in a minute.");
+    step("Calling the default");
+    return { as: lender, vault: target.id, said: await answer(target.id, "confirmShortfall", [], lender) };
+  },
+  /** Two real loans of the same size, one refused and one accepted: everything the chain shows of them. */
+  async duel() {
+    const look = async (hash: Hex) => {
+      const [receipt, sent] = await Promise.all([client.getTransactionReceipt({ hash }), client.getTransaction({ hash })]);
+      return { hash, who: receipt.from as string, ok: receipt.status === "success", gas: Number(receipt.gasUsed), events: receipt.logs.length, bytes: sent.input.length / 2 - 1 };
+    };
+    return Promise.all([look(config.story.refused), look(config.story.accepted)]);
   },
   async open(step: Step) { step("Confirming onchain"); await transact(factory.address, factoryAbi, "createVault", []); await running; await refresh(); return 1; },
   /** Test dollars: a direct mint locally, Zama's mock dollar wrapped into its confidential version on testnet. */

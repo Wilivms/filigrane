@@ -34,6 +34,7 @@ Each one has a test in `contracts/test/`, almost all in `Attacks.t.sol`. Do not 
 | Lender measures the headroom by repeated attempts | One loan attempt per proposal of the fund | `test_attack_lender_probes_the_headroom` |
 | Junior lender compares two coverage tests and deduces the senior total | The release of a reserve says nothing about coverage before repayment | `test_attack_junior_cannot_compare_two_coverage_tests` |
 | Repaid outside loans still reduce capacity | Releasing the reserve removes the outside position | `test_attack_repaid_outside_loans_still_reduce_capacity` |
+| A refusal is guessed from the events or the gas of the transaction | No branch depends on a secret: same events, same gas | `test_a_refusal_looks_like_a_success`, `test_a_refused_loan_costs_the_same_gas_as_an_accepted_one` |
 | Someone else's encrypted input is sent again | The input proof is tied to its sender and its contract | `test_attack_stolen_input` |
 
 ## Known limits

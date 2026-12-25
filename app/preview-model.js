@@ -14,7 +14,7 @@ let db; try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { } if (!d
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { } }, counted = (h, i) => (hc(db.outside[i] + h) - hc(db.outside[i])) / 100, limit = h => sum(h.map(counted)) / (1 - db.bonus / 100), senior = () => sum(db.loans.filter(l => l.v === F && l.rank === 1).map(l => l.claim));
 const room = v => v === F ? Math.max(0, limit(db.held) - senior()) : db.room[v], find = (a, id) => a.find(x => String(x.id) === String(id));
 const op = (v, who, kind, amt, out, to) => { db.ops.unshift({ id: 'n' + ++db.id, at: Date.now(), v, who, kind, amt: out === 1 ? amt : 0, out, to }); save(); return out; };
-return { live: false, unit: { word: 'millions', size: 1e6 }, ME, own: F, featured: F, account: () => 'demo', name: x => x, error: e => String(e.message || e), reset() { db = seed(); save(); },
+return { live: false, async attack() { throw new Error('Attacks run on the live contracts only.'); }, unit: { word: 'millions', size: 1e6 }, ME, own: F, featured: F, account: () => 'demo', name: x => x, error: e => String(e.message || e), reset() { db = seed(); save(); },
   get db() { db.sale.ends = (Math.floor(Date.now() / 216e5) + 1) * 216e5; return db; },
   books: v => v === F ? { rows: db.held.map((h, i) => ({ held: h, counted: counted(h, i) })), senior: senior(), limit: limit(db.held), room: room(F), exc: db.exc, bonus: db.bonus } : { rows: [], exc: null },
   /* one proposal allows one attempt, as in the contract. Outcomes: 1 done, 2 refused by coverage, 3 not enough balance */
