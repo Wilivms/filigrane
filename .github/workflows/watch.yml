@@ -1,0 +1,27 @@
+# Asks the server every hour if a visitor finds everything and if the balance is enough.
+# When the answer is no, or when the server is silent, the run fails and GitHub sends an email.
+name: Demo is alive
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Read the status
+        env:
+          STATUS_URL: ${{ vars.STATUS_URL }}
+        run: |
+          for attempt in 1 2 3; do
+            if curl --silent --show-error --max-time 20 --output status.json --write-out '%{http_code}' "$STATUS_URL" | grep -q 200; then
+              cat status.json
+              exit 0
+            fi
+            cat status.json 2>/dev/null || true
+            sleep 90
+          done
+          echo "::error::The demo needs attention, see the answer above"
+          exit 1
