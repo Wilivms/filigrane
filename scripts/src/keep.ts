@@ -14,7 +14,7 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { formatEther, parseEther, type Address } from "viem";
-import { Budget } from "./budget.js";
+import { Budget, visitorLimits } from "./budget.js";
 import { chainId, client, count, network, sleep, spent } from "./chain.js";
 import { allVaults, crankActor, crankAll, log } from "./crank.js";
 import { auctioneer, Demo, demoCrank, operator, type Check } from "./demo.js";
@@ -33,13 +33,13 @@ const TOLERATED = 10 * MINUTE;
 /** With no successful crank pass for this long, the program exits and the host starts it again. */
 const STUCK = 15 * MINUTE;
 
-/** Vaults of visitors: about two full stories a day for each, and a limit for all of them. */
-const budget = new Budget(parseEther("0.001"), parseEther("0.015"), 3, () => balance > DEMO_COST);
+/** Vaults of visitors. */
+const limits = () => visitorLimits(balance, DEMO_COST, budget.spent, tap.given);
+const budget: Budget = new Budget(limits, 3, () => balance > DEMO_COST);
 
 /** The account that gives test gas to passkey accounts (app/api/gas.js). Its key is on the site's host, not here. */
 const TAP: Address = "0xCA08454bF445905FDbf5e8F28cca20f8F420dDaC";
 const TAP_LEVEL = parseEther("0.012");
-const TAP_DAY = parseEther("0.03");
 /** Under this, app/api/gas.js refuses to give. */
 const TAP_EMPTY = parseEther("0.0026");
 
@@ -104,8 +104,8 @@ function status() {
     visitors: {
       vaults: visitorVaults,
       spentToday: formatEther(budget.spent),
-      dayLimit: formatEther(budget.dayLimit),
-      testGas: { address: TAP, tBNB: formatEther(tap.balance), givenToday: formatEther(tap.given), dayLimit: formatEther(TAP_DAY) },
+      dayLimit: formatEther(limits().vaults),
+      testGas: { address: TAP, tBNB: formatEther(tap.balance), givenToday: formatEther(tap.given), dayLimit: formatEther(limits().gas) },
     },
     cost: { hours: Math.round(((Date.now() - started) / HOUR) * 100) / 100, tBNB: formatEther(spent.wei), transactions: spent.transactions },
     node: { ...network, memoryMB: Math.round(process.memoryUsage().rss / 1e6), longestPauseSeconds: Math.round(pauses.max / 1e8) / 10 },
@@ -128,13 +128,13 @@ async function readBalance() {
   balance = list.reduce((sum, b) => sum + b, 0n);
 }
 
-/** Only with what the demo does not need today, and never more than the day limit. */
+/** Only with what the demo does not need today, and never more than the limit of the day. */
 async function fillTap() {
   const day = Math.floor(Date.now() / DAY);
   if (tap.day !== day) tap = { ...tap, day, given: 0n };
   tap.balance = await client.getBalance({ address: TAP });
   if (tap.balance < TAP_LEVEL / 2n) {
-    const most = [TAP_LEVEL - tap.balance, TAP_DAY - tap.given, balance - DEMO_COST];
+    const most = [TAP_LEVEL - tap.balance, limits().gas - tap.given, balance - DEMO_COST];
     const amount = most.reduce((a, b) => (a < b ? a : b));
     if (amount >= parseEther("0.002")) {
       await operator.transfer(TAP, amount);

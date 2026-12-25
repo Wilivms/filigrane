@@ -10,7 +10,7 @@ const factory = deployment.factories.demo;
 export async function openVault(index: number) {
   const fund = new Actor("visitor", index);
   await giveGas(operator, fund);
-  const receipt = await fund.send(factory.address, abi("FiligraneFactory"), "createVault");
+  const receipt = await fund.send(factory.address, abi("FiligraneFactory"), "createVault", [false]);
   return { fund, vault: events(receipt, factory.address, abi("FiligraneFactory"))[0]!.args.vault as Address };
 }
 
@@ -27,11 +27,8 @@ export async function abandonSale(index: number, crank: Actor, visit: Visit): Pr
   await giveCash(lender, 10_000n * 10n ** 6n);
   await approve(lender, factory.cash, vault);
   await lender.send(vault, vaultAbi, "lend", [0, ...(await lender.encrypt(vault, 5_000n * 10n ** 6n))]);
-  await waitUntil(due + 1);
-  await lender.send(vault, vaultAbi, "reportOverdue", [Rank.Senior]);
-  await crankAll(crank, [vault], () => visit);
-  await waitUntil((await now()) + factory.delays.grace + 5);
-  await lender.send(vault, vaultAbi, "confirmOverdue", [Rank.Senior, lender.address]);
+  await waitUntil(due + factory.delays.grace + 1);
+  await lender.send(vault, vaultAbi, "confirmOverdue", [Rank.Senior]);
   await crankAll(crank, [vault], () => visit);
   if ((await view<State>(vault, vaultAbi, "state")) !== State.ForSale) throw new Error("the sale did not open");
   return vault;

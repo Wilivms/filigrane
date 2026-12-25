@@ -112,7 +112,7 @@ const mock = [
   { type: "function", name: "set", stateMutability: "nonpayable", inputs: [{ type: "int256" }], outputs: [] },
 ] as const;
 await giveGas(operator, crank);
-const budget = new Budget(parseEther("1"), parseEther("2"), 3);
+const budget = new Budget(() => ({ perVault: parseEther("1"), vaults: parseEther("2") }), 3);
 const abandoned = await abandonSale(700, crank, { budget });
 const ours = new Set(demo.vaults());
 let days = 0;
