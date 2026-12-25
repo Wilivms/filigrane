@@ -112,7 +112,7 @@ npm run export -- 31337
 npm run story
 ```
 
-On BSC testnet, `npm run keys` creates a test key in `.env` and prints the address to fund. `npm run seed` then fills the demo factory with an open vault, a vote and a sale, and can run again at any time. `npm run crank` does the steps that anyone can do, for every vault.
+On BSC testnet, `npm run keys` creates a test key in `.env` and prints the address to fund. `npm run seed` then fills the demo factory with an open vault, votes, offers and a sale, and can run again at any time. `npm run crank` does the steps that anyone can do, for every vault. `npm run keep` does both without end, see [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 | BSC testnet | |
 |---|---|
@@ -137,7 +137,8 @@ Every contract below is verified on Sourcify with the result "match": the byteco
 | [docs/FRONT.md](docs/FRONT.md) | everything needed to build a front |
 | [SECURITY.md](SECURITY.md) | attacks closed, with their tests, and known limits |
 | [contracts/](contracts) | contracts, tests, deployment |
-| [scripts/](scripts) | keys, crank, end-to-end story, seed |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | the server that keeps the demo alive |
+| [scripts/](scripts) | keys, crank, end-to-end story, seed, server |
 | [app/](app) | the site |
 | [deployments/97.json](deployments/97.json) | every address on BSC testnet |
 

@@ -1,0 +1,94 @@
+# Keeping the demo alive
+
+`scripts/src/keep.ts` runs on a server. It does the steps anyone may do for every vault (the crank), and keeps what a visitor of the site should always find.
+
+| A visitor finds | How |
+|---|---|
+| a vote in progress | three vaults take turns: one vault may ask only every ten minutes, and a vote lasts five. The next vote opens 40 seconds before the last one ends |
+| a sale in progress | nobody bids, so a new round of five minutes starts when one ends |
+| an offer that can be accepted | replaced five days before its due date |
+| an open, covered vault with first-rank loans, used by the Attack page | five loans, renewed one after the other five days before their due date, so four remain at any time. If prices fall, the fund adds collateral |
+| test gas for passkey accounts | the account of `app/api/gas.js` is refilled to 0.012 tBNB, at most 0.03 a day |
+
+On the site, a vote shows only to a lender of that vault and to its fund.
+
+Every task reads the chain and does what is missing, so the program can stop anywhere and start again. Only the daily limits are kept in memory: they start again with the program.
+
+## Vaults of visitors
+
+The demo is served first. Vaults of visitors get nothing while the balance is below what the demo needs for a day. Then:
+
+- at most 0.001 tBNB a day for one vault, and 0.015 for all of them;
+- a sale without any bid stops after three more rounds. Anyone can still open the next round from the site.
+
+## Money
+
+Send tBNB to one address only, the first account of the test phrase: `0xd1218BBD4847fe8ee46626Bd0d35Fa71DCF6aF10`. It refills the others.
+
+Measured on the server on 25 December 2026, during one hour from 18:04 UTC:
+
+| | tBNB a day |
+|---|---|
+| the demo: 14 votes and 12 rounds of the sale in that hour, 0.00124 tBNB | 0.030 |
+| vaults of visitors, at most | 0.015 |
+| test gas for visitors, at most | 0.030 |
+| **total on a day with many visitors** | **0.075** |
+
+If no validator took the low price, the demo alone would cost up to twice as much.
+
+During that hour the chain was read every five seconds, 708 times. A vote was open each time, and a sale 99.3% of the time: a new round takes about five seconds to open.
+
+The end of a visitor's sale (verdict, round, result, payment of the bid) cost the server 0.00024 tBNB.
+
+The loans and offers of the demo end on 23 February 2027 or later. None has to be renewed before 18 February.
+
+Transactions leave at 0.05 gwei, half the usual price, which some validators take. After 90 seconds (18 for a vote) they are sent again at the usual price. The rounds of the sale and the vaults of visitors pay the usual price at once.
+
+Below 0.004 tBNB, votes stop. The sale, the offers and the attacked vault go on.
+
+## When an alert arrives
+
+[watch.yml](../.github/workflows/watch.yml) reads `/status` every hour. If the answer is not 200 three times in a row, the run fails and GitHub sends an email. The address is in the repository variable `STATUS_URL`.
+
+Open the address and read `problems`:
+
+| Message | What to do |
+|---|---|
+| `the balance does not cover the next 24 hours` | send tBNB to the address in the message. Nothing to restart |
+| `not true: visitors can get test gas` | the balance is too low, or the limit of the day is reached: refill, or wait for midnight UTC |
+| `not true:` anything else | it has been missing for ten minutes. Look at `lastSuccess`: if every date is old, restart. If not, read the logs in the Aiven console |
+| no answer | `npm run aiven -- status`, then restart |
+
+`presentPercent` is the share of the time each thing was there since the last start.
+
+Without a successful pass for 15 minutes, the program exits and the server starts it again.
+
+## On Aiven
+
+```bash
+cd scripts
+npm run aiven -- create        # builds containers/keep.Containerfile from the pushed commit
+npm run aiven -- status
+npm run aiven -- deploy        # restarts on the last pushed commit
+npm run aiven -- power off     # stop
+npm run aiven -- power on      # start
+```
+
+The script needs `AIVEN_TOKEN`, `AIVEN_PROJECT` and `AIVEN_ORG_ID`, and the two keys made by `npm run keys`, all in `.env`. It only touches the service `filigrane-keep`. The crank key holds no right. The server also has the test phrase, because the demo fund and its lenders have to sign.
+
+Do not run `npm run keep` elsewhere at the same time: both would send from the same accounts.
+
+A deployment starts the program twice: first the old build, then the new one. On 25 December 2026, stopped at 18:01:33 UTC during a vote and a sale, it was back at 18:02:22 and again at 18:03:47. Neither the vote nor the sale was ever closed.
+
+Encrypting one amount takes the small server about three minutes, so it runs in a separate process ([seal.ts](../scripts/src/seal.ts)). Votes never wait for it: their fee was encrypted once by `npm run fees`.
+
+To renew loans early, give a number of days once: `RENEW_BEFORE_DAYS=43 npm run aiven -- deploy`. Deploy again without it afterwards.
+
+## Tests
+
+On a fresh local node (see the README):
+
+- `npm run test:keep -- 2027-02-15` kills the program at random moments while it builds the demo, then during a vote and during a round of the sale. Then it replays every day until the date, with prices that fall to 48% then rise, and a sale abandoned by a visitor. `RENEW_BEFORE_DAYS=40` makes the loans renew during the replay.
+- `npm run test:visitors` checks the limits above, and a pass over 200 vaults of visitors.
+
+`npm run test:encrypt` checks on BSC testnet, without any transaction, that the program does not stop while an amount is encrypted.
