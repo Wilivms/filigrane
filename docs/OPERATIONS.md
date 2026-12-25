@@ -8,7 +8,9 @@
 | a sale in progress | nobody bids, so a new round of five minutes starts when one ends |
 | an offer that can be accepted | replaced five days before its due date |
 | an open, covered vault with first-rank loans, used by the Attack page | five loans, renewed one after the other five days before their due date, so four remain at any time. If prices fall, the fund adds collateral |
-| test gas for passkey accounts | the account of `app/api/gas.js` is refilled to 0.012 tBNB, at most 0.03 a day |
+| a recent private check of coverage | the crank sends `checkCoverage` to every open vault about once an hour, so that a check means nothing by itself |
+| the views of Lender A, Lender B and the fund | the server renews the read-only access of the three viewer keys before it ends |
+| test gas for passkey accounts | the account of `app/api/gas.js` is refilled to 0.012 tBNB, within the limit of the day |
 
 On the site, everyone sees that a vote is in progress and how many votes are in. Only the lenders of that vault can vote.
 
@@ -16,9 +18,10 @@ Every task reads the chain and does what is missing, so the program can stop any
 
 ## Vaults of visitors
 
-The demo is served first. Vaults of visitors get nothing while the balance is below what the demo needs for a day. Then:
+The demo is served first: what it needs for the next 24 hours, 0.034 tBNB, is never touched. The limits follow what is left above it, so a refill raises them at once:
 
-- at most 0.001 tBNB a day for one vault, and 0.015 for all of them;
+- a quarter a day for the vaults of visitors, all together. One vault gets at most a tenth of that, or 0.001 tBNB if that is more;
+- a quarter a day for the test gas of visitors;
 - a sale without any bid stops after three more rounds. Anyone can still open the next round from the site.
 
 ## Money

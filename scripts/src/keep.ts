@@ -25,7 +25,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 /** What the demo alone costs in a day, measured on BSC testnet (docs/OPERATIONS.md). */
-const DEMO_COST = parseEther("0.03");
+const DEMO_COST = parseEther("0.034");
 /** Votes are almost the whole cost. Under this balance they stop, so that the rest of the demo lives on. */
 const VOTES_FLOOR = parseEther(process.env.VOTES_FLOOR ?? "0.004");
 /** Something missing for less than this is normal: a proof on its way, a loan being renewed. */
