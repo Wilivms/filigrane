@@ -23,7 +23,7 @@ const steps = existsSync(storyFile) ? JSON.parse(readFileSync(storyFile, "utf8")
 const story = { refused: steps.find((t) => t.step === "lend above the limit")?.hash, accepted: steps.find((t) => t.step === "same loan, now accepted")?.hash };
 writeFileSync(`${root}dist/deployment.json`, JSON.stringify({ chainId: Number(chainId), deploymentBlock, factories, story }));
 await build({
-  entryPoints: { chain: `${root}src/chain.ts` },
+  entryPoints: { chain: `${root}src/chain.ts`, lab: `${root}src/lab.ts` },
   outdir: `${root}dist`,
   bundle: true,
   splitting: true,

@@ -2,8 +2,20 @@
   "name": "filigrane-app",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
-  "scripts": { "build": "node build.mjs", "check": "tsc --noEmit" },
-  "dependencies": { "@zama-fhe/sdk": "3.10.0", "viem": "2.58.15" },
-  "devDependencies": { "esbuild": "0.25.12", "typescript": "7.1.2" }
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@nymproject/mix-fetch": "3.1.2",
+    "@zama-fhe/sdk": "3.10.0",
+    "viem": "2.58.15"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "typescript": "7.1.2"
+  }
 }
