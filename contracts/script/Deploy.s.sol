@@ -78,7 +78,7 @@ contract Deploy is Script {
 
     /// @dev First tier: what each asset was still worth after its worst 48 hours, 99.9% of the time, since June 2021
     ///      (research/backtest.py). That covers the grace period and a sale. The next tiers are a judgement: larger
-    ///      positions take longer to sell. BNB/USD and the others have a 24h heartbeat on testnet at most.
+    ///      positions take longer to sell.
     function _assets(IERC7984[3] memory tokens, IPriceFeed[3] memory feeds)
         private
         pure
