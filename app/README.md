@@ -1,0 +1,8 @@
+# Filigrane site
+
+Every figure comes from the chain. `src/chain.ts` reads the vaults, decrypts what the connected wallet may read, and computes limits with the same haircuts as `Risk.sol` at the live price. It refreshes every 8 seconds.
+
+- `npm run build` reads `deployments/97.json` and `deployments/abi/`, and writes the static site to `dist/`.
+- `node build.mjs 31337` builds the same site for a local node.
+- `public/` holds the pages and the 3D note. They only know the interface of `chain.ts`.
+- `preview-model.js` is the same interface with sample figures, for a preview without a chain. The site never loads it.

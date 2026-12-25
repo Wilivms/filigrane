@@ -1,0 +1,31 @@
+/* Sample figures for the preview, which cannot reach a chain. The site itself loads chain.js instead: same
+   interface, same rules, but every value is read from the contracts. Amounts in millions. */
+const Model = (() => {
+const DAY = 864e5, F = 'Meridian Capital', ME = { lender: 'Northgate Credit', fund: F }, sum = a => a.reduce((x, y) => x + y, 0), r1 = x => Math.round(x * 10) / 10, KEY = 'filigrane-demo-2';
+const hc = x => 30 * Math.min(x, 100) + 30 * Math.min(x, 200) + 20 * Math.min(x, 800);
+const seed = () => { const n = Date.now(), L = (id, v, who, rank, p, i, d) => ({ id, v, who, rank, principal: p, claim: r1(p * (1 + i / 100)), due: n + d * DAY }), O = (h, v, who, kind, amt, out, to) => ({ id: 'o' + h, at: n - h * 36e5, v, who, kind, amt, out, to });
+  return { at: n, id: 40, cash: { lender: 120, fund: 45 }, assets: ['BTC', 'ETH', 'BNB'], delays: { voteCooldown: 30 * 86400, grace: 86400 }, held: [100, 100, 100], outside: [50, 0, 0], bonus: 0,
+    loans: [L(1, F, ME.lender, 1, 30, 2, 42), L(2, F, 'Ardent Lending', 1, 30, 2.2, 42), L(3, F, 'Kestrel Bank', 1, 30, 1.9, 61), L(4, F, 'Solane Credit', 1, 30, 2.4, 61), L(5, F, 'Bridgewell', 1, 30, 2, 88), L(6, F, 'Corvid Partners', 2, 50, 4.5, 30), L(7, 'Halden Fund', ME.lender, 2, 12, 5, 19)],
+    offers: [{ id: 11, v: F, to: ME.lender, rank: 1, days: 42, rate: 1.8 }, { id: 12, v: 'Halden Fund', to: ME.lender, rank: 1, days: 90, rate: 2.4 }, { id: 13, v: 'Halden Fund', to: 'Kestrel Bank', rank: 1, days: 90, rate: 2.1 }, { id: 14, v: F, to: 'Solane Credit', rank: 2, days: 30, rate: 4.8 }],
+    room: { 'Halden Fund': 46 }, exc: { points: 5, fee: 1, ends: n + 22 * 36e5, voted: null, state: 'open' }, sale: { v: 'Orla Digital', market: 84, held: [40, 28, 16], pct: 80, min: 67.2, bids: ['0x3f1a…9c02', '0x81de…4b7f', '0xc40b…e615'], mine: null, placed: false, invited: true, open: true },
+    past: { v: 'Tessel Fund', at: n - 9 * DAY, total: 121.4, rows: [['First rank', 92, 92], ['Reserve', 8, 8], ['Second rank', 21.4, 32], ['The fund', 0, null]] },
+    ops: [O(1.2, F, 'Bridgewell', 'Lend', 30, 1, F), O(3.5, 'Halden Fund', 'Halden Fund', 'Withdraw', 14, 2), O(5, F, F, 'Deposit', 40, 1), O(9, F, 'Corvid Partners', 'Register', 50, 1, F), O(20, 'Halden Fund', ME.lender, 'Register', 12, 1, 'Halden Fund'), O(26, F, ME.lender, 'Lend', 30, 1, F), O(31, F, 'Kestrel Bank', 'Lend', 30, 1, F), O(52, 'Orla Digital', 'Ardent Lending', 'Bid', 71, 1)] }; };
+let db; try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { } if (!db || Date.now() - db.at > 12 * 36e5) db = seed();
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { } }, counted = (h, i) => (hc(db.outside[i] + h) - hc(db.outside[i])) / 100, limit = h => sum(h.map(counted)) / (1 - db.bonus / 100), senior = () => sum(db.loans.filter(l => l.v === F && l.rank === 1).map(l => l.claim));
+const room = v => v === F ? Math.max(0, limit(db.held) - senior()) : db.room[v], find = (a, id) => a.find(x => String(x.id) === String(id));
+const op = (v, who, kind, amt, out, to) => { db.ops.unshift({ id: 'n' + ++db.id, at: Date.now(), v, who, kind, amt: out === 1 ? amt : 0, out, to }); save(); return out; };
+return { live: false, unit: { word: 'millions', size: 1e6 }, ME, own: F, featured: F, account: () => 'demo', name: x => x, error: e => String(e.message || e), reset() { db = seed(); save(); },
+  get db() { db.sale.ends = (Math.floor(Date.now() / 216e5) + 1) * 216e5; return db; },
+  books: v => v === F ? { rows: db.held.map((h, i) => ({ held: h, counted: counted(h, i) })), senior: senior(), limit: limit(db.held), room: room(F), exc: db.exc, bonus: db.bonus } : { rows: [], exc: null },
+  /* one proposal allows one attempt, as in the contract. Outcomes: 1 done, 2 refused by coverage, 3 not enough balance */
+  lend(id, a) { const o = find(db.offers, id), out = a > db.cash.lender ? 3 : o.rank === 1 && room(o.v) < a * (1 + o.rate / 100) ? 2 : 1; db.offers = db.offers.filter(x => x !== o);
+    if (out === 1) { db.cash.lender = r1(db.cash.lender - a); const c = r1(a * (1 + o.rate / 100)), l = db.loans.find(l => l.v === o.v && l.who === ME.lender && l.rank === o.rank); if (l) { l.claim = r1(l.claim + c); l.principal = r1(l.principal + a); } else db.loans.push({ id: ++db.id, v: o.v, who: ME.lender, rank: o.rank, principal: a, claim: c, due: Date.now() + o.days * DAY }); if (o.v === F) db.cash.fund = r1(db.cash.fund + a * (o.rank === 2 ? .8 : 1)); else db.room[o.v] -= a; } return op(o.v, ME.lender, o.rank === 1 ? 'Lend' : 'Register', a, out, o.v); },
+  deposit(i, a) { db.held[i] = r1(db.held[i] + a); return op(F, F, 'Deposit', a, 1); },
+  withdraw(i, a) { const h = [...db.held]; if (a > h[i]) return op(F, F, 'Withdraw', a, 3); h[i] = r1(h[i] - a); const out = limit(h) >= senior() ? 1 : 2; if (out === 1) db.held = h; return op(F, F, 'Withdraw', a, out); },
+  repay(id, a) { const l = find(db.loans, id), x = Math.min(a, l.claim); if (x > db.cash.fund) return op(F, F, 'Repay', x, 3, l.who); db.cash.fund = r1(db.cash.fund - x); l.claim = r1(l.claim - x); if (l.who === ME.lender) db.cash.lender = r1(db.cash.lender + x); if (l.claim < .05) db.loans = db.loans.filter(y => y !== l); return op(F, F, 'Repay', x, 1, l.who); },
+  propose(o) { db.offers.unshift({ id: ++db.id, v: F, ...o }); save(); return 1; }, cancelOffer(id) { db.offers = db.offers.filter(o => String(o.id) !== String(id)); save(); return 1; },
+  ask(points, fee) { db.exc = { points, fee, ends: Date.now() + DAY, voted: null, state: 'open' }; save(); return 1; }, check: () => 1,
+  vote(v, min) { db.exc.voted = min; save(); return 1; }, tally() { const e = db.exc, ok = e.voted !== null && e.fee >= Math.max(e.voted, .8); e.state = ok ? 'yes' : 'no'; if (ok) { db.loans.forEach(l => { if (l.v === F && l.rank === 1) l.claim = r1(l.claim * (1 + e.fee / 100)); }); db.bonus = e.points; } save(); return ok; },
+  sell(l, price, buyer) { find(db.loans, l.id).sale = price ? { price, buyer } : null; save(); return 1; },
+  bid(a) { const s = db.sale, out = a > db.cash.lender ? 3 : a < s.min ? 2 : 1; if (out === 1) { s.mine = a; s.placed = true; s.bids.push(ME.lender); db.cash.lender = r1(db.cash.lender - a); } return op(s.v, ME.lender, 'Bid', a, out); } };
+})();
