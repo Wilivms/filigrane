@@ -7,6 +7,7 @@
 <meta name="description" content="One encrypted collateral vault, shared by rival lenders who cannot read each other's loans.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312502f'/%3E%3Ctext x='16' y='24' font-family='Georgia,serif' font-weight='700' font-size='23' text-anchor='middle' fill='%23f1fbee'%3EF%3C/text%3E%3C/svg%3E">
 <meta name="claude:search" content="Working front end prototype of Filigrane, a lending app where rival lenders share one encrypted collateral vault. A green engraved 3D banknote with a faceless hooded portrait travels through the home story and five app pages: Lend, Borrow, Positions, Auctions and Activity. Switch account to lend, withdraw, vote, bid or repay with sample amounts. DeFi private credit, banknote style.">
+<link rel="preload" as="fetch" crossorigin href="img/front.webp"><link rel="preload" as="fetch" crossorigin href="img/back.webp">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@28,600&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -38,28 +39,24 @@ header{position:fixed;z-index:6;inset:0 0 auto;display:grid;grid-template-column
 <div class="seg seat" id="seat" role="group" aria-label="Account"><i></i><button data-r="public">No wallet</button><button data-r="lender">Lender</button><button data-r="fund">Fund</button></div></header>
 <main>
 <style>
-#home{font-size:18px}.hero{position:relative;height:100svh;min-height:640px;padding:100px var(--g) 0;overflow:hidden}.hero .t{display:flex;justify-content:space-between;align-items:end;gap:20px 40px;flex-wrap:wrap}.hero h1{font-size:clamp(34px,4.3vw,66px);line-height:1.01;max-width:12.4em}.hero .slot{position:absolute;left:50%;top:61%;translate:-50% -50%;width:min(76vw,132svh)}
-.act{height:230vh}.act>div{position:sticky;top:0;height:100svh;min-height:600px;padding:0 var(--g)}.act h2{font-size:clamp(30px,3.5vw,54px);line-height:1.04}
-.side>div{display:grid;grid-template-columns:minmax(0,34%) minmax(0,1fr);gap:clamp(24px,5vw,84px);align-items:center;padding-top:60px}.side .slot{width:min(100%,128svh);justify-self:end}
-.see{margin-top:28px}.see li{padding:13px 0;border-top:1px solid var(--line);color:var(--mute);transition:color .4s,padding .6s var(--e)}.see li.on{color:var(--ink);padding-left:14px}.see b{display:block}
-.mid>div{display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:100px var(--g) 40px;gap:14px}.mid .bx{display:grid;place-items:center}.mid .slot{width:min(70vw,(100svh - 400px)*2.2)}.mid h2{text-align:center;min-height:1.1em}
-.fg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;text-align:center}.fg b{display:block;font-weight:500;font-size:clamp(23px,2.5vw,38px);letter-spacing:-.035em;line-height:1.15}.fg span{font-size:16px}
-.end{min-height:100svh;display:grid;align-content:center;padding:110px var(--g) 40px}.nb{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px clamp(24px,5vw,84px);margin-bottom:34px}.nb b{display:block;font-weight:500;font-size:clamp(64px,10.5vw,168px);line-height:1.02;letter-spacing:-.065em}.end .slot{width:min(34vw,470px)}.go{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:30px}.go h2{font-size:clamp(30px,3.5vw,54px);line-height:1.04;margin-bottom:22px;max-width:11em}.go .btn{margin:0 8px 8px 0}
-.ft{display:flex;flex-wrap:wrap;gap:6px 26px;justify-content:space-between;font-size:15px;margin-top:44px}
+#home{height:100svh;min-height:600px;padding:104px var(--g) 26px}body[data-p=home] #home{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;gap:18px}
+.t{display:flex;justify-content:space-between;align-items:end;gap:20px 40px;flex-wrap:wrap}.t h1{font-size:clamp(34px,4.1vw,64px);line-height:1.01;max-width:12.4em}
+.bx{display:grid;place-items:center}#home .slot{width:min(60vw,(100svh - 460px)*2.2)}
+#views{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(14px,2.4vw,40px)}#views button{padding:14px 0 6px;border-top:2px solid var(--line);color:var(--mute);align-self:stretch;display:grid;align-content:start;transition:border-color .25s,color .25s}#views b{color:var(--ink)}#views button:hover{border-color:var(--mute)}#views [aria-pressed=true]{border-color:var(--grn);color:var(--ink)}
+#vtx{display:none}.ft{display:flex;flex-wrap:wrap;gap:6px 26px;justify-content:space-between;font-size:15px}
+@media(max-width:940px){#home{height:auto;min-height:calc(100svh - 20px);padding:80px var(--g) 96px}#home .slot{width:100%}.t h1{font-size:34px}#views{grid-template-columns:1fr 1fr;gap:4px 18px}#views button{padding:12px 0}#views span{display:none}#vtx{display:block;min-height:4.4em}body[data-p=home] #home{grid-template-rows:auto auto auto auto auto;align-content:start;gap:22px}}
 </style>
 <div class="pg" id="home">
-<section class="hero" data-act="0"><div class="t"><h1>Rival lenders share one vault. None can read another's loan.</h1><a class="btn" href="#lend">Open the app</a></div><div class="slot" data-rx="-.28" data-rz="-.045"></div></section>
-<section class="act side" data-act="1"><div><div><h2>One vault, three views of it</h2><ul class="see" id="see"><li><b>Everyone else</b>sees that loans exist, never how much.</li><li><b>A lender</b>reads its own loan, and whether the vault is covered.</li><li><b>The fund</b>reads its collateral and everything it owes.</li></ul></div><div class="slot" data-rx="-.12" data-rz=".03"></div></div></section>
-<section class="act mid" data-act="2"><div><h2 id="ss"></h2><div class="bx"><div class="slot" data-rx="-.12"></div></div><div class="fg" id="fg"></div></div></section>
-<section class="act side" data-act="3"><div><div><h2 id="vh"></h2><p class="m" id="vp" style="margin-top:18px;max-width:27em"></p><p class="m" id="wait" style="margin-top:18px;max-width:27em" hidden></p></div><div class="slot" data-slips="1"></div></div></section>
-<section class="end" data-act="4"><div class="nb" id="nb"></div>
-<div class="go"><div><h2>Take a seat at the vault</h2><a class="btn" href="#lend">Lend</a><a class="btn two" href="#borrow">Borrow</a></div><div class="slot" data-rx="-.3" data-rz="-.07"></div></div>
-<div class="ft m"><span id="cnt"></span><a href="https://github.com/Wilivms/filigrane">Code</a></div></section>
+<div class="t"><h1>Rival lenders share one vault. None can read another's loan.</h1><a class="btn" href="#lend">Open the app</a></div>
+<div class="bx"><div class="slot"></div></div>
+<div id="views" role="group" aria-label="See the vault as"><button data-t="Sees that loans exist, never how much."><b>Anyone</b><span>sees that loans exist, never how much.</span></button><button data-t="Reads its own loan, and whether the vault is covered."><b>A lender</b><span>reads its own loan, and whether the vault is covered.</span></button><button data-t="Reads its collateral and everything it owes."><b>The fund</b><span>reads its collateral and everything it owes.</span></button><button data-t=""><b>After a crash</b><span></span></button></div>
+<p id="vtx" class="m"></p>
+<div class="ft m"><span id="cnt"></span><a href="https://github.com/Wilivms/filigrane">Code</a></div>
 </div>
 
 <style>
 .app{display:grid;grid-template-columns:minmax(0,1fr) minmax(350px,440px);gap:clamp(28px,5vw,88px);align-items:start;padding:118px var(--g) 60px;min-height:100svh}.app h1{font-size:clamp(32px,3.6vw,52px);line-height:1.04}.app .sub{margin-top:12px;min-height:1.45em;max-width:38em}
-.app aside{position:sticky;top:104px}.app aside .slot{margin-bottom:30px}
+.app aside{position:sticky;top:118px}.app aside .slot{margin-bottom:30px}
 .tb{margin-top:34px}.tb>p{font-weight:600;padding-bottom:10px}.tb+.tb{margin-top:40px}
 .r{display:grid;grid-template-columns:var(--c);gap:16px;align-items:center;width:calc(100% + 24px);margin-inline:-12px;padding-inline:12px;min-height:58px;border-top:1px solid var(--line);transition:background .2s}button.r:hover{background:#d1dccf}button.r[aria-pressed=true]{background:#c9d6c6}.r>:last-child{text-align:right}.r.h{min-height:34px;border:0;font-size:15px;color:var(--mute)}
 .f{display:grid;gap:12px}.f label{display:grid;gap:6px;font-size:15px;color:var(--mute)}.f input:not([type=range]),.f select{width:100%;min-height:54px;padding:0 16px;border:0;border-radius:12px;background:#f3f7f1;color:var(--ink);font-weight:600;font-size:20px;appearance:none}.f .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.f .btn{width:100%}
@@ -70,10 +67,10 @@ header{position:fixed;z-index:6;inset:0 0 auto;display:grid;grid-template-column
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}.row .btn{min-height:46px;padding:0 18px}
 input[type=range]{appearance:none;width:100%;height:40px;margin:0;background:none;cursor:ew-resize}input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--ink)}input[type=range]::-moz-range-track{height:2px;background:var(--ink)}input[type=range]::-webkit-slider-thumb{appearance:none;width:28px;height:28px;margin-top:-13px;border-radius:50%;background:var(--grn);box-shadow:0 0 0 6px var(--bg)}input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radius:50%;background:var(--grn)}
 .sp{display:flex;justify-content:space-between;color:var(--ink);font-weight:600;font-size:16px}
-@media(max-width:940px){header{grid-template-columns:1fr auto;height:62px}.seat{grid-column:2;grid-row:1}.seat button{padding:12px 8px;font-size:15px}
+@media(max-width:940px){#gl{position:absolute;height:100svh}header{grid-template-columns:1fr auto;height:62px}.seat{grid-column:2;grid-row:1}.seat button{padding:12px 8px;font-size:15px}
 nav.seg{position:fixed;z-index:7;left:8px;right:8px;bottom:8px;background:#f3f7f1;border-radius:16px;box-shadow:0 12px 34px -8px rgba(10,40,24,.45)}nav.seg i{bottom:8px}nav.seg a{flex:1;text-align:center;padding:14px 2px;font-size:15px}
 .app{grid-template-columns:minmax(0,1fr);padding:78px var(--g) 110px;gap:30px}.app aside{display:contents}.app aside .slot{order:-1;margin:0}.tk{order:2}.r{gap:10px}.r .x{display:none}.r:has(.x){grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 92px}#activity .r{grid-template-columns:52px minmax(0,1fr) 92px}
-.hero{padding-top:78px}.hero .slot{width:92vw;top:58%}.hero h1{font-size:35px}.side>div{grid-template-columns:minmax(0,1fr);align-content:center;gap:26px}.side .slot{order:-1;width:100%}.mid .slot{width:92vw}.mid>div{padding:90px var(--g) 90px}.fg{gap:8px}.fg span{font-size:14px;display:block;line-height:1.25;min-height:2.5em}.end .slot{width:88vw}.nb p{font-size:15px}.end{padding-bottom:100px}}
+}
 </style>
 <div class="pg" id="lend"></div><div class="pg" id="borrow"></div><div class="pg" id="positions"></div><div class="pg" id="auctions"></div><div class="pg" id="activity"></div>
 </main>
