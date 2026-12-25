@@ -14,4 +14,4 @@ def strip(names, w, h, name):
 
 steps = range(1, 8)
 strip(["s_bars_0", "b_x_0"] + [f"s_{c}_{f}" for c in ("bars", "notes", "coins", "empty") for f in steps], 480, 320, "boxes.webp")
-strip([f"l_bars_{f}" for f in range(8)], 720, 480, "large.webp")
+strip([f"l_bars_{f}" for f in range(8)] + [f"l_notes_{f}" for f in steps], 720, 480, "large.webp")

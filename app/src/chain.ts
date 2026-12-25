@@ -216,6 +216,7 @@ async function load() {
   const next = JSON.stringify([account, db]);
   if (next !== seen) {
     seen = next;
+    api.loaded = true;
     api.onchange?.();
   }
 }
@@ -295,7 +296,7 @@ const own = () => api.own as Address;
 const until = async (days: number) => Number((await client.getBlock()).timestamp) + Math.round(days * 86_400);
 
 const api: any = {
-  live: true, db, unit: { word: "thousands of dollars", size: 1e3 }, ME: { lender: null, fund: null }, own: null, featured: null, explorer, onchange: null,
+  live: true, loaded: false, db, unit: { word: "thousands of dollars", size: 1e3 }, ME: { lender: null, fund: null }, own: null, featured: null, explorer, onchange: null,
   account: () => account, connect, refresh, books,
   name: (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`,
   error: (e: unknown) => {
@@ -367,9 +368,9 @@ const unitsOf = (i: number, thousands: number) => BigInt(Math.round((thousands *
 (window as any).Model = api;
 const provider = ethereum();
 provider?.on?.("accountsChanged", (list: Address[]) => { use(list[0] ?? null); void refresh().catch(() => {}); });
-// The pages need a first reading: a busy RPC must delay them, not leave an empty screen.
-while (!(await refresh().then(() => true, () => false))) await new Promise((r) => setTimeout(r, 2_000));
-setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, POLL);
+// The home page opens at once; the other pages say that they are reading until the first answer of the chain.
 const script = document.createElement("script");
 script.src = "app.js";
 document.body.append(script);
+while (!(await refresh().then(() => true, () => false))) await new Promise((r) => setTimeout(r, 2_000));
+setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, POLL);

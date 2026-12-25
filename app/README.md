@@ -6,4 +6,4 @@ Every figure comes from the chain. `src/chain.ts` reads the vaults, decrypts wha
 - `node build.mjs 31337` builds the same site for a local node.
 - `public/` holds the pages and the 3D note. They only know the interface of `chain.ts`.
 - `preview-model.js` is the same interface with sample figures, for a preview without a chain. The site never loads it.
-- `public/wall.js` draws the wall of deposit boxes: one box for each operation read from the chain, open when the chosen reader can decrypt it. `art/` holds the Blender script that rendered the boxes.
+- `public/wall.js` draws the wall of deposit boxes: on the home page it shows one example vault, on the other pages one box for each operation read from the chain, open when the connected account can decrypt it. `art/` holds the Blender script that rendered the boxes.
