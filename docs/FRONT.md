@@ -16,10 +16,10 @@ There are two factories on the same tokens. **`demo`** has delays of a few minut
 | | Sees | Does |
 |---|---|---|
 | **Public** | addresses, dates, ciphertexts, yes/no results, rank totals and proceeds once a sale is tallied | nothing, or the public steps of section 7 |
-| **Lender** | its own claim, reserve and terms, the outcome of its own operations, whether senior claims are covered, the fee of an exception (senior) | lends, votes (senior), resells (junior), reports a problem, invites bidders, collects |
-| **Fund** (the borrower) | its collateral, all its debts, the totals, every term and every loan outcome | deposits, withdraws, proposes terms, repays, adds cash, asks for an exception |
+| **Lender** | its own claim, reserve and terms, the outcome of its own operations, whether senior claims are covered, the fee of an exception (senior) | lends, votes (senior), resells (junior), declares outside debt, checks the coverage, asks for the proof of a problem, invites bidders, collects |
+| **Fund** (the borrower) | its collateral, all its debts, the totals, every term and every loan outcome | deposits, withdraws, proposes terms, repays, adds cash, asks for an exception, invites bidders to a partial sale |
 
-A fourth role exists only during a sale: an **invited bidder** sees the collateral and its own bid.
+A fourth role exists only during a sale: an **invited bidder** sees what is for sale and its own bid.
 
 How to know the role of a connected address:
 
@@ -83,7 +83,10 @@ Every amount is a `bytes32` handle that anyone can read, and nobody can decrypt 
 | Interest of an offer of loan | `terms(id).interestBps` | that lender, fund |
 | Amount moved by an operation | `operation(id).amount` | actor and counterparty |
 | Outcome of an operation | `operation(id).outcome` | actor and counterparty |
-| Coverage yes/no | `coverage()` | fund and the lenders at the time of the check |
+| Coverage yes/no | `coverage()` | fund and the senior lenders at the time of the check |
+| What a partial sale sells | `lot()` returns (inPart, sold, quantities) | fund, and bidders invited to the sale |
+| Declared outside debt | `declarationOf(lender).debt` | that lender, fund |
+| Its maximum total debt | `declarationOf(lender).maximum` | that lender |
 | Fee of an exception | `exception().feeBps` | fund and senior lenders |
 | Secret minimum of a voter | not stored | nobody, ever |
 | Resale price | `offerOf(seller).price` | seller, buyer |
@@ -115,6 +118,7 @@ Until step 2 is over, show "Checking the private result", never "Success".
 The same codes read differently for four kinds:
 
 - `Buy`, 2: the price or the claim did not respect the limits set by the buyer.
+- `Lend` and `Register`, 2, for a lender with a declaration: the coverage or its own maximum. The answer does not say which.
 - `Bid`, 2: below the minimum bid.
 - `Repay`: an amount above the claim is cut to the claim, and the outcome is still 1. `amount` is what was paid.
 - `Release`, 3: the outside loan is not repaid yet.
@@ -149,16 +153,17 @@ Before moving a token, each user allows the vault once: `token.setOperator(vault
 
 | Action | Call | Notes |
 |---|---|---|
-| Create the vault | `factory.createVault()` | once |
+| Create the vault | `factory.createVault(declarations)` | once. `true` lets lenders declare outside debt. It cannot be changed |
 | Deposit | `deposit(assetId, amount, proof)` | |
-| Withdraw | `withdraw(assetId, amount, proof)` | all or nothing. Reverts with `AlarmActive` while a missed due date is proven |
+| Withdraw | `withdraw(assetId, amount, proof)` | all or nothing. A late junior claim must stay covered too |
 | Propose a loan | `proposeTerms(rank, lender, assetId, due, interestBps, proof)` | adds the lender if needed. `assetId` is the asset the outside loan finances, 0 for a senior loan. One attempt per proposal |
 | Cancel it | `cancelTerms(termsId)` | |
 | Repay | `repay(rank, lender, amount, proof)` | to repay everything, send a very large amount. Refused if the other senior claims would not be covered |
 | Add or take back cash | `addCash`, `withdrawCash` | counts as coverage for everyone |
 | Ask for an exception | `requestException(points, until, feeBps, proof)` | 1 to 10 points. The fee is cut to 1% per point. 4 senior lenders or more |
 | Let someone buy a position | `admitLender(2, buyer)` | |
-| Clear an alarm it has cured | `confirmShortfall()` or `confirmOverdue(rank, lender)` | after the grace period |
+| Close a paid position | `requestClose(rank, lender)` | then a public step |
+| Remove a declaration that has expired | `removeDeclaration(lender)` | anyone can |
 
 **Lender**
 
@@ -168,10 +173,11 @@ Before moving a token, each user allows the vault once: `token.setOperator(vault
 | Lend, senior | `lend(termsId, amount, proof)` | the money goes straight to the fund |
 | Lend, junior | `register(termsId, amount, proof)` | 80% goes to the fund, 20% stays as the reserve |
 | Vote | `voteOnException(minimumBps, proof)` | once per round, see `hasVoted(exception().round, lender)`. The vote is a minimum fee. Nobody ever sees it. To refuse, send a very large number |
-| Private check | `checkCoverage()`, then decrypt `coverage()` | |
-| Report a shortfall, senior | `reportShortfall()` | the answer becomes public |
-| Report a missed due date | `reportOverdue(rank)` | after `due` |
-| Open the sale | `confirmShortfall()` or `confirmOverdue(rank, itself)` | after the grace period |
+| Private check, senior | `checkCoverage()`, then decrypt `coverage()` | anyone can call it, only the fund and senior lenders read the answer |
+| Ask for the proof of a shortfall, senior | `confirmShortfall()` | needs a kept check older than `delays.grace`, see `watches()` |
+| Ask for the proof of a missed payment | `confirmOverdue(rank)` | from `overdueFrom(rank, lender)`, 0 if there is no loan |
+| Declare outside debt | `declareDebt(debt, maximum, proof)` | if `acceptsDeclarations()`. Both values in the same input, in this order. Replaces the last one |
+| Remove its declaration | `removeDeclaration(itself)` | |
 | Resell, junior | `offerPosition(buyer, price, proof)`, `cancelOffer()` | the buyer can then read the claim and the reserve. Lending again deletes the offer |
 | Buy, junior | `buyPosition(seller, maxPrice, minClaim, proof)` | encrypt both values in the same input, in this order |
 | Take back the reserve | `releaseReserve(lender)` | once the loan is repaid. Anyone can send it |
@@ -179,7 +185,7 @@ Before moving a token, each user allows the vault once: `token.setOperator(vault
 
 Interest is for the whole term and owed from the first day: `claim = received + received * interestBps / 10000`.
 
-**Dates to show.** Vote: `exception().voteEnds`. Exception in force: `coverageThreshold()` is below 100, until `exception().grantedUntil`. Shortfall alarm: `alarm().alarmAt`; the second proof can be asked from `alarmAt + delays.grace` to `+ delays.alarmWindow` after that. Missed due date: `position().overdueSince + delays.grace`.
+**Dates to show.** Vote: `exception().voteEnds`. Exception in force: `coverageThreshold()` is below 100, until `exception().grantedUntil`. Shortfall: `watches()` returns the kept checks. The proof can be asked from the date of one of them `+ delays.grace`, until `+ delays.alarmWindow` after that. Missed payment: `overdueFrom(rank, lender)`. After a no, the same lender waits one more grace period: `refusedAt(lender, late)`, where `late` is true for a missed payment.
 
 ### Confirming
 
@@ -189,13 +195,15 @@ Everything waits for a public answer, normally for a few seconds. Then the vault
 
 `sale()` gives the round, its end (`endsAt`) and the minimum bid in basis points of the market value (`minimumBidBps`: 8000, then 6000, 4000, 2000).
 
-- Lender of either rank: `inviteBidder(address)`, up to `invitesPerLender()` per round. It can invite itself.
-- Bidder: decrypt `books().collateral`, then `bid(amount, proof)`, once per round, for all the collateral. The cash is taken now and comes back if it loses.
+`lot()` says whether the sale is partial. A partial sale lasts two rounds at most, then the vault goes to a full sale.
+
+- Lender of either rank: `inviteBidder(address)`, up to `invitesPerLender()` per round. It can invite itself. In a partial sale the fund can invite too.
+- Bidder: decrypt the quantities of `lot()`, then `bid(amount, proof)`, once per round, for the whole lot. The cash is taken now and comes back if it loses.
 - An invitation is for one round. The collateral stays readable by those who were invited.
 
 ### Tallied
 
-Public answer awaited: best bid and totals by rank. No action for users.
+Public answer awaited: best bid and totals by rank in a full sale, sold or not in a partial one. After a partial sale that sold, the vault is Open again, and `soldInPart(round)` is true. The amounts stay secret. No action for users.
 
 ### Settled
 
@@ -223,12 +231,12 @@ Someone has to send the steps that follow a public answer. `npm run crank` in `s
 | Everyone has voted, or `voteEnds` is past | `tallyVote()` | |
 | `phase` is Tallying | `resolveVote(approved, proof)` | `exception().consent` |
 | `phase` is Crediting | `creditFees()`, 4 lenders per call | |
-| A shortfall is reported | `proveShortfall(reporter, short, proof)` | `shortfallReport(reporter).short` |
-| A missed due date is reported | `proveOverdue(rank, lender, unpaid, proof)` | `position().overdueCheck` |
-| `Confirming` | `resolveVerdict(inDefault, proof)` | `alarm().verdict` |
+| Every hour or so | `checkCoverage()` | |
+| `Confirming` | `resolveVerdict(inDefault, inPart, proof)` | the first two values of `verdict()`, together and in this order |
 | `requestClose` was sent | `closePosition(rank, lender, empty, proof)` | `position().closeCheck` |
 | `ForSale` and `endsAt` is past | `tallyBids()` | |
-| `Tallied` | `settleSale(proceeds, owed, proof)` | `sale().proceeds`, then `books().debt[0..2]`, together and in this order |
+| `Tallied`, partial sale | `settlePartialSale(sold, proof)` | `lot().sold` |
+| `Tallied`, full sale | `settleSale(proceeds, owed, proof)` | `sale().proceeds`, then `books().debt[0..2]`, together and in this order |
 | `Settled`, or an older round | `settleBid(round, bidder)` | |
 | No proof after `delays.proofWindow` | `abandonVote()`, `unfreeze()` or `restartSale()` | |
 
@@ -242,9 +250,10 @@ Someone has to send the steps that follow a public answer. `npm run crank` in `s
 | `LenderAdmitted`, `TermsProposed`, `TermsCancelled`, `CloseRequested`, `PositionClosed` | lenders and loans |
 | `PositionOffered`, `OfferCancelled` | resale. An offer deleted by a new loan emits nothing: read `offerOf` |
 | `ExceptionRequested`, `VoteCast`, `VoteTallied`, `ExceptionResolved`, `ExceptionActivated` | exception |
-| `CoverageChecked`, `ShortfallReported`, `ShortfallAlarm`, `ShortfallCleared` | coverage |
-| `OverdueReported`, `OverdueAlarm`, `OverdueCleared` | due dates. Closing a position clears its alarm without an event: read `position` |
-| `VerdictRequested` | the vault is frozen until the answer |
+| `CoverageChecked` | a private check. The same event whatever the answer |
+| `DebtDeclared`, `DeclarationRemoved` | outside debt |
+| `VerdictRequested`, `VerdictRefused` | the vault is frozen until the answer. Refused: nothing is sold |
+| `PartialSaleTallied`, `PartialSaleSettled` | partial sale. Settled: the late lender is paid and the vault goes on |
 | `SaleRoundStarted`, `BidderInvited`, `BidsTallied`, `SaleSettled`, `BidSettled`, `PayoutCollected`, `SurplusCollected` | sale |
 
 ## 9. Errors
@@ -263,8 +272,9 @@ A revert never depends on an encrypted value, so it can be shown as it is.
 | `NoVoteInProgress`, `AlreadyVoted` | |
 | `TooEarly(availableAt)` | Possible from this date |
 | `TooLate` | The time is over |
-| `AlarmActive` | A problem is already proven. Withdrawals, new loans, exceptions and trades of the late position wait until it is cleared |
-| `NoAlarm`, `NotDue` | no alarm, not due yet |
+| `NoAlarm` | No private check is old enough. Check the coverage first |
+| `NotDue` | This loan is not due yet |
+| `NotAccepted` | This fund did not accept declarations |
 | `StalePrice(asset)`, `PriceTooLow(asset)` | The price of this asset is not usable now |
 | `NothingToProve` | Already done, or nothing was asked |
 | `NotEmpty` | The position still holds something |
@@ -276,3 +286,21 @@ A revert never depends on an encrypted value, so it can be shown as it is.
 | `InvalidConfig` | wrong settings of a factory |
 
 Errors from the tokens (`ERC7984UnauthorizedSpender`: `setOperator` is missing) and from the Zama contracts are not in the vault ABI.
+
+## 10. Look without an account, and read-only access
+
+`window.Model`, made by `app/src/chain.ts`, has what a page needs. None of these calls sends a transaction, except the two that give or end an access.
+
+| Call | Result |
+|---|---|
+| `roles()` | the views that exist: `["lenderA", "lenderB", "fund"]`, or an empty list |
+| `await peek(role)` | what that account reads in the demo vault, without changing the account in use: `vault`, `fund`, `address`, `collateral`, `owed`, `cash`, and `lenders`, each with `name`, `claim`, `rate`, `due` and the `handle` of its claim. `null` means encrypted for this role |
+| `await tryAs(role, handle)` | asks Zama's relayer to decrypt a handle as this role, and returns its real answer. Use it with the claim of a rival to show a refusal |
+| `await viewAs(role)` | the whole site as that account, read-only. Every action answers that the visitor is only looking. `viewAs(null)` goes back |
+| `await viewAs(address)` | the same, as an account that gave access to the one in use |
+| `viewing()` | `null`, or `{ role, address }` |
+| `await shareAccess(address, until, step)` | gives read-only access to what the account in use can read, until a date in milliseconds, at least one hour ahead |
+| `await endAccess(address, step)` | ends it |
+| `await accessOf(address)` | its end date, 0 if there is none |
+
+The vault to show is `Model.featured`. The keys of the three viewers are public on purpose, see `deployments/viewers-97.json`. The server renews their access.

@@ -1,6 +1,16 @@
 # Four design changes, and the attacks listed before writing them
 
-Written on 25 December 2026, before the code. The last column is filled once a test proves it.
+Written on 25 December 2026, before the code. All four are built. The tests that prove each answer are listed in [SECURITY.md](../SECURITY.md), the measured limits in [SPEC.md](SPEC.md).
+
+What changed between this plan and the code, after two rounds of independent review:
+
+- **The bid is not compared with the claim when it is placed.** That told a bidder whether the claim was above its bid, for free. Now a bid is only tested against the public minimum. Whether it pays the claim is part of the public answer when the bids are counted.
+- **Turns.** Friends of the fund could stay in front of an honest late lender for ever. A lender paid by a partial sale now leaves the queue, and each older due date only takes a quarter of a grace period.
+- **Exceptions.** An exception voted before a junior claim got late lowered its cover. Late junior claims now count at 100% whatever the exception.
+- **Stopped feeds.** A late lender could wait for a price feed to stop and get the full sale. The verdict now waits up to one alarm window.
+- **Closing requests** could stop a resale for ever. They are now limited in time.
+
+The tables below are the first plan, unchanged.
 
 ## 1. Partial sale after a missed payment
 

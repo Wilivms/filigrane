@@ -14,6 +14,9 @@ How the vault works, and what must never change. The prototype is in the git his
 | outside position | assets bought with junior loans, held elsewhere. Assumed at least equal to a floor, a setting that is zero in both factories today |
 | coverage | haircut value of the collateral, plus cure cash, against senior claims |
 | exception | a coverage threshold below 100%, for a time |
+| late claim | a claim past its due date and not paid |
+| partial sale | the sale of 1/8, 1/4 or 1/2 of every asset, to pay one late claim |
+| declaration | what a lender says it lent to the fund outside the vault, encrypted |
 
 ## Rules that must stay true
 
@@ -24,8 +27,9 @@ How the vault works, and what must never change. The prototype is in the git his
 5. No lender can decrypt another lender's data or a total. Check this through the ACL, not by reading the code.
 6. Cash is conserved: vault cash equals reserve + cure cash + bids not settled yet.
 7. No state can block forever.
+8. A late junior claim counts in coverage at 100%, whatever the exception, until it is paid.
 
-`Model.t.sol` compares random sequences of operations with a plaintext model of these rules. `Privacy.t.sol` checks rule 5 on the ACL.
+`Model.t.sol` compares random sequences of operations, partial sales and declarations included, with a plaintext model of these rules. `Privacy.t.sol` checks rule 5 on the ACL.
 
 ## Contracts
 
@@ -37,8 +41,10 @@ How the vault works, and what must never change. The prototype is in the git his
 | `lib/Treasury` | collateral and cure cash |
 | `lib/Loans` | lenders, terms, loans, repayments, closing |
 | `lib/Consent` | exceptions |
-| `lib/Defaults` | shortfalls, missed due dates, verdicts |
-| `lib/Sale` | bids, payout |
+| `lib/Defaults` | coverage checks, missed due dates, verdicts |
+| `lib/Sale` | bids, payout of a full and of a partial sale |
+| `lib/Lots` | size of a partial sale |
+| `lib/Declarations` | declared outside debt |
 | `lib/Resale` | sale of a junior position between lenders |
 | `lib/Risk`, `lib/Book` | internal: prices and coverage, reading rights and outcomes |
 | `testnet/TestAsset`, `testnet/ShockFeed` | testnet only |
@@ -53,20 +59,41 @@ The libraries are linked, not upgradeable. They exist because one contract would
 - **Due date.** Public, at most one year. One per position.
 - **Repayment.** Passes if the *remaining* senior claims are covered, reserve not counted. A borrower in a shortfall can therefore repay a loan that brings the vault back to coverage.
 - **Exception.** 1 to 10 points, with a public end date. All senior lenders with a live loan must agree, and there must be 4 of them. The fee is at most 1% of each claim per point.
-- **Default.** Two public proofs, separated by a grace period. The first one starts the clock, the second one opens the sale. The cause is a shortfall (reserve included) or a missed due date. The borrower can also ask for the second proof, to clear an alarm it has cured.
-- **Missed due date.** Once it is proven, nobody can withdraw, lend, ask for an exception, or trade the late position until it is cleared.
-- **Sale.** Sealed bids for all the collateral. 16 seats, shared equally between all lenders and renewed each round. Minimum of 80, 60, 40, then 20% of market value.
-- **Stopped feed.** For new risk, that asset counts for zero. No shortfall is declared on an old price. Repayments and the sale use the last valid price, and the minimum bid can go below 20%.
+- **Shortfall.** Nothing is public before the grace period ends. Anyone can call `checkCoverage`, and the demo server does it every hour. Only the borrower and the senior lenders can read the answer. The contract keeps up to four answers, taken at least a third of a grace period apart, and a later check that finds the vault covered voids the older ones. After the grace period, a senior lender asks for one public bit: short at the kept check, at every check since, and now. An answer dies after `grace + alarmWindow`.
+- **Missed due date.** No report: the grace period starts at the due date. Then the lender asks for the public answer with `confirmOverdue`. `overdueFrom` gives the exact date. After a partial sale, the fund gets back the time the vault was frozen (one grace period at most), and each lender with an older due date goes first, for a quarter of a grace period.
+- **Verdict.** Two public bits: default or not, partial or not. Each lender can ask again only after one grace period when the answer was no.
+- **Partial sale.** For a missed payment only. The contract takes the smallest lot whose value, at 80% of the market, pays the claim. If the other claims would not stay covered without that lot, everything is sold. When the bids are counted, one public bit says whether the lot is sold: the best bid must pay the whole claim, and the others must still be covered. Then the late lender is paid, what remains becomes cash of the fund inside the vault, and the vault goes on. After two rounds without a result, everything is sold.
+- **Full sale.** Sealed bids for all the collateral. 16 seats, shared equally between all lenders and renewed each round. Minimum of 80, 60, 40, then 20% of market value.
+- **Seats in a partial sale.** The fund can invite too, so a late lender cannot starve the partial sale to get the full one.
+- **Declared outside debt.** Chosen by the fund when it creates the vault. A lender declares an amount and a maximum total debt. Its next loan passes only if senior claims stay covered and the total (claims of the vault, declarations, new loan with its interest) is at most that maximum. A maximum counts only with a live declaration. Declarations expire, and leave with the lender. The fund reads the amount, nobody reads the maximum. No path leads from a declaration to an alarm or a sale.
+- **Late junior claims.** They count in coverage for every loan, withdrawal and exception. A vote in progress becomes a no if a junior claim gets late before its result.
+- **Closing.** `requestClose` can be sent again two proof windows later. A position cannot be sold while it is being closed.
+- **Stopped feed.** For new risk, that asset counts for zero. No shortfall is declared on an old price, and no missed payment while a feed stopped less than one alarm window ago. After that, or if a full sale is already open, the last valid price is used, and the minimum bid can go below 20%.
 - **Haircuts.** The first tier of each asset is what it was still worth at its worst within 48 hours, 99.9% of the time, since June 2021 (`research/backtest.py`), rounded down to 5 points. The next tiers are a judgement on market depth.
 
 ## Limits
 
 | | Limit | Measured |
 |---|---|---|
-| HCU per transaction | 20,000,000 | 14,697,448 (`register`) |
-| HCU depth | 5,000,000 | 4,355,032 (`register`) |
-| Contract size | 24,576 bytes | 20,502 (`FiligraneFactory`) |
+| HCU per transaction | 20,000,000 | 18,286,418 (`tallyBids`, partial sale) |
+| HCU depth | 5,000,000 | 4,380,032 (`register`) |
+| Contract size | 24,576 bytes | 21,858 (`FiligraneFactory`) |
 
-HCU are measured on every call of every test, and once with 8 lenders per rank and 16 bids (`test_limits_with_full_ranks_and_sixteen_bids`).
+HCU are measured on every call of every test, and twice with every seat taken. The worst case has 8 lenders per rank, an exception in force, 7 late junior claims, 16 declarations and every bid of a partial sale (`test_limits_with_late_claims_declarations_and_a_partial_sale`).
+
+| Call, in the worst case | HCU | Depth |
+|---|---|---|
+| `tallyBids`, partial sale | 18,286,418 | 2,745,032 |
+| `register` | 17,446,448 | 4,380,032 |
+| `confirmOverdue` | 13,445,352 | 3,317,032 |
+| `creditFees` | 12,940,000 | 3,559,000 |
+| `lend` | 10,462,384 | 3,785,032 |
+| `withdraw` | 10,352,384 | 3,186,032 |
+| `releaseReserve` | 10,264,354 | 2,132,032 |
+| `settlePartialSale` | 8,746,032 | 1,325,000 |
+| `tallyBids`, full sale | 6,470,096 | 1,776,030 |
+| `confirmShortfall` | 4,754,194 | 1,870,034 |
+| `checkCoverage` | 4,729,162 | 1,870,034 |
+| `declareDebt` | 474,000 | 324,000 |
 
 Amounts are `euint64`, values `euint128`. One loan is at most 1e14 cash units, one asset at most 2^62 units, one vault at most 4,096 loans.

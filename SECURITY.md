@@ -1,10 +1,10 @@
 # Security
 
-Not audited by a professional firm. Do not use with real money. Two reviews were made by AI agents that had not written the code. What each one found is fixed and tested, or listed below. The fixes of the second review were not reviewed again.
+Not audited by a professional firm. Do not use with real money. Reviews were made by AI agents that had not written the code: two on the first version, two on this one. What each found is fixed and tested, or listed below. The fixes of the last review were not reviewed again.
 
 ## Attacks already found and closed
 
-Each one has a test in `contracts/test/`, almost all in `Attacks.t.sol`. Do not reopen them while refactoring.
+Each one has a test in `contracts/test/`. Do not reopen them while refactoring.
 
 | Attack | Defence | Test |
 |---|---|---|
@@ -13,14 +13,29 @@ Each one has a test in `contracts/test/`, almost all in `Attacks.t.sol`. Do not 
 | Seller raises the price, or the claim is repaid, just before a resale | Encrypted maximum price and minimum claim | `test_attack_price_raised_before_a_resale`, `test_attack_claim_repaid_before_a_resale` |
 | An old offer sells a position that has grown since | Lending or buying again deletes the offer | `test_attack_an_old_offer_does_not_sell_a_larger_position` |
 | Fund repays a friendly lender at the expense of the others | A repayment moves nothing if the remaining senior claims are not covered | `test_attack_friendly_lender_repaid_at_the_expense_of_another` |
-| Default clock started in advance | It starts only on a KMS-proven shortfall, and expires | `test_attack_clock_started_in_advance` |
-| Old proof of a shortfall kept to start the clock at will | Proofs are only valid for a short time | `test_attack_old_proof_kept_for_later` |
-| Friendly lender overwrites the report of another | One report per lender | `test_attack_friendly_lender_overwrites_the_report` |
-| Tiny repayments delay a missed due date | The alarm follows the position until the claim is zero | `test_attack_tiny_repayments_delay_a_due_date` |
-| Junior lender buys an unpaid claim to skip the grace period | A position with a proven alarm cannot be bought, sold, or used to buy | `test_attack_resale_does_not_skip_the_grace_period` |
-| Fund empties the vault once a junior default is proven | No withdrawal while a missed due date is proven | `test_attack_borrower_cannot_empty_the_vault_after_a_missed_due_date` |
-| Fund takes the value out through a friendly senior loan or an exception fee, once a junior default is proven | No new loan and no new exception while a missed due date is proven | `test_attack_no_new_senior_debt_after_a_missed_due_date` |
-| A resale, even one that moves nothing, clears a proven alarm and unlocks withdrawals | Same as for the grace period | `test_attack_a_failed_purchase_does_not_clear_the_alarm`, `test_attack_reselling_an_overdue_position_does_not_lose_the_lock` |
+| One late loan sells the whole collateral of a solvent fund | Only 1/8, 1/4 or 1/2 is sold when that pays the late claim and leaves the others covered | `test_one_late_loan_sells_only_a_quarter` |
+| Friend of the fund stops paying itself to be paid before lenders who are short | Coverage of the others is tested at the verdict and again when the bids are counted. If it fails, nothing is sold in part | `test_attack_a_late_junior_is_paid_before_uncovered_seniors`, `test_the_price_falls_during_the_sale` |
+| Friend is paid before another late lender | A late claim counts at 100% in the cover of the others | `test_attack_a_friend_is_paid_before_another_late_lender` |
+| Friends of the fund with older loans keep an honest late lender out | After a partial sale, a paid lender leaves the queue and a new loan goes to its end | `test_attack_friends_keep_an_honest_late_lender_out`, `test_a_new_loan_goes_to_the_end_of_the_queue` |
+| Late lender invites nobody, to turn the partial sale into a full one | The fund can invite in a partial sale | `test_attack_a_late_lender_starves_the_partial_sale` |
+| A rival measures the late claim with free bids | The bidder learns only that its bid was above the public minimum | `test_attack_a_rival_measures_a_late_claim_with_free_bids` |
+| A partial sale is used to delay a shortfall | The kept checks go on, and a vault that is short goes to the full sale | `test_attack_a_partial_sale_delays_a_shortfall` |
+| The surplus of a partial sale is taken out while the vault is short | It stays inside as cash of the fund, and leaves only if the others are covered | `test_attack_the_surplus_leaves_the_vault_short` |
+| Traders learn of a shortfall before the grace period ends | The answer is readable by the fund and the senior lenders only, and the event is the same whatever it is | `test_a_check_looks_the_same_whatever_the_answer` |
+| Default clock started in advance | It needs a kept check that found the vault short, and every check since | `test_attack_clock_started_in_advance` |
+| Old answer kept to skip the grace period | Answers expire, and a later check that finds the vault covered voids them | `test_attack_an_old_answer_kept_to_skip_the_grace_period`, `test_attack_an_old_answer_after_a_recovery` |
+| Checks sent again and again so that no answer gets old enough | Four answers are kept, at least a third of a grace period apart | `test_attack_checks_sent_again_and_again` |
+| Lender freezes the vault again and again | One refused request per lender and per grace period | `test_attack_a_lender_freezes_the_vault_again_and_again`, `test_attack_a_paid_lender_freezes_the_vault` |
+| Late lender waits for a stopped price feed, to get the full sale | No verdict while a feed stopped less than one alarm window ago | `test_attack_a_late_lender_waits_for_a_stopped_feed`, `test_attack_a_feed_stops_during_a_partial_sale` |
+| Tiny repayments delay a missed due date | The claim stays late until it is zero | `test_attack_tiny_repayments_delay_a_due_date` |
+| Junior lender buys an unpaid claim to skip the grace period | The grace period starts at the due date of the position | `test_attack_resale_does_not_change_the_grace_period` |
+| Fund empties the vault after a missed junior payment | A late junior claim counts in coverage, at 100% whatever the exception | `test_attack_borrower_cannot_empty_the_vault_after_a_missed_due_date`, `test_attack_an_old_exception_lowers_the_cover_of_a_late_junior` |
+| Fund takes the value out through a friendly senior loan or an exception, ahead of a late junior | Same, and a vote becomes a no if a junior claim gets late before its result | `test_attack_no_new_senior_debt_ahead_of_a_late_junior`, `test_attack_exception_requested_just_before_a_junior_is_late` |
+| Inflated declaration of outside debt, to block rivals | The fund reads it and can close an empty position, which removes it. It counts only for lenders who set a maximum, and it expires | `test_attack_an_inflated_declaration_blocks_a_rival` |
+| Lender probes the total debt by changing its maximum | One attempt per proposal of the fund, and one answer for both reasons | `test_attack_probing_the_total` |
+| Lender uses the test without declaring anything | A maximum counts only with a live declaration | `test_attack_a_maximum_without_a_live_declaration` |
+| Declaration used to start a sale | No path from a declaration to an alarm | `test_attack_a_declaration_starts_a_sale` |
+| Fund stops a resale for ever with closing requests | A position can be checked for closing only every two proof windows | `test_attack_the_fund_stops_a_resale_for_ever` |
 | Outsider stops a position from closing, again and again | Releasing a reserve does not void the check | `test_attack_an_outsider_cannot_stop_a_position_from_closing` |
 | A price feed that disappears blocks repayments and the sale | Any unusable answer counts as a stopped feed | `test_a_feed_that_disappears_does_not_lock_the_vault` |
 | Default between two fee credits, so lenders of one rank are not treated equally | No default until every fee is credited. Anyone can finish | `test_attack_no_default_while_fees_are_credited` |
@@ -43,10 +58,15 @@ Each one has a test in `contracts/test/`, almost all in `Attacks.t.sol`. Do not 
 
 - **The junior rank is not protected from self-lending.** The fund can lend to itself through friends at that rank, which dilutes honest junior claims. A junior lender should assume that its claim can recover little at default.
 - Interest is owed in full from the first day, and an exception fee is added to senior claims. Both rank before what remains for the next rank.
-- Until a missed due date is proven, the fund can withdraw whatever senior coverage allows. Nothing is kept for junior claims.
-- While a missed due date is proven, the vault takes no new loan, even to refinance the late one.
+- Until a junior claim is late, the fund can withdraw whatever senior coverage allows. Nothing is kept for junior claims before that.
+- The fund cannot repay a junior claim while senior claims are not covered. It must add cash or collateral first.
+- Friends of the fund with older due dates go before an honest late lender. Each one can hold it back for about one grace period, so 15 friends can cost about 15 days with the standard delays (`test_older_friends_delay_an_honest_lender_by_a_day_each`).
+- After two days without a price feed, a missed payment leads to the full sale, even if a part would have been enough.
+- If the cash token refuses to pay the late lender, for example a blocked address, the partial sale becomes a full one.
+- A vault that is short at two checks, and was covered in between when nobody checked, counts as short all along. The demo server checks every hour.
+- Declarations are not verified. A lender with a live loan can inflate its own until it expires, which blocks the next loans of those who set a maximum. The fund sees who does it. A lender can declare too little, and a lender and a fund that lie together are not stopped.
 - A sale needs one real buyer. With none, it goes on round after round, and nobody is paid.
-- If a price feed stops, no shortfall can be declared until it comes back. Missed due dates still work.
+- If a price feed stops, no shortfall can be declared until it comes back. Missed due dates work again after one alarm window.
 - 1 USDC is counted as 1 USD.
 - The price feeds are trusted. On testnet, the demo factory multiplies them by a public shock set by the deployer.
 
@@ -55,6 +75,11 @@ Each one has a test in `contracts/test/`, almost all in `Attacks.t.sol`. Do not 
 - Addresses, dates, the kind of each operation and the collateral asset it moves are public. So is the number of lenders.
 - Rank totals and the best bid plus the cash of the vault become public at default. With one lender in a rank, its total is its claim.
 - Every loan attempt tells its lender one bit about the headroom, and every private check tells all lenders one bit about coverage. With many prices and time, that narrows the total down.
+- With declarations, the answer to a loan attempt also depends on the total debt declared. It is still one bit per proposal of the fund, and the lender does not learn which of the two tests failed. Over many proposals, with a maximum chosen each time, a lender can narrow down the total.
+- That a lender declared something, when, and until when, is public. Amounts are not.
+- A missed payment becomes public when its lender asks for the answer, after the grace period. A partial sale then tells that one lender was late, that the others are covered, and whether the lot was sold. It does not tell the claim, the price or what was sold.
+- The lot of a partial sale is 1/8, 1/4 or 1/2 of every asset. Its invited bidders read the quantities, so they can guess what a vault that goes on holds. Each lender can invite itself.
+- Who calls `checkCoverage`, and when, is public. The routine checks of the server make one more check mean little, but a lender that checks outside that rhythm is seen.
 - Friends of the fund among the lenders still weaken the anonymity of a refusal to an exception.
 - Any lender can invite itself as a bidder and then read the collateral, at default only.
 - Closing a position just after its first loan tells everyone that the loan was refused.
@@ -75,5 +100,11 @@ Each one has a test in `contracts/test/`, almost all in `Attacks.t.sol`. Do not 
 - The route that gives test gas holds its own test key. The proof of work slows down someone who wants to empty it, and does not stop them. The server refills it, with a daily limit. Beyond it, passkey accounts wait for the next day, and the rest of the demo goes on.
 - The three test lenders of a practice vote are played by the page, with keys from the same passkey. They only show how a vote works: a real vote needs independent lenders.
 - The fund and lender accounts of one passkey receive gas from the same address, close in time.
+
+**Read-only access**
+
+- A lender or a fund can let another address decrypt what it can decrypt in one vault, and its cash balance, until a date. The right is given in the access control contract of the Zama Protocol. It gives no right to act.
+- The viewer keeps what it has already read. Ending the access stops new readings only.
+- The three viewer keys of the demo are public on purpose (`deployments/viewers-97.json`). They own nothing. `npm run test:viewers` checks that they cannot act and that the relayer refuses to show the viewer of Lender A the loan of Lender B.
 
 **Trust.** The confidentiality and the public results depend on the Zama Protocol (coprocessors and KMS). A silent KMS cannot lock a vault for good: every step that waits for a proof has a way out after `proofWindow`. The vault has no owner, no upgrade and no pause.
