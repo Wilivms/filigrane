@@ -14,6 +14,7 @@
     "seed": "tsx src/seed.ts",
     "aiven": "tsx src/aiven.ts",
     "test:keep": "tsx src/test-keep.ts",
+    "test:visitors": "tsx src/test-visitors.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {
