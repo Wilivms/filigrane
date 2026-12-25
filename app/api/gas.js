@@ -14,7 +14,7 @@ const client = createPublicClient({ chain: bscTestnet, transport });
 export async function check({ address, day, nonce }, now = Date.now()) {
   if (typeof address !== "string" || !isAddress(address, { strict: false }) || !Number.isSafeInteger(day) || !Number.isSafeInteger(nonce) || nonce < 0) return "Wrong request.";
   if (Math.abs(day - Math.floor(now / 864e5)) > 1) return "The clock of this device is wrong.";
-  if (BigInt(keccak256(toHex(`${address.toLowerCase()}:${day}:${nonce}`))) >> 238n) return "The proof of work is wrong.";
+  if (BigInt(keccak256(toHex(`${address.toLowerCase()}:${day}:${nonce}`))) >> 240n) return "The proof of work is wrong.";
   return null;
 }
 

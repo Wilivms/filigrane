@@ -137,7 +137,7 @@ async function fill() {
   if (local) return void (await (client as any).request({ method: "anvil_setBalance", params: [s.address, "0xde0b6b3a7640000"] }));
   const day = Math.floor(Date.now() / 864e5);
   let nonce = 0;
-  while (BigInt(keccak256(toHex(`${s.address.toLowerCase()}:${day}:${nonce}`))) >> 238n) if (++nonce % 2_000 === 0) await new Promise((r) => setTimeout(r));
+  while (BigInt(keccak256(toHex(`${s.address.toLowerCase()}:${day}:${nonce}`))) >> 240n) if (++nonce % 2_000 === 0) await new Promise((r) => setTimeout(r));
   const answer = await fetch("/api/gas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: s.address, day, nonce }) });
   const { error } = (await answer.json().catch(() => ({}))) as { error?: string };
   if (!answer.ok) throw new Error(error ?? "The test gas could not be sent. Try again in a minute, or connect a wallet.");
