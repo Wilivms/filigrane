@@ -24,7 +24,13 @@ All the collateral sits in one vault. The contract does the math on encrypted am
 1. **Borrow.** Each loan has an encrypted interest and a due date. It goes through only if first-rank lenders stay covered. Otherwise, no money moves.
 2. **Declare outside debt.** An outside lender who registers a new loan gets second rank on the collateral. 20% of that loan stays in the vault as a safety reserve.
 3. **Ask for an exception.** The fund offers an encrypted fee to borrow up to about 11% more. Each lender secretly sets its minimum. Only yes or no comes out.
-4. **Survive a crash.** The reserve delays a forced sale. If it isn't enough, or if a due date is missed, sealed bids open and the contract pays everyone in a fixed order.
+4. **Miss a payment.** The vault sells an eighth, a quarter or half of the collateral, the smallest part that pays the late lender. Then it goes on, and no amount becomes public. If the others would not stay covered, everything is sold.
+5. **Survive a crash.** The reserve delays a forced sale. If it isn't enough, sealed bids open and the contract pays everyone in a fixed order.
+
+Two things stay quiet on purpose:
+
+- **An alarm is private first.** Only the fund and its first-rank lenders can read that the collateral is short. The public learns yes or no after a grace period, so the contract gives traders no early warning.
+- **Total debt can be tested without being shown.** If the fund agrees, each lender declares in secret what it lent elsewhere, and the most total debt it accepts. Above it, its next loan is refused. No rival sees the figures.
 
 **Example** ([tested](contracts/test/Limits.t.sol), `test_readme_example`): five lenders share a vault and an outside lender adds 50. Prices drop 35%: the reserve holds and nothing is sold. Prices drop 50%: the vault sells, all five first-rank lenders are repaid in full, and the outside lender loses 45 of its 50. No lender ever saw another's loan.
 
@@ -36,10 +42,11 @@ Yes. Lenders would see each other's book, and traders could target the fund's li
 
 | | Can see |
 |---|---|
-| **Lender** | its own loan, and whether first-rank lenders are covered |
-| **Fund** | its collateral and its own debts |
-| **Invited bidder** | the collateral, only at default |
-| **Public** | addresses, votes cast (not their content), yes/no results, and totals per rank at default |
+| **Lender** | its own loan. In first rank, also whether that rank is covered |
+| **Fund** | its collateral, its own debts, and what each lender declared about it |
+| **Invited bidder** | what is for sale, only during a sale |
+| **Viewer** | what one lender or the fund lets it read, until a date. It cannot act |
+| **Public** | addresses, votes cast (not their content), yes/no results, and totals per rank after a full sale |
 
 ## Why FHE, and why onchain
 
@@ -50,28 +57,20 @@ Yes. Lenders would see each other's book, and traders could target the fund's li
 
 ## Try it alone, in a few minutes
 
-Press **Lender** or **Fund** on the site and create an account with a passkey. There is nothing to install, and test money is included. One passkey gives two accounts, so one person can play the whole story:
+To look first, press **Look as the fund** or **Look as Lender A** on Borrow or Positions: real decryptions, with no account and no gas. To play, press **Lender** or **Fund** on the site and create an account with a passkey. There is nothing to install, and test money is included. One passkey gives two accounts, so one person can play the whole story:
 
 1. **Fund:** open a vault, deposit collateral, send an offer to your own lender account. Choose a term of a few minutes.
-2. **Lender:** accept it. Once the due date has passed, prove it, open the sale, bid, and collect your share.
+2. **Lender:** accept it. Once the due date has passed, prove that it is unpaid, then bid. If the vault holds enough, only a part is sold and it goes on.
 3. **Vote:** with a loan that is not due yet, ask for an exception from the fund. The page adds three test lenders that vote yes. Your own vote is the last one: refuse, and see that the fund only learns "no".
 
-A normal wallet works too. The [Attack page](https://filigrane-nu.vercel.app/#attack) lets anyone try to break in.
-
-## Who is looking stays private too
-
-Encryption hides the amounts, not the visitor. The servers that answer a site see the internet address of a lender and the vaults it asks about. With the **private connection** on, every request of the page goes through the [Nym mixnet](https://nym.com): chain readings, encryption, decryption, and the transactions of a passkey account.
-
-- **Nothing falls back.** If the mixnet is down, requests fail. A content security policy also makes the browser refuse any direct connection to these servers.
-- **Check it yourself.** The Attack page shows the address a server sees, the route of every request, and the time each kind takes.
-- **Limits:** a browser wallet sends its own transactions outside it, and the site's host still sees who opens the page. See [SECURITY.md](SECURITY.md).
+A normal wallet works too. The [Attack page](https://filigrane-nu.vercel.app/#attack) lets anyone try to break in. The [private connection](docs/PRIVATE-CONNECTION.md) also hides who is looking, through the Nym mixnet.
 
 ## What it does not solve
 
-- We can't see debt that a fund hides. Declaring it is worthwhile for the lender, but the fund has to agree. A vault can also assume a hidden minimum for each asset; on testnet this setting is zero.
+- Hidden debt stays hidden if a lender declares too little, or if a lender and the fund lie together.
 - A fund can add friendly lenders to help guess who refused an exception. They can never force a yes.
-- One proven missed payment sells the whole collateral, even if the fund is solvent. What is left goes back to the fund, in cash.
-- A proven shortfall is public before the grace period ends, so traders learn that the fund is in trouble.
+- Friends of the fund with older loans can delay an honest late lender, by about a day each.
+- The bidders of a partial sale read what is for sale, so they can guess what the vault still holds.
 - An outside lender is not protected if the fund lends to itself through friends at the same rank.
 - Asset prices come from Chainlink, which must be trusted.
 
@@ -122,16 +121,6 @@ On BSC testnet, `npm run keys` creates a test key in `.env` and prints the addre
 | Demo factory, used by the site: delays of a few minutes, Chainlink prices with a public test shock | [`0xa3e8129a2d52ac58496b4b595a59e96145ddae73`](https://testnet.bscscan.com/address/0xa3e8129a2d52ac58496b4b595a59e96145ddae73) |
 | Standard factory: raw Chainlink prices, one day to vote | [`0x78981f37982f048fa4cbef81d19392d2667d68af`](https://testnet.bscscan.com/address/0x78981f37982f048fa4cbef81d19392d2667d68af) |
 
-Every contract below is verified on Sourcify with the result "match": the bytecode onchain is the one this repository compiles to, except the hash of the compiler's metadata, at commit [`6ba8154`](https://github.com/Wilivms/filigrane/commit/6ba8154).
-
-| Verified source | |
-|---|---|
-| Factories | [demo](https://repo.sourcify.dev/97/0xa3e8129a2d52ac58496b4b595a59e96145ddae73), [standard](https://repo.sourcify.dev/97/0x78981f37982f048fa4cbef81d19392d2667d68af) |
-| Vault used by the Attack page | [Vault](https://repo.sourcify.dev/97/0x11c69E8F158C73Aeaf579409d8C4af6790811B16) |
-| Libraries | [Consent](https://repo.sourcify.dev/97/0x6d26EE99e5dC68Cb3b93428638692fC7D066c22D), [Defaults](https://repo.sourcify.dev/97/0x70844c5dC969018f7063ed5e280Cdacef1bC2002), [Loans](https://repo.sourcify.dev/97/0xFA8199f91a34fB6664443d940E870f35F5388Ccf), [Resale](https://repo.sourcify.dev/97/0x1b730bC36635466f24FB29D7dD927143b523d728), [Sale](https://repo.sourcify.dev/97/0xEC08B9eC13AE817cB558EAb33BA45D89391Dac28), [Setup](https://repo.sourcify.dev/97/0xA50Ce4C1625f5D5De6fb0B99767c1D23EE8F98aC), [Treasury](https://repo.sourcify.dev/97/0xaee7044519f936E5daf857DcbB6872D4F6B844aA) |
-| Test assets | [1](https://repo.sourcify.dev/97/0x490167d22e41bc0a868154ac7e791ca49823e000), [2](https://repo.sourcify.dev/97/0x7dcb1762f3ab2ff1e65a611c6b295d5a779eb1ec), [3](https://repo.sourcify.dev/97/0xb17a5d8590281975a8b95dc3a10ee3da56092242) |
-| Prices with a test shock | [1](https://repo.sourcify.dev/97/0x5beccc76990fb5c0991c30295284064b8a57fc58), [2](https://repo.sourcify.dev/97/0xf262cf420d97de48ae41d0583fb9d6cb25e78031), [3](https://repo.sourcify.dev/97/0xbc464634fe31da35e9da2ba5d5341fff35146d78) |
-
 ## Find your way
 
 | | |
@@ -140,6 +129,9 @@ Every contract below is verified on Sourcify with the result "match": the byteco
 | [docs/FRONT.md](docs/FRONT.md) | everything needed to build a front |
 | [SECURITY.md](SECURITY.md) | attacks closed, with their tests, and known limits |
 | [contracts/](contracts) | contracts, tests, deployment |
+| [docs/CONTRACTS.md](docs/CONTRACTS.md) | verified contracts on BSC testnet |
+| [docs/DESIGN.md](docs/DESIGN.md) | attacks listed before the code, and what the reviews changed |
+| [docs/PRIVATE-CONNECTION.md](docs/PRIVATE-CONNECTION.md) | how the site hides who is looking |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | the server that keeps the demo alive |
 | [scripts/](scripts) | keys, crank, end-to-end story, seed, server |
 | [app/](app) | the site |
