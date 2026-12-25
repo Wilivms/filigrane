@@ -13,7 +13,7 @@
 A fund borrows from several lenders. Each holds its own slice of collateral, and none sees the full picture.
 
 - **Lenders get hurt.** Three Arrows Capital owed [$3.5B to 27 companies](https://www.theblock.co/post/158169/three-arrows-capital-3ac-creditors-list-3-5-billion-crypto-affidavits). Archegos cost its banks [about $10B](https://fortune.com/2021/07/29/credit-suisse-report-archegos-loss-bank-massive-culture-problem/).
-- **Borrowers get hurt too.** One lender can seize its slice while the fund as a whole is still solvent. In our backtest, a fund with three separate lenders faces a seizure in **21.5%** of 30-day periods. With one shared vault: **9.3%**.
+- **Borrowers get hurt too.** Each new loan needs its own slice of collateral. After a fall, the newest slice is short while the older ones still have room, so one lender seizes although the whole would hold. In our backtest, that happens to a fund with three separate lenders in **11.5%** of 30-day periods, against **9.1%** with one shared vault. The gain is real and modest: the vault protects against a badly placed slice, not against a crash.
 
 Sharing the data would fix this, but no lender wants to show its book to competitors.
 
@@ -68,8 +68,10 @@ Encryption hides the amounts, not the visitor. The servers that answer a site se
 
 ## What it does not solve
 
-- We can't see debt that a fund hides. We make declaring it worthwhile and assume a hidden minimum.
+- We can't see debt that a fund hides. Declaring it is worthwhile for the lender, but the fund has to agree. A vault can also assume a hidden minimum for each asset; on testnet this setting is zero.
 - A fund can add friendly lenders to help guess who refused an exception. They can never force a yes.
+- One proven missed payment sells the whole collateral, even if the fund is solvent. What is left goes back to the fund, in cash.
+- A proven shortfall is public before the grace period ends, so traders learn that the fund is in trouble.
 - An outside lender is not protected if the fund lends to itself through friends at the same rank.
 - Asset prices come from Chainlink, which must be trusted.
 
@@ -143,6 +145,6 @@ Every contract below is verified on Sourcify with the result "match": the byteco
 | [app/](app) | the site |
 | [deployments/97.json](deployments/97.json) | every address on BSC testnet |
 
-*Backtest: 7 assets, Chainlink prices on BNB Chain, June 2021 to December 2026, 60% loan-to-value.*
+*Backtest: BTC, ETH and BNB in equal parts for every lender, Chainlink prices on BNB Chain, June 2021 to December 2026, three loans made ten days apart, each at 60% loan-to-value, seizure at 85%.*
 
 [MIT licence](LICENSE).

@@ -25,7 +25,7 @@ const { factories, deploymentBlock } = JSON.parse(readFileSync(file, "utf8"));
 // Two recorded loans, one refused and one accepted, for the Attack page.
 const storyFile = `${root}../deployments/story-${chainId}.json`;
 const steps = existsSync(storyFile) ? JSON.parse(readFileSync(storyFile, "utf8")).transactions : [];
-const story = { refused: steps.find((t) => t.step === "lend above the limit")?.hash, accepted: steps.find((t) => t.step === "same loan, now accepted")?.hash };
+const story = { vault: existsSync(storyFile) ? JSON.parse(readFileSync(storyFile, "utf8")).vaults?.default : undefined, refused: steps.find((t) => t.step === "lend above the limit")?.hash, accepted: steps.find((t) => t.step === "same loan, now accepted")?.hash };
 // The vaults that scripts/src/seed.ts keeps alive for visitors.
 const demoFile = `${root}../deployments/demo-${chainId}.json`;
 const seeded = existsSync(demoFile) ? JSON.parse(readFileSync(demoFile, "utf8")) : null;

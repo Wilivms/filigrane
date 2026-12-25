@@ -11,7 +11,7 @@ How the vault works, and what must never change. The prototype is in the git his
 | junior claim | what is owed to an outside lender who registered its loan |
 | reserve | 20% of each junior loan, kept in the vault |
 | cure cash | cash the borrower adds to cover a shortfall |
-| outside position | assets bought with junior loans, held elsewhere. Assumed at least equal to a floor |
+| outside position | assets bought with junior loans, held elsewhere. Assumed at least equal to a floor, a setting that is zero in both factories today |
 | coverage | haircut value of the collateral, plus cure cash, against senior claims |
 | exception | a coverage threshold below 100%, for a time |
 

@@ -36,7 +36,7 @@ const WAIT = net.on ? 60_000 : 10_000; // the mixnet adds about a second to each
 const VAULT_STATES = ["open", "confirming", "sale", "tallied", "settled"] as const;
 const KINDS = ["Deposit", "Withdraw", "Lend", "Register", "Repay", "Release", "Add cash", "Withdraw cash", "Buy", "Bid"];
 
-const config = (await (await fetch("deployment.json")).json()) as { chainId: number; factories: { demo: Factory; standard: Factory }; story: { refused: Hex; accepted: Hex }; demo: { open: Address; all: Address[] } | null };
+const config = (await (await fetch("deployment.json")).json()) as { chainId: number; factories: { demo: Factory; standard: Factory }; story: { vault?: Address; refused: Hex; accepted: Hex }; demo: { open: Address; all: Address[] } | null };
 const local = config.chainId === 31337;
 const chain = local ? foundry : bscTestnet;
 const rpcUrl = local ? "http://127.0.0.1:8545" : "https://bsc-testnet-rpc.publicnode.com";
@@ -234,7 +234,7 @@ async function load() {
   const all = await read<Address[]>(factory.address, factoryAbi, "vaults");
   // The vaults of the demo stay in the list, however many vaults visitors create.
   // The vaults of the demo and those of this account stay in the list, however many vaults visitors create.
-  const me = account, older = all.slice(0, -MAX_VAULTS).filter((v) => !config.demo?.all.some((d) => same(d, v)));
+  const me = account, older = all.slice(0, -MAX_VAULTS).filter((v) => !same(v, config.story.vault ?? null) && !config.demo?.all.some((d) => same(d, v)));
   const linked = !me ? [] : (await Promise.all(older.slice(net.on ? -20 : 0).map(async (v) => ((await once(`${me}${v}`, () => Promise.all([read<Address>(v, vaultAbi, "borrower").then((b) => same(b, me)), ...[0, 2].map((rank) => read<any>(v, vaultAbi, "position", [rank, me]).then((p) => p.admitted as boolean))]))).some(Boolean) ? v : null)))).filter(Boolean);
   // A sold vault only changes for those who still collect from it.
   vaults = await Promise.all(all.filter((v) => !older.includes(v) || linked.includes(v)).map((v) => { const old = vaults.find((x) => x.id === v); return old?.state === "settled" && !busyWith(old) ? old : readVault(v); }));
@@ -306,7 +306,8 @@ async function load() {
     const market = held.some((x: number | null) => x === null) ? null : held.reduce((a: number, b: number) => a + b, 0), pct = Number(sale[3]) / 100;
     db.sale = { v: selling.id, held, market, pct, min: market === null ? null : (market * pct) / 100, bids: bidders, mine: bid?.[0].placed ? amount(bid[0].amount) : null, placed: !!bid?.[0].placed, invited: !!bid?.[1], ends: sale[1] * 1000, open: selling.state === "sale" && sale[1] * 1000 > now, lender: selling.raw.positions.some((p: any) => same(p.who, account)), seats: selling.raw.seats };
   }
-  const settled = vaults.findLast((v) => v.state === "settled");
+  // The finished sale to show: one of this account, else the one of the full story, where every rank was at stake.
+  const over = vaults.filter((v) => v.state === "settled"), settled = over.findLast(party) ?? over.find((v) => same(v.id, config.story.vault ?? null)) ?? over.at(-1);
   db.past = null;
   if (settled) {
     const [, endsAt, , , , owed, paid, surplus] = settled.raw.sale;

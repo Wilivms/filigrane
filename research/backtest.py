@@ -8,14 +8,15 @@ S = {a: [float(r[i + 1]) for r in rows[1:]] for i, a in enumerate(A)}
 N, STEPS = len(rows) - 1, 30 * 4          # 30-day loans
 print("assets", A, "|", rows[1][0], "to", rows[-1][0])
 
-def shared_vs_separate(lenders=3, ltv=.6, seizure=.85, trials=20000):
-    """Each lender holds one asset, against one vault holding all of them."""
+def shared_vs_separate(names=("BTC", "ETH", "BNB"), loans=3, gap=40, ltv=.6, seizure=.85, trials=6000):
+    """Loans made `gap` steps apart (40 = 10 days). Every lender holds the same mix, worth the same share of its loan on
+    the day it lends. Separate: each slice covers its own loan. Shared: all the slices cover all the loans."""
     r = random.Random(1); alone = pooled = 0
     for _ in range(trials):
-        i = r.randrange(N - STEPS - 1); names = r.sample(A, lenders); a = p = False
-        for j in range(1, STEPS + 1):
-            x = [S[n][i + j] / S[n][i] for n in names]
-            a = a or any(ltv / v >= seizure for v in x); p = p or ltv / (sum(x) / lenders) >= seizure
+        i = r.randrange(N - gap * (loans - 1) - STEPS - 1); start = [i + k * gap for k in range(loans)]; a = p = False
+        for t in range(i + 1, start[-1] + STEPS + 1):
+            v = [sum(S[n][t] / S[n][s] for n in names) / len(names) for s in start if s <= t]
+            a = a or any(ltv / x >= seizure for x in v); p = p or ltv * len(v) / sum(v) >= seizure
         alone += a; pooled += p
     return 100 * alone / trials, 100 * pooled / trials
 
