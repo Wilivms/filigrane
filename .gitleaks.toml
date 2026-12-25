@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+# `"token": "0x…"` in deployments/ is the public address of a contract. A private key is longer and is still reported.
+[[allowlists]]
+description = "Contract addresses"
+regexes = ['''^0x[0-9a-fA-F]{40}$''']
