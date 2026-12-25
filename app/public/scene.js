@@ -1,6 +1,12 @@
 /* One banknote, simulated as a sheet of paper, travels through every tab.
    World units are CSS pixels at z = 0, so poses are written in screen terms. */
 const Scene = (() => {
+/* No WebGL, or three.js blocked: a still picture of the note, and every page keeps working. */
+const probe = document.createElement('canvas'); if (!window.THREE || !(probe.getContext('webgl2') || probe.getContext('webgl'))) {
+  if (!window.THREE) window.THREE = { CanvasTexture: class { }, LinearFilter: 0 };
+  const sheet = () => ({ p: { x: 0, y: 0, rx: 0, ry: 0 }, t: { x: 0, y: 0, rx: 0, ry: 0 }, v: { x: 0, z: 0, ry: 0 }, wave: 0, off: 0, offT: 0, offV: 0, set() { }, step() { }, s: [{ layers: { set() { } } }] });
+  const api = { warm() { }, rigid() { }, still: true, note: sheet(), slips: Array.from({ length: 5 }, sheet), onframe: null, W: () => innerWidth, H: () => innerHeight, lamp: {}, pointer: { x: 0, y: 0, seen: 0 }, ready: Promise.resolve() };
+  document.body.classList.add('flat'); addEventListener('resize', () => api.onresize && api.onresize()); let last = 0; const frame = now => { requestAnimationFrame(frame); if (!document.hidden && api.onframe) api.onframe(Math.min(.034, (now - last) / 1000)); last = now; }; requestAnimationFrame(frame); return api; }
 const still = matchMedia('(prefers-reduced-motion:reduce)').matches, cv = document.getElementById('gl'), AR = 2.2, TEAR = .772;
 const VS = `uniform float uT,uIdle,uBend,uWave,uStrain,uCurl;varying vec2 vU;varying vec3 vN,vW;
 vec3 P(vec2 p){float z=uIdle*(.020*sin(p.x*2.1+uT*.8)+.013*sin(p.y*3.+p.x*1.3-uT*1.07));
