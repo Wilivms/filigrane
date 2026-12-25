@@ -4,7 +4,7 @@
 
 **One encrypted collateral vault that rival lenders can share without seeing each other.**
 
-> **Status: testnet version, not deployed yet.** The contracts pass their local tests. They are not audited by a professional firm.
+> **Status: live on BSC testnet.** Try it on [filigrane-nu.vercel.app](https://filigrane-nu.vercel.app). The contracts pass their tests and the whole story ran onchain. They are not audited by a professional firm.
 
 ## The problem
 
@@ -25,6 +25,8 @@ All the collateral sits in one vault. The contract does the math on encrypted am
 4. **Survive a crash.** The reserve delays a forced sale. If it isn't enough, or if a due date is missed, sealed bids open and the contract pays everyone in a fixed order.
 
 **Example** ([tested](contracts/test/Limits.t.sol), `test_readme_example`): five lenders share a vault and an outside lender adds 50. Prices drop 35%: the reserve holds and nothing is sold. Prices drop 50%: the vault sells, all five first-rank lenders are repaid in full, and the outside lender loses 45 of its 50. No lender ever saw another's loan.
+
+**The same story onchain** (113 real transactions, all in [deployments/story-97.json](deployments/story-97.json)): [a loan above the limit moves nothing](https://testnet.bscscan.com/tx/0xe0212e3f52739c7da76c5f22b8ae232f7a021d6b9e3654d84229ba574bd62bef), [five secret votes accept it](https://testnet.bscscan.com/tx/0xd5bcaec0bf0333e7bf53200ef75e30c96c8a2dee14eb1e5cfd2181487ac4958b), [the reserve holds a fall](https://testnet.bscscan.com/tx/0x42f2c83fe32171435c005dc3535f8b3c171bb2ff085141fe4ba36ea4eef4a135), [a sealed bid](https://testnet.bscscan.com/tx/0x2ea7d163a9e87363f70ba8a03e29e0e5fc6ed7b3115a5adf579043402c9687e5), [the payout by rank](https://testnet.bscscan.com/tx/0x0f1886256830c132fd02727ddfe5e2e91958bfdc15d6281f3852df0c2a40c335).
 
 ## Would it break if the data were public?
 
@@ -78,7 +80,12 @@ npm run export -- 31337
 npm run story
 ```
 
-On BSC testnet, `npm run keys` creates a test key in `.env` and prints the address to fund. `npm run crank` then does the steps that anyone can do, for every vault.
+On BSC testnet, `npm run keys` creates a test key in `.env` and prints the address to fund. `npm run seed` then fills the demo factory with an open vault, a vote and a sale, and can run again at any time. `npm run crank` does the steps that anyone can do, for every vault.
+
+| BSC testnet | |
+|---|---|
+| Demo factory, used by the site: delays of a few minutes, Chainlink prices with a public test shock | [`0xa3e8129a2d52ac58496b4b595a59e96145ddae73`](https://testnet.bscscan.com/address/0xa3e8129a2d52ac58496b4b595a59e96145ddae73) |
+| Standard factory: raw Chainlink prices, one day to vote | [`0x78981f37982f048fa4cbef81d19392d2667d68af`](https://testnet.bscscan.com/address/0x78981f37982f048fa4cbef81d19392d2667d68af) |
 
 ## Find your way
 
@@ -88,6 +95,8 @@ On BSC testnet, `npm run keys` creates a test key in `.env` and prints the addre
 | [docs/FRONT.md](docs/FRONT.md) | everything needed to build a front |
 | [SECURITY.md](SECURITY.md) | attacks closed, with their tests, and known limits |
 | [contracts/](contracts) | contracts, tests, deployment |
-| [scripts/](scripts) | keys, crank, end-to-end story |
+| [scripts/](scripts) | keys, crank, end-to-end story, seed |
+| [app/](app) | the site |
+| [deployments/97.json](deployments/97.json) | every address on BSC testnet |
 
 *Backtest: 7 assets, Chainlink prices on BNB Chain, June 2021 to December 2026, 60% loan-to-value.*

@@ -1,0 +1,169 @@
+{
+  "chainId": 97,
+  "deploymentBlock": 150527017,
+  "factories": {
+    "demo": {
+      "address": "0xa3e8129a2d52ac58496b4b595a59e96145ddae73",
+      "transaction": "0x55893230d45faf07c361d89dbebae17c68c185a93f6f6c1a6deb995737aa4150",
+      "cash": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+      "assets": [
+        {
+          "token": "0x490167d22e41bc0A868154aC7e791Ca49823E000",
+          "feed": "0x5BecCC76990FB5C0991C30295284064B8a57FC58",
+          "maxAge": 90000,
+          "tiers": [
+            "2000000000",
+            "6000000000",
+            "20000000000"
+          ],
+          "ltv": [
+            80,
+            60,
+            30
+          ],
+          "floor": "0"
+        },
+        {
+          "token": "0x7dCB1762f3ab2fF1e65A611C6b295d5A779eB1ec",
+          "feed": "0xF262cF420d97de48aE41d0583fb9d6cB25e78031",
+          "maxAge": 90000,
+          "tiers": [
+            "600000000",
+            "1800000000",
+            "6000000000"
+          ],
+          "ltv": [
+            75,
+            50,
+            20
+          ],
+          "floor": "0"
+        },
+        {
+          "token": "0xB17a5D8590281975a8B95dc3A10Ee3da56092242",
+          "feed": "0xbc464634Fe31DA35E9Da2bA5D5341fFf35146D78",
+          "maxAge": 90000,
+          "tiers": [
+            "2000000000",
+            "6000000000",
+            "20000000000"
+          ],
+          "ltv": [
+            75,
+            45,
+            15
+          ],
+          "floor": "0"
+        }
+      ],
+      "delays": {
+        "vote": 300,
+        "voteCooldown": 300,
+        "grace": 180,
+        "alarmWindow": 86400,
+        "bidding": 300,
+        "proofWindow": 3600
+      }
+    },
+    "standard": {
+      "address": "0x78981f37982f048fa4cbef81d19392d2667d68af",
+      "transaction": "0x052693f5bdaa19e95695a1ed9c13e79be20ef5f468af431a090870e442096c1d",
+      "cash": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+      "assets": [
+        {
+          "token": "0x490167d22e41bc0A868154aC7e791Ca49823E000",
+          "feed": "0x5741306c21795FdCBb9b265Ea0255F499DFe515C",
+          "maxAge": 90000,
+          "tiers": [
+            "2000000000",
+            "6000000000",
+            "20000000000"
+          ],
+          "ltv": [
+            80,
+            60,
+            30
+          ],
+          "floor": "0"
+        },
+        {
+          "token": "0x7dCB1762f3ab2fF1e65A611C6b295d5A779eB1ec",
+          "feed": "0x143db3CEEfbdfe5631aDD3E50f7614B6ba708BA7",
+          "maxAge": 90000,
+          "tiers": [
+            "600000000",
+            "1800000000",
+            "6000000000"
+          ],
+          "ltv": [
+            75,
+            50,
+            20
+          ],
+          "floor": "0"
+        },
+        {
+          "token": "0xB17a5D8590281975a8B95dc3A10Ee3da56092242",
+          "feed": "0x2514895c72f50D8bd4B4F9b1110F0D6bD2c97526",
+          "maxAge": 90000,
+          "tiers": [
+            "2000000000",
+            "6000000000",
+            "20000000000"
+          ],
+          "ltv": [
+            75,
+            45,
+            15
+          ],
+          "floor": "0"
+        }
+      ],
+      "delays": {
+        "vote": 86400,
+        "voteCooldown": 2592000,
+        "grace": 86400,
+        "alarmWindow": 172800,
+        "bidding": 21600,
+        "proofWindow": 3600
+      }
+    }
+  },
+  "tokens": [
+    {
+      "address": "0x490167d22e41bc0a868154ac7e791ca49823e000",
+      "transaction": "0x8dc29039f71488771ef88a1cc776e2b822707fda6f9495cd0a1503eda039566e"
+    },
+    {
+      "address": "0x7dcb1762f3ab2ff1e65a611c6b295d5a779eb1ec",
+      "transaction": "0x01fa06fec0157739a37ec447ddf99d6c57e9e8e70eb3233946d1aade296235ee"
+    },
+    {
+      "address": "0xb17a5d8590281975a8b95dc3a10ee3da56092242",
+      "transaction": "0xb58669ddde25e2354478086ec80b6026bd943b3e48c97512fbcc0490b5e5f3ec"
+    }
+  ],
+  "shockFeeds": [
+    {
+      "address": "0x5beccc76990fb5c0991c30295284064b8a57fc58",
+      "transaction": "0x367258deff34a82f10ebc5ada6e42829da79135c1d68fe9d35ebdc9d894e1f10"
+    },
+    {
+      "address": "0xf262cf420d97de48ae41d0583fb9d6cb25e78031",
+      "transaction": "0x7beca512cc943290843e88e0c03b9b8fec3a046f14f28991f1971db59b268854"
+    },
+    {
+      "address": "0xbc464634fe31da35e9da2ba5d5341fff35146d78",
+      "transaction": "0xc22d3e7f0f0fd1372b241f019376ab20b3ef0759a1dc3901da2ffd2d138d1be3"
+    }
+  ],
+  "libraries": {
+    "Consent": "0x6d26EE99e5dC68Cb3b93428638692fC7D066c22D",
+    "Defaults": "0x70844c5dC969018f7063ed5e280Cdacef1bC2002",
+    "Loans": "0xFA8199f91a34fB6664443d940E870f35F5388Ccf",
+    "Resale": "0x1b730bC36635466f24FB29D7dD927143b523d728",
+    "Sale": "0xEC08B9eC13AE817cB558EAb33BA45D89391Dac28",
+    "Setup": "0xA50Ce4C1625f5D5De6fb0B99767c1D23EE8F98aC",
+    "Treasury": "0xaee7044519f936E5daf857DcbB6872D4F6B844aA"
+  }
+}
