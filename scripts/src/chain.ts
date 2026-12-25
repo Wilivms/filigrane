@@ -8,13 +8,14 @@ import {
   createPublicClient,
   createWalletClient,
   decodeEventLog,
+  fallback,
   http,
   type Abi,
   type Address,
   type Hex,
   type TransactionReceipt,
 } from "viem";
-import { mnemonicToAccount } from "viem/accounts";
+import { mnemonicToAccount, type LocalAccount } from "viem/accounts";
 import { bscTestnet, foundry } from "viem/chains";
 import { ENV_FILE, path } from "./paths.js";
 
@@ -23,11 +24,16 @@ export const ZERO_HANDLE: Handle = `0x${"0".repeat(64)}`;
 
 export const chainId = Number(process.env.CHAIN_ID ?? 97);
 export const local = chainId === 31337;
+/** BNB Chain's own node. The first public node forgets receipts after a few hours, this one keeps them. */
+const ARCHIVE = "https://data-seed-prebsc-1-s1.bnbchain.org:8545";
 const rpcUrl = process.env.RPC_URL ?? (local ? "http://127.0.0.1:8545" : "https://bsc-testnet-rpc.publicnode.com");
 const chain = local ? foundry : bscTestnet;
-const transport = http(rpcUrl, { retryCount: 5, retryDelay: 500 });
+const node1 = http(rpcUrl, { retryCount: 5, retryDelay: 500 });
+const transport = local ? node1 : fallback([node1, http(ARCHIVE, { retryCount: 3 })]);
 
-export const client = createPublicClient({ chain, transport, pollingInterval: local ? 100 : 1_000 });
+// On testnet, reads made at the same time travel in one call.
+export const client = createPublicClient({ chain, transport, pollingInterval: local ? 100 : 1_000, batch: { multicall: !local } });
+export const archive = local ? client : createPublicClient({ chain, transport: http(ARCHIVE, { retryCount: 5 }) });
 export const abi = (name: string): Abi => JSON.parse(readFileSync(path(`deployments/abi/${name}.json`), "utf8"));
 export const vaultAbi = abi("FiligraneVault");
 export const deployment = JSON.parse(readFileSync(path(`deployments/${chainId}.json`), "utf8"));
@@ -49,7 +55,17 @@ const zamaLocalStack = {
 /** The public RPC spreads requests over several nodes, so a few more blocks avoid reading an older state. */
 export const confirm = (hash: Hex) => client.waitForTransactionReceipt({ hash, confirmations: local ? 1 : 4 });
 
-/** One account of the test phrase, with its own wallet and its own decryption permits. */
+/** Some BSC testnet validators take half the usual gas price, so a transaction waits up to 25 seconds for one of them. */
+const LOW_PRICE = 50_000_000n;
+const USUAL_PRICE = 110_000_000n;
+const PATIENCE = 45_000;
+
+/** Everything paid by this process, in wei. */
+export const spent = { wei: 0n, transactions: 0 };
+const queues = new Map<Address, Promise<unknown>>();
+const nextNonce = new Map<Address, number>();
+
+/** One account, with its own wallet and its own decryption permits. A number is an account of the test phrase. */
 export class Actor {
   readonly address: Address;
   readonly wallet;
@@ -57,9 +73,9 @@ export class Actor {
 
   constructor(
     readonly name: string,
-    index: number,
+    from: number | LocalAccount,
   ) {
-    const account = mnemonicToAccount(mnemonic!, { addressIndex: index });
+    const account = typeof from === "number" ? mnemonicToAccount(mnemonic!, { addressIndex: from }) : from;
     this.address = account.address;
     this.wallet = createWalletClient({ account, chain, transport });
     const zamaChain = { ...(local ? zamaLocalStack : zamaBscTestnet), network: rpcUrl };
@@ -86,11 +102,52 @@ export class Actor {
 
   async send(address: Address, contractAbi: Abi, functionName: string, args: unknown[] = []) {
     const request = { address, abi: contractAbi, functionName, args, account: this.wallet.account } as const;
-    const estimate = await client.estimateContractGas(request as never);
-    const hash = await this.wallet.writeContract({ ...request, chain, gas: (estimate * 13n) / 10n } as never);
-    const receipt = await confirm(hash);
-    if (receipt.status !== "success") throw new Error(`${functionName} reverted: ${hash}`);
+    const receipt = await this.submit(async () => {
+      const estimate = await client.estimateContractGas(request as never);
+      return (price) => this.wallet.writeContract({ ...request, chain, gas: (estimate * 13n) / 10n, ...price } as never);
+    });
+    if (receipt.status !== "success") throw new Error(`${functionName} reverted: ${receipt.transactionHash}`);
     return receipt;
+  }
+
+  transfer = (to: Address, value: bigint) =>
+    this.submit(async () => (price) => this.wallet.sendTransaction({ to, value, gas: 21_000n, ...price } as never));
+
+  /** One transaction at a time per account. It is sent at the low price, then again at the usual one if it waits. */
+  private submit(prepare: () => Promise<(price: object) => Promise<Hex>>): Promise<TransactionReceipt> {
+    const run = async () => {
+      const send = await prepare();
+      const known = await client.getTransactionCount({ address: this.address });
+      const nonce = Math.max(known, nextNonce.get(this.address) ?? 0); // a node may lag behind the last receipt
+      let raised = local;
+      const hashes = [
+        await (local
+          ? send({ nonce })
+          : send({ nonce, gasPrice: LOW_PRICE }).catch(() => ((raised = true), send({ nonce, gasPrice: USUAL_PRICE })))),
+      ];
+      for (const start = Date.now(); ; await sleep(local ? 50 : 1_000)) {
+        const found = await Promise.all(hashes.map((hash) => client.getTransactionReceipt({ hash }).catch(() => null)));
+        const mined = found.find((r) => r !== null);
+        if (mined) {
+          nextNonce.set(this.address, nonce + 1);
+          spent.wei += mined.gasUsed * mined.effectiveGasPrice;
+          spent.transactions++;
+          return confirm(mined.transactionHash);
+        }
+        if (!raised && Date.now() - start > PATIENCE) {
+          raised = true;
+          // Refused if the first one was mined in the meantime: its receipt then shows up above.
+          await send({ nonce, gasPrice: USUAL_PRICE }).then((hash) => hashes.push(hash), () => {});
+        }
+        if (Date.now() - start > 180_000) {
+          nextNonce.delete(this.address);
+          throw new Error(`no receipt after 3 minutes: ${hashes.join(", ")}`);
+        }
+      }
+    };
+    const result = (queues.get(this.address) ?? Promise.resolve()).then(run, run);
+    queues.set(this.address, result.catch(() => {}));
+    return result;
   }
 
   /** Decrypts values this actor is allowed to read. `contract` is the vault or token that holds them. */

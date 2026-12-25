@@ -1,6 +1,6 @@
 /** What a test account needs before it can act: gas, test dollars, and the right given to a vault to move a token. */
 import { parseEther, type Address, type Hex } from "viem";
-import { abi, client, confirm, deployment, local, now, view, type Actor } from "./chain.js";
+import { abi, client, deployment, local, now, view, type Actor } from "./chain.js";
 
 const cash: Address = deployment.factories.demo.cash;
 export const assetAbi = abi("TestAsset");
@@ -11,13 +11,11 @@ const erc20Abi = [
 ] as const;
 
 /** Fills the account up again when half of its gas is spent. */
-export async function giveGas(from: Actor, to: Actor): Promise<Hex | null> {
-  const wanted = parseEther(local ? "1" : "0.004");
+export async function giveGas(from: Actor, to: Actor, amount = local ? "1" : "0.004"): Promise<Hex | null> {
+  const wanted = parseEther(amount);
   const balance = await client.getBalance({ address: to.address });
   if (balance >= wanted / 2n) return null;
-  const hash = await from.wallet.sendTransaction({ to: to.address, value: wanted - balance });
-  await confirm(hash);
-  return hash;
+  return (await from.transfer(to.address, wanted - balance)).transactionHash;
 }
 
 /** A direct mint locally. On testnet, Zama's mock dollar (1 million at most per call) is minted, then wrapped. */

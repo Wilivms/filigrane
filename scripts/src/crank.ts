@@ -2,11 +2,12 @@
  * Does every step that anyone may do, so that a user never waits for one: tallies, KMS proofs, refunds.
  * It holds no special right. If it stops, any other address can run it.
  *
- *   npm run crank            loops over every vault of both factories
+ *   npm run crank            loops over every vault of both factories (npm run keep also keeps the demo alive)
  *   npm run crank -- --once  one pass, then exits
  */
 import { pathToFileURL } from "node:url";
 import type { Address, Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import { abi, Actor, decryptPublic, deployment, now, sleep, vaultAbi, view, ZERO_HANDLE, type Handle } from "./chain.js";
 
 export enum State {
@@ -43,6 +44,15 @@ export interface Position {
   closeCheck: Handle;
 }
 
+/** Sold vaults with nothing left to do. */
+const finished = new Set<Address>();
+
+/** The crank has its own key. Without one, the first account of the test phrase does the work. */
+export const crankActor = () => {
+  const key = process.env.CRANK_KEY as Hex | undefined;
+  return new Actor("crank", key ? privateKeyToAccount(key) : 0);
+};
+
 /** Answers already known to need no transaction, so the same handle is not decrypted at every pass. */
 const settledHandles = new Set<Handle>();
 
@@ -54,6 +64,7 @@ export interface Step {
 /** Runs every step available on one vault. Returns what it did. */
 export async function crankVault(actor: Actor, vault: Address): Promise<Step[]> {
   const done: Step[] = [];
+  if (finished.has(vault)) return done;
   const get = <T>(name: string, args: unknown[] = []) => view<T>(vault, vaultAbi, name, args);
   const act = async (name: string, args: unknown[] = []) => {
     const receipt = await actor.send(vault, vaultAbi, name, args);
@@ -90,13 +101,19 @@ export async function crankVault(actor: Actor, vault: Address): Promise<Step[]> 
     return done;
   }
   if (state === State.Settled) {
+    // A sale that waited weeks for a bid has thousands of rounds, so they are read together, once.
     const [lastRound] = await get<[number]>("sale");
-    for (let round = 1; round <= lastRound; round++) {
-      for (const bidder of await get<Address[]>("bidders", [round])) {
-        const bid = await get<{ settled: boolean }>("bidOf", [round, bidder]);
-        if (!bid.settled) await act("settleBid", [round, bidder]);
+    for (let first = 1; first <= lastRound; first += 200) {
+      const rounds = Array.from({ length: Math.min(200, lastRound - first + 1) }, (_, i) => first + i);
+      const lists = await Promise.all(rounds.map((round) => get<Address[]>("bidders", [round])));
+      for (const [i, round] of rounds.entries()) {
+        for (const bidder of lists[i]!) {
+          const bid = await get<{ settled: boolean }>("bidOf", [round, bidder]);
+          if (!bid.settled) await act("settleBid", [round, bidder]);
+        }
       }
     }
+    finished.add(vault);
     return done;
   }
 
@@ -104,8 +121,10 @@ export async function crankVault(actor: Actor, vault: Address): Promise<Step[]> 
   const exception = await get<{ phase: Phase; voteEnds: number; votesCast: number; talliedAt: number; consent: Handle }>(
     "exception",
   );
-  const senior = await get<Address[]>("lenders", [Rank.Senior]);
-  const junior = await get<Address[]>("lenders", [Rank.Junior]);
+  const [senior, junior] = await Promise.all([
+    get<Address[]>("lenders", [Rank.Senior]),
+    get<Address[]>("lenders", [Rank.Junior]),
+  ]);
   if (exception.phase === Phase.Voting && (time >= exception.voteEnds || exception.votesCast === senior.length)) {
     await act("tallyVote");
   } else if (exception.phase === Phase.Tallying) {
@@ -120,8 +139,11 @@ export async function crankVault(actor: Actor, vault: Address): Promise<Step[]> 
 
   const [alarmAt] = await get<[number]>("alarm");
   if (alarmAt === 0 || time > alarmAt + delays.grace! + delays.alarmWindow!) {
-    for (const lender of senior) {
-      const report = await get<{ at: number; short: Handle }>("shortfallReport", [lender]);
+    const reports = await Promise.all(
+      senior.map((lender) => get<{ at: number; short: Handle }>("shortfallReport", [lender])),
+    );
+    for (const [i, lender] of senior.entries()) {
+      const report = reports[i]!;
       if (report.at === 0 || time > report.at + proofWindow || settledHandles.has(report.short)) continue;
       const { yes, proof } = await answer(report.short);
       settledHandles.add(report.short);
@@ -133,8 +155,9 @@ export async function crankVault(actor: Actor, vault: Address): Promise<Step[]> 
   }
 
   for (const [rank, list] of [[Rank.Senior, senior], [Rank.Junior, junior]] as const) {
-    for (const lender of list) {
-      const p = await get<Position>("position", [rank, lender]);
+    const positions = await Promise.all(list.map((lender) => get<Position>("position", [rank, lender])));
+    for (const [i, lender] of list.entries()) {
+      const p = positions[i]!;
       const pending = p.overdueSince === 0 && p.overdueReportedAt !== 0 && time <= p.overdueReportedAt + proofWindow;
       if (pending && !settledHandles.has(p.overdueCheck)) {
         const { yes, proof } = await answer(p.overdueCheck);
@@ -153,8 +176,11 @@ export async function crankVault(actor: Actor, vault: Address): Promise<Step[]> 
   // After each repayment of an outside lender, try once to give its reserve back.
   const waiting = new Set<Address>();
   const count = Number(await get<bigint>("operationsCount"));
-  for (let id = Math.max(0, count - 50); id < count; id++) {
-    const o = await get<{ kind: number; actor: Address; counterparty: Address }>("operation", [id]);
+  const last = Array.from({ length: Math.min(50, count) }, (_, i) => count - Math.min(50, count) + i);
+  const operations = await Promise.all(
+    last.map((id) => get<{ kind: number; actor: Address; counterparty: Address }>("operation", [id])),
+  );
+  for (const o of operations) {
     if (o.kind === REPAY && junior.includes(o.counterparty)) waiting.add(o.counterparty);
     if (o.kind === RELEASE) waiting.delete(o.actor);
   }
@@ -162,25 +188,35 @@ export async function crankVault(actor: Actor, vault: Address): Promise<Step[]> 
   return done;
 }
 
-async function pass(actor: Actor) {
+/** One pass over every vault of both factories. Fails only if no vault could be read. */
+export async function crankAll(actor: Actor) {
   const factoryAbi = abi("FiligraneFactory");
-  for (const factory of [deployment.factories.demo, deployment.factories.standard]) {
-    for (const vault of await view<Address[]>(factory.address, factoryAbi, "vaults")) {
+  const { demo, standard } = deployment.factories;
+  const lists = await Promise.all([demo, standard].map((f) => view<Address[]>(f.address, factoryAbi, "vaults")));
+  const vaults = lists.flat();
+  let failed = 0;
+  // Reads are made for all vaults together. Transactions still leave one by one, since one account sends them.
+  await Promise.all(
+    vaults.map(async (vault) => {
       try {
-        for (const step of await crankVault(actor, vault)) console.log(new Date().toISOString(), vault, step.name, step.hash);
+        for (const step of await crankVault(actor, vault)) log(vault, step.name, step.hash);
       } catch (error) {
         // Someone else may have done the step first: the next pass reads the state again.
-        console.error(vault, (error as Error).message.split("\n")[0]);
+        failed++;
+        log(vault, (error as Error).message.split("\n")[0]!);
       }
-    }
-  }
+    }),
+  );
+  if (vaults.length > 0 && failed === vaults.length) throw new Error("no vault could be cranked");
 }
 
+export const log = (...words: string[]) => console.log(new Date().toISOString(), ...words);
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const actor = new Actor("crank", 0);
+  const actor = crankActor();
   const once = process.argv.includes("--once");
   do {
-    await pass(actor);
+    await crankAll(actor);
     if (!once) await sleep(10_000);
   } while (!once);
   process.exit(0);
