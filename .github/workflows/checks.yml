@@ -15,12 +15,21 @@ jobs:
       run:
         working-directory: contracts
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: v1.4.0
       - run: forge soldeer install
-      - run: forge build --sizes --skip test --skip script # fails above the 24,576 bytes of a deployed contract
+      - run: forge build --skip test --skip script
+      - name: Our contracts are under 24,576 bytes
+        run: |
+          for source in $(find src -name '*.sol'); do
+            for artifact in out/$(basename "$source")/*.json; do
+              size=$(jq '(.deployedBytecode.object | length - 2) / 2 | floor' "$artifact")
+              if [ "$size" -gt 0 ]; then echo "$size $artifact"; fi
+              if [ "$size" -gt 24576 ]; then exit 1; fi
+            done
+          done
       - run: forge test --isolate
   scripts:
     runs-on: ubuntu-latest
@@ -29,8 +38,8 @@ jobs:
       run:
         working-directory: scripts
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -44,8 +53,8 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -57,7 +66,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # the whole history
       - run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --redact --no-banner
