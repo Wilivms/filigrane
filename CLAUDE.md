@@ -3,7 +3,9 @@
 Encrypted collateral vault shared by rival lenders, built with the Zama Protocol on BNB Chain. Read `README.md`, `docs/SPEC.md` and `SECURITY.md` before changing anything.
 
 ## Scope
-You own the backend: contracts, tests, deployment, scripts, front documentation. **Do not build a front.** It is designed elsewhere and plugs into `docs/FRONT.md`.
+You own the backend: contracts, tests, deployment, scripts, server, documentation.
+
+The site (`app/`) is shared with another Claude session, which leads its design. You may fix bugs there and add what a feature needs, in `app/src`, `app/api` and the logic of `app/public/app.js`. Keep the look, the tabs and the tone of the texts. Do not redesign a page: say what you would change. Pull before you touch `app/`, keep commits small, and look at the page on a computer and a phone width before you push. A push to `main` publishes the site.
 
 ## Quality bar
 Use case, confidentiality design, end-to-end function on BSC testnet, UX, mainnet readiness (clean, tested, documented code). First question: "Would the application break if the data were public?"
