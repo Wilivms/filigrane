@@ -279,7 +279,7 @@ abstract contract VaultTest is TestFhevm {
 
     /// @dev From the due date of this position to the verdict.
     function _declareOverdue(Rank r, address who) internal returns (bool) {
-        uint256 from = uint256(vault.position(r, who).due) + vault.delays().grace;
+        uint256 from = vault.overdueFrom(r, who);
         if (block.timestamp < from) vm.warp(from);
         return _confirmOverdue(r, who);
     }

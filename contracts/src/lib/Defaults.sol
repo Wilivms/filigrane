@@ -2,13 +2,14 @@
 pragma solidity ^0.8.27;
 
 import {FHE, ebool, euint64} from "@fhevm/solidity/lib/FHE.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {IVaultEvents} from "../interfaces/IVaultEvents.sol";
 import {Book} from "./Book.sol";
 import {Lots} from "./Lots.sol";
 import {Risk} from "./Risk.sol";
 import {Sale} from "./Sale.sol";
-import {WATCHES, Position, Rank, State, VaultState, VotePhase, Watch} from "../VaultTypes.sol";
+import {ASSETS, TURNS, WATCHES, Position, Rank, State, VaultState, VotePhase, Watch} from "../VaultTypes.sol";
 
 /// @title From a problem to a default: a silent grace period, then one public proof.
 /// @dev Two causes: a shortfall (senior claims not covered, reserve and cure cash included) and a missed due date.
@@ -26,16 +27,22 @@ library Defaults {
             FHE.allow(covered, list[i]);
         }
         s.coverage = covered;
-        _remember(s, FHE.allowThis(FHE.not(covered)));
+        ebool short = FHE.allowThis(FHE.not(covered));
+        _void(s, short);
+        _remember(s, short);
         emit IVaultEvents.CoverageChecked(covered);
     }
 
-    function _remember(VaultState storage s, ebool short) private {
+    /// @dev A covered vault cancels every old answer.
+    function _void(VaultState storage s, ebool short) private {
         for (uint256 i; i < WATCHES; i++) {
             Watch storage w = s.watches[i];
             if (_live(s, w.at)) w.short = FHE.allowThis(FHE.and(w.short, short));
         }
-        // Kept only from time to time, so that calling again and again does not push out the old answers.
+    }
+
+    /// @dev Kept only from time to time, so that calling again and again does not push out the old answers.
+    function _remember(VaultState storage s, ebool short) private {
         if (block.timestamp < uint256(s.watches[s.lastWatch].at) + s.delays.grace / (WATCHES - 1)) return;
         s.lastWatch = uint8((s.lastWatch + 1) % WATCHES);
         s.watches[s.lastWatch] = Watch(uint40(block.timestamp), short);
@@ -48,9 +55,13 @@ library Defaults {
     /// @notice A senior lender asks for the public verdict: short a grace period ago, at each check since, and now?
     function confirmShortfall(VaultState storage s) external {
         require(s.positions[Rank.Senior][msg.sender].admitted, IVaultErrors.NotLender());
-        ebool short = _oldAnswer(s);
+        uint256 from = uint256(s.refusedAt[false][msg.sender]) + s.delays.grace;
+        require(block.timestamp >= from, IVaultErrors.TooEarly(from));
+        ebool old = _oldAnswer(s);
+        ebool short = FHE.allowThis(FHE.not(Risk.holds(s)));
+        _void(s, short); // as in `check`
         s.confirmingRank = Rank.Reserve; // no late claim
-        _freeze(s, FHE.and(short, FHE.not(Risk.holds(s))), FHE.asEbool(false));
+        _freeze(s, FHE.and(old, short), FHE.asEbool(false));
     }
 
     /// @dev The most recent answer that is old enough. An older one would only be harder to satisfy.
@@ -71,23 +82,47 @@ library Defaults {
         Position storage p = s.positions[rank][msg.sender];
         require(p.admitted, IVaultErrors.NotLender());
         require(Book.pastDue(p), IVaultErrors.NotDue());
-        uint256 from = uint256(p.due) + s.delays.grace;
+        uint256 from = overdueFrom(s, rank, msg.sender);
         require(block.timestamp >= from, IVaultErrors.TooEarly(from));
+        // Without its price, collateral counts for nothing and everything would be sold. So wait for the feed, for a time.
+        for (uint256 i; i < ASSETS; i++) {
+            require(!Risk.justStopped(s.assets[i], s.delays.alarmWindow), IVaultErrors.StalePrice(i));
+        }
         s.confirmingRank = rank;
         ebool unpaid = FHE.gt(p.claim, 0);
         _freeze(s, unpaid, FHE.and(unpaid, Lots.assess(s, p)));
     }
 
+    /// @notice Earliest date at which this lender can ask for the verdict on its late claim. 0 if it has no loan.
+    /// @dev After a partial sale, the borrower first gets back the time it was frozen. Then each lender has its turn, by due
+    ///      date. Else friends of the borrower, late one after the other, could keep an honest lender out for ever. The
+    ///      turns come one after the other whether they are used or not, so a paid position left open blocks nobody.
+    function overdueFrom(VaultState storage s, Rank rank, address lender) public view returns (uint256 from) {
+        uint256 due = s.positions[rank][lender].due;
+        if (due == 0) return 0;
+        uint256 grace = s.delays.grace;
+        from = Math.max(due, s.refusedAt[true][lender]) + grace;
+        if (s.resumeAt == 0) return from;
+        uint256 older = _olderThan(s, Rank.Senior, due) + _olderThan(s, Rank.Junior, due);
+        return Math.max(from, s.resumeAt + older * (grace / TURNS));
+    }
+
+    function _olderThan(VaultState storage s, Rank rank, uint256 due) private view returns (uint256 count) {
+        address[] storage list = s.lenders[rank];
+        for (uint256 i; i < list.length; i++) {
+            uint256 other = s.positions[rank][list[i]].due;
+            if (other != 0 && other < due) count++;
+        }
+    }
+
     // ---------------------------------------------------------------- verdict
 
     /// @dev Frozen while the proof is awaited: the answer must still be true when it arrives. A lender who was told no
-    ///      waits for a grace period, so it cannot freeze the vault again and again.
+    ///      waits for a grace period before the same question, so it cannot freeze the vault again and again.
     ///      Not while the fees of an exception are being credited: some lenders of a rank would keep theirs and the
     ///      others would not. Anyone can finish the credits, so this delays nothing.
     function _freeze(VaultState storage s, ebool inDefault, ebool inPart) private {
         require(s.exception.phase != VotePhase.Crediting, IVaultErrors.ExceptionInProgress());
-        uint256 from = uint256(s.refusedAt[msg.sender]) + s.delays.grace;
-        require(block.timestamp >= from, IVaultErrors.TooEarly(from));
         s.verdict = FHE.makePubliclyDecryptable(inDefault);
         s.partly = FHE.makePubliclyDecryptable(inPart);
         s.confirmingLender = msg.sender;
@@ -105,7 +140,7 @@ library Defaults {
             Sale.open(s, inPart);
             return;
         }
-        s.refusedAt[s.confirmingLender] = uint40(block.timestamp);
+        s.refusedAt[s.confirmingRank != Rank.Reserve][s.confirmingLender] = uint40(block.timestamp);
         emit IVaultEvents.VerdictRefused(s.confirmingLender);
         Book.setState(s, State.Open);
     }

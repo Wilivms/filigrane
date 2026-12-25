@@ -302,7 +302,7 @@ class DemoVault {
     const [time, [list, last], refusedAt] = await Promise.all([
       now(),
       this.get<[{ at: number }[], number]>("watches"),
-      this.get<number>("refusedAt", [lender.address]),
+      this.get<number>("refusedAt", [lender.address, false]),
     ]);
     const age = time - list[last]!.at;
     if (age > 2 * grace) await this.act(lender, "checkCoverage");

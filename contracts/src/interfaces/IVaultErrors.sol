@@ -30,7 +30,6 @@ interface IVaultErrors {
     error TooLate();
     error NothingToProve();
     error NoAlarm();
-    error LoanOverdue();
     error NotAccepted();
     error NotDue();
     error NotEmpty();

@@ -31,7 +31,6 @@ library Consent {
     {
         ExceptionState storage e = s.exception;
         require(e.phase == VotePhase.None, IVaultErrors.ExceptionInProgress());
-        _requireNoLateJunior(s);
         require(points > 0 && points <= MAX_POINTS, IVaultErrors.InvalidPoints());
         address[] storage voters = s.lenders[Rank.Senior];
         require(voters.length >= MIN_VOTERS, IVaultErrors.NotEnoughLenders());
@@ -57,15 +56,6 @@ library Consent {
         emit IVaultEvents.ExceptionRequested(e.round, points, voteEnds, until, fee);
     }
 
-    /// @dev A fee and a lower threshold would both weaken a junior claim that should already be paid. The borrower closes
-    ///      the position first if it has been paid.
-    function _requireNoLateJunior(VaultState storage s) private view {
-        address[] storage list = s.lenders[Rank.Junior];
-        for (uint256 i; i < list.length; i++) {
-            require(!Book.pastDue(s.positions[Rank.Junior][list[i]]), IVaultErrors.LoanOverdue());
-        }
-    }
-
     /// @notice A senior lender gives its secret minimum fee. Nobody can ever decrypt it.
     function vote(VaultState storage s, externalEuint64 minimumBps, bytes calldata proof) external {
         ExceptionState storage e = s.exception;
@@ -81,7 +71,8 @@ library Consent {
         emit IVaultEvents.VoteCast(e.round, msg.sender);
     }
 
-    /// @notice Counts the votes, once everyone has voted or time is up. A silent lender with a live loan means no.
+    /// @notice Counts the votes, once everyone has voted or time is up. A silent lender with a live loan means no, and so
+    ///         does an unpaid junior claim past its due date: a fee would be paid before it.
     function tally(VaultState storage s) external {
         ExceptionState storage e = s.exception;
         require(e.phase == VotePhase.Voting, IVaultErrors.NoVoteInProgress());
@@ -96,16 +87,22 @@ library Consent {
             live = FHE.add(live, FHE.select(empty, FHE.asEuint64(0), FHE.asEuint64(1)));
             if (!s.voted[e.round][voters[i]]) consent = FHE.and(consent, empty);
         }
+        address[] storage juniors = s.lenders[Rank.Junior];
+        for (uint256 i; i < juniors.length; i++) {
+            Position storage p = s.positions[Rank.Junior][juniors[i]];
+            if (Book.pastDue(p)) consent = FHE.and(consent, FHE.eq(p.claim, 0));
+        }
         e.consent = FHE.makePubliclyDecryptable(FHE.and(consent, FHE.ge(live, uint64(MIN_VOTERS))));
         FHE.allowThis(e.consent);
         emit IVaultEvents.VoteTallied(e.round, e.consent);
     }
 
-    /// @notice Brings the KMS proof of the result.
+    /// @notice Brings the KMS proof of the result. A yes counts as a no if a junior claim has become late since the tally.
     function resolve(VaultState storage s, bool approved, bytes calldata proof) external {
         ExceptionState storage e = s.exception;
         require(e.phase == VotePhase.Tallying, IVaultErrors.NoVoteInProgress());
         Book.verify(ebool.unwrap(e.consent), approved, proof);
+        approved = approved && !_juniorDueSince(s, e.talliedAt);
         if (approved) {
             e.phase = VotePhase.Crediting;
             e.creditsLeft = uint8(s.lenders[Rank.Senior].length);
@@ -113,6 +110,15 @@ library Consent {
             e.phase = VotePhase.None;
         }
         emit IVaultEvents.ExceptionResolved(e.round, approved);
+    }
+
+    function _juniorDueSince(VaultState storage s, uint256 time) private view returns (bool) {
+        address[] storage list = s.lenders[Rank.Junior];
+        for (uint256 i; i < list.length; i++) {
+            Position storage p = s.positions[Rank.Junior][list[i]];
+            if (Book.pastDue(p) && p.due > time) return true;
+        }
+        return false;
     }
 
     /// @notice Adds the fee to each senior claim. The exception starts once every lender has been credited.

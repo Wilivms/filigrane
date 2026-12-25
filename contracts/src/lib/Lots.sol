@@ -3,8 +3,8 @@ pragma solidity ^0.8.27;
 
 import {FHE, ebool, euint64, euint128} from "@fhevm/solidity/lib/FHE.sol";
 import {Book} from "./Book.sol";
-import {Risk, StalePolicy} from "./Risk.sol";
-import {ASSETS, Position, VaultState} from "../VaultTypes.sol";
+import {Need, Risk, StalePolicy} from "./Risk.sol";
+import {ASSETS, Position, Rank, VaultState} from "../VaultTypes.sol";
 
 /// @title Partial sale: how much collateral is enough to pay one late lender, and are the others still covered after?
 /// @dev FHE cannot divide by an encrypted number, so the lot is 1/8, 1/4 or 1/2 of every asset. Values are cash x 1e11.
@@ -54,9 +54,10 @@ library Lots {
         cut = FHE.select(s.eighth, FHE.shr(weight, 3), cut);
         euint128 have = FHE.add(FHE.sub(weight, cut), cash);
         // The late claim is past its due date, so it is part of what must be covered, whatever its rank.
-        euint64 others = FHE.sub(Risk.toCover(s), p.claim);
-        uint128 threshold = uint128(Risk.PRICE_UNIT * (100 - Risk.points(s)));
-        return FHE.ge(have, FHE.add(FHE.mul(FHE.asEuint128(others), threshold), claim));
+        Need memory others = Risk.toCover(s);
+        others.debt = FHE.sub(others.debt, p.claim);
+        if (s.confirmingRank == Rank.Junior) others.late = FHE.sub(others.late, p.claim);
+        return FHE.ge(have, FHE.add(Risk.required(s, others), claim));
     }
 
     function _values(VaultState storage s) private returns (euint128 market, euint128 weight) {

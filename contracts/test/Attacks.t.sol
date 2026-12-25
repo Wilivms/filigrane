@@ -295,11 +295,16 @@ contract AttacksTest is VaultTest {
         vm.revertToState(snapshot);
         vm.warp(due);
         assertEq(_outcome(_id(_send("lend", L4, abi.encodeCall(vault.lend, (senior, h, p))))), NOT_COVERED);
+        uint256 beforeVote = vm.snapshotState();
+        _request(10, 1000);
+        for (uint256 i; i < 4; i++) {
+            _vote(friends[i], 0);
+        }
+        assertFalse(_endVote()); // everyone said yes, and the unpaid junior claim made it a no
+        vm.revertToState(beforeVote);
         _setPrice(40); // 90 of value, and the loan below would lower it
         (h, p) = _enc(X2, 200 * M);
         assertEq(_outcome(_id(_send("register", X2, abi.encodeCall(vault.register, (junior, h, p))))), NOT_COVERED);
-        (h, p) = _enc(FUND, 1000);
-        _fails(IVaultErrors.LoanOverdue.selector, FUND, abi.encodeCall(vault.requestException, (10, later, h, p)));
     }
 
     function test_attack_an_outsider_cannot_stop_a_position_from_closing() public {
@@ -333,7 +338,6 @@ contract AttacksTest is VaultTest {
         assertEq(_outcome(_withdrawCash(5 * M)), DONE);
     }
 
-    /// The vote needs every late second-rank claim to be closed: an empty one must not block it forever.
     function test_the_borrower_closes_a_paid_late_position() public {
         _fourLoans();
         _register(X1, 0, 50 * M);

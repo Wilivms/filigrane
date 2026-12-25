@@ -6,7 +6,7 @@ import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {IVaultEvents} from "../interfaces/IVaultEvents.sol";
 import {Book} from "./Book.sol";
 import {Declarations} from "./Declarations.sol";
-import {Risk, StalePolicy} from "./Risk.sol";
+import {Need, Risk, StalePolicy} from "./Risk.sol";
 import {
     ASSETS,
     MAX_INTEREST_BPS,
@@ -136,7 +136,9 @@ library Loans {
     }
 
     function _coversMore(VaultState storage s, euint64 newDebt) private returns (ebool) {
-        ebool covered = Risk.coversNow(s, StalePolicy.CountZero, s.cureCash, FHE.add(Risk.toCover(s), newDebt));
+        Need memory need = Risk.toCover(s);
+        need.debt = FHE.add(need.debt, newDebt);
+        ebool covered = Risk.coversNow(s, StalePolicy.CountZero, s.cureCash, need);
         return Declarations.within(s, covered, newDebt);
     }
 
@@ -240,9 +242,9 @@ library Loans {
         Position storage p = s.positions[rank][lender];
         require(p.admitted, IVaultErrors.NotLender());
         euint64 x = FHE.min(FHE.fromExternal(amount, proof), p.claim);
-        euint64 senior = s.debt[uint256(Rank.Senior)];
-        ebool covered =
-            Risk.coversNow(s, StalePolicy.UseLast, s.cureCash, rank == Rank.Senior ? FHE.sub(senior, x) : senior);
+        euint64 left = s.debt[uint256(Rank.Senior)];
+        if (rank == Rank.Senior) left = FHE.sub(left, x);
+        ebool covered = Risk.coversNow(s, StalePolicy.UseLast, s.cureCash, Risk.seniorOnly(left));
         euint64 moved = Book.pull(s.cash, s.borrower, lender, FHE.select(covered, x, FHE.asEuint64(0)));
         Book.setClaim(s, p, lender, FHE.sub(p.claim, moved));
         Book.setDebt(s, rank, FHE.sub(s.debt[uint256(rank)], moved));
@@ -257,7 +259,8 @@ library Loans {
         Position storage p = s.positions[Rank.Junior][lender];
         require(p.admitted, IVaultErrors.NotLender());
         ebool repaid = FHE.eq(p.claim, 0);
-        ebool covered = Risk.coversNow(s, StalePolicy.CountZero, s.cureCash, s.debt[uint256(Rank.Senior)]);
+        ebool covered =
+            Risk.coversNow(s, StalePolicy.CountZero, s.cureCash, Risk.seniorOnly(s.debt[uint256(Rank.Senior)]));
         euint64 zero = FHE.asEuint64(0);
 
         euint64 moved = Book.push(s.cash, lender, FHE.select(FHE.and(repaid, covered), p.reserve, zero));
@@ -280,10 +283,15 @@ library Loans {
     // ---------------------------------------------------------------- closing an empty position
 
     /// @notice Publishes one bit: is this position empty? Only its lender or the borrower can ask.
+    /// @dev The position cannot be bought or sold while the proof is awaited, else two friends could void each check by
+    ///      a purchase of nothing. The same time passes before the next request, so nobody can stop a resale for ever.
     function requestClose(VaultState storage s, Rank rank, address lender) external {
         Position storage p = s.positions[rank][lender];
         require(p.admitted, IVaultErrors.NotLender());
         require(msg.sender == lender || msg.sender == s.borrower, IVaultErrors.NotAllowed());
+        uint256 from = uint256(p.closeAsked) + 2 * uint256(s.delays.proofWindow);
+        require(block.timestamp >= from, IVaultErrors.TooEarly(from));
+        p.closeAsked = uint40(block.timestamp);
         euint64 left = p.claim;
         if (rank == Rank.Junior) left = FHE.add(FHE.add(left, p.reserve), p.outside);
         p.closeCheck = FHE.makePubliclyDecryptable(FHE.eq(left, 0));
@@ -297,6 +305,7 @@ library Loans {
         Book.verify(ebool.unwrap(p.closeCheck), empty, proof);
         require(empty, IVaultErrors.NotEmpty());
         p.closeCheck = ebool.wrap(0);
+        p.closeAsked = 0;
         p.admitted = false;
         p.due = 0;
         if (rank == Rank.Junior) delete s.offers[lender];

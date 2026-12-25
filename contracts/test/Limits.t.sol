@@ -83,7 +83,12 @@ contract LimitsTest is VaultTest {
             _declare(_junior(i), M, 1000 * M);
         }
         _addCash(3 * M);
-        vm.warp(due - 1 days);
+        vm.warp(due - 2 days);
+        _request(10, 100); // an exception in force makes each test of coverage a little longer
+        for (uint256 i; i < 8; i++) {
+            _vote(_senior(i), 90);
+        }
+        assertTrue(_endVote());
         for (uint256 i; i < 8; i++) {
             _declare(_senior(i), 2 * M, 1000 * M);
             _declare(_junior(i), 2 * M, 1000 * M);

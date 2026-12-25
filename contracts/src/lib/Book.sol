@@ -27,6 +27,7 @@ library Book {
     function setClaim(VaultState storage s, Position storage p, address lender, euint64 claim) internal {
         p.claim = FHE.allow(share(claim, lender), s.borrower);
         p.closeCheck = ebool.wrap(0);
+        p.closeAsked = 0;
     }
 
     /// @dev Does not void a close check: a reserve only grows together with a claim. Voiding it here would let anyone

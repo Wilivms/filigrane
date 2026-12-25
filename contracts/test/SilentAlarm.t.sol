@@ -86,7 +86,7 @@ contract SilentAlarmTest is VaultTest {
         assertTrue(_holds());
         vm.warp(block.timestamp + 1 days);
         assertFalse(_confirmShortfall(L1));
-        assertEq(vault.refusedAt(L1), block.timestamp);
+        assertEq(vault.refusedAt(L1, false), block.timestamp);
         _fails(IVaultErrors.TooEarly.selector, L1, confirm);
         assertFalse(_confirmShortfall(L2)); // the others keep their right
         vm.warp(block.timestamp + 1 days);

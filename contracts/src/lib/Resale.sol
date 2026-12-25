@@ -54,10 +54,17 @@ library Resale {
         require(from.admitted && to.admitted, IVaultErrors.NotLender());
         bool same = to.due == 0 || (to.due == from.due && to.asset == from.asset);
         require(same, IVaultErrors.DifferentTerms(to.due, to.asset));
+        _notClosing(s, from);
+        _notClosing(s, to);
         // The grace period runs from the due date, which follows the claim: a resale neither skips it nor restarts it.
         (to.due, to.asset) = (from.due, from.asset);
         // The buyer's own offer was priced for a smaller position.
         delete s.offers[msg.sender];
+    }
+
+    function _notClosing(VaultState storage s, Position storage p) private view {
+        uint256 until = uint256(p.closeAsked) + s.delays.proofWindow;
+        require(p.closeAsked == 0 || block.timestamp > until, IVaultErrors.TooEarly(until + 1));
     }
 
     function _swap(

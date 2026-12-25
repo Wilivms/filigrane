@@ -15,6 +15,12 @@ enum StalePolicy {
     UseLast // repayments and the sale go on with the last known price
 }
 
+/// @notice What must stay covered. `late` is the part of `debt` that no exception makes smaller, 0 if there is none.
+struct Need {
+    euint64 debt;
+    euint64 late;
+}
+
 /// @title Prices, haircuts and the coverage test.
 /// @dev The haircut value of each asset is cached encrypted and only recomputed when its quantity changes. A coverage
 ///      test then costs one multiplication per asset. Quantities are 64-bit, values are 128-bit so they cannot overflow.
@@ -54,16 +60,29 @@ library Risk {
     /// @return price Latest valid price, or the last one seen if the feed answers nothing usable.
     /// @return fresh False when the feed is late, gone, reverts, or returns a non-positive or future answer.
     function read(Asset storage a) internal view returns (uint128 price, bool fresh) {
+        uint256 age;
+        (price, age) = _latest(a);
+        fresh = age <= a.maxAge;
+    }
+
+    /// @notice Did the feed stop less than `time` ago? False if it works, or if it answers nothing usable at all.
+    function justStopped(Asset storage a, uint256 time) internal view returns (bool) {
+        (, uint256 age) = _latest(a);
+        return age > a.maxAge && age <= uint256(a.maxAge) + time;
+    }
+
+    /// @dev The age is the largest number if there is no usable answer.
+    function _latest(Asset storage a) private view returns (uint128 price, uint256 age) {
         // Called by hand: `try` would still revert on a feed without code or with a malformed answer.
         (bool ok, bytes memory data) = address(a.feed).staticcall(abi.encodeCall(IPriceFeed.latestRoundData, ()));
         if (ok && data.length >= 160) {
             (, int256 answer,, uint256 updatedAt,) = abi.decode(data, (uint256, int256, uint256, uint256, uint256));
             if (answer > 0 && updatedAt <= block.timestamp && uint256(answer) <= type(uint128).max) {
                 uint256 p = Math.mulDiv(uint256(answer), a.numerator, a.denominator);
-                if (p > 0) return (uint128(Math.min(p, MAX_PRICE)), block.timestamp - updatedAt <= a.maxAge);
+                if (p > 0) return (uint128(Math.min(p, MAX_PRICE)), block.timestamp - updatedAt);
             }
         }
-        return (a.lastPrice, false);
+        return (a.lastPrice, type(uint256).max);
     }
 
     function prices(VaultState storage s, StalePolicy policy) internal returns (uint128[ASSETS] memory p) {
@@ -118,14 +137,14 @@ library Risk {
 
     // ---------------------------------------------------------------- coverage
 
-    /// @notice Is `weight` at these prices, plus `cash`, enough for `debt`?
+    /// @notice Is `weight` at these prices, plus `cash`, enough for `need`?
     /// @param deepest Asset whose weight was just computed. It is added last, to keep the chain of operations short.
     function covers(
         VaultState storage s,
         euint64[ASSETS] memory weight,
         uint128[ASSETS] memory price,
         euint64 cash,
-        euint64 debt,
+        Need memory need,
         uint256 deepest
     ) internal returns (ebool) {
         euint128 value = FHE.mul(FHE.asEuint128(cash), uint128(PRICE_UNIT * 100));
@@ -133,29 +152,48 @@ library Risk {
             uint256 i = (deepest + k) % ASSETS;
             if (price[i] > 0) value = FHE.add(value, FHE.mul(FHE.asEuint128(weight[i]), price[i]));
         }
-        return FHE.ge(value, FHE.mul(FHE.asEuint128(debt), uint128(PRICE_UNIT * (100 - points(s)))));
+        return FHE.ge(value, required(s, need));
+    }
+
+    /// @notice Value needed for these debts. An exception lowers it, except for late junior claims: their lenders never
+    ///         voted for it.
+    function required(VaultState storage s, Need memory need) internal returns (euint128 value) {
+        uint256 off = points(s);
+        value = FHE.mul(FHE.asEuint128(need.debt), uint128(PRICE_UNIT * (100 - off)));
+        if (off > 0 && euint64.unwrap(need.late) != 0) {
+            value = FHE.add(value, FHE.mul(FHE.asEuint128(need.late), uint128(PRICE_UNIT * off)));
+        }
     }
 
     /// @notice Coverage with the current collateral.
-    function coversNow(VaultState storage s, StalePolicy policy, euint64 cash, euint64 debt) internal returns (ebool) {
-        return covers(s, s.weight, prices(s, policy), cash, debt, 0);
+    function coversNow(VaultState storage s, StalePolicy policy, euint64 cash, Need memory need)
+        internal
+        returns (ebool)
+    {
+        return covers(s, s.weight, prices(s, policy), cash, need, 0);
     }
 
     /// @notice The alarm test: the reserve counts, so it absorbs a fall before anything is sold.
     function holds(VaultState storage s) internal returns (ebool) {
         euint64 cash = FHE.add(s.cureCash, s.debt[uint256(Rank.Reserve)]);
-        return coversNow(s, StalePolicy.Revert, cash, s.debt[uint256(Rank.Senior)]);
+        return coversNow(s, StalePolicy.Revert, cash, seniorOnly(s.debt[uint256(Rank.Senior)]));
     }
 
     /// @notice What must stay covered when value leaves the vault or when a debt is added: senior claims, and junior
     ///         claims past their due date. From that date on, nothing else would keep the collateral for them.
-    function toCover(VaultState storage s) internal returns (euint64 debt) {
-        debt = s.debt[uint256(Rank.Senior)];
+    function toCover(VaultState storage s) internal returns (Need memory need) {
+        need.debt = s.debt[uint256(Rank.Senior)];
         address[] storage list = s.lenders[Rank.Junior];
         for (uint256 i; i < list.length; i++) {
             Position storage p = s.positions[Rank.Junior][list[i]];
-            if (Book.pastDue(p)) debt = FHE.add(debt, p.claim);
+            if (!Book.pastDue(p)) continue;
+            need.late = euint64.unwrap(need.late) == 0 ? p.claim : FHE.add(need.late, p.claim);
         }
+        if (euint64.unwrap(need.late) != 0) need.debt = FHE.add(need.debt, need.late);
+    }
+
+    function seniorOnly(euint64 debt) internal pure returns (Need memory need) {
+        need.debt = debt;
     }
 
     /// @notice Points of the exception in force.

@@ -107,9 +107,7 @@ library Sale {
             market = FHE.add(market, FHE.mul(FHE.asEuint128(s.lot[i]), price[i]));
         }
         euint128 offered = FHE.mul(FHE.asEuint128(x), uint128(Risk.PRICE_UNIT * 10_000));
-        ebool enough = FHE.ge(offered, FHE.mul(market, uint128(minimumBidBps(s))));
-        // All or nothing: a partial sale pays the late claim in full, or does not happen.
-        return s.inPart ? FHE.and(enough, FHE.ge(x, _late(s).claim)) : enough;
+        return FHE.ge(offered, FHE.mul(market, uint128(minimumBidBps(s))));
     }
 
     function _late(VaultState storage s) private view returns (Position storage) {
@@ -138,7 +136,10 @@ library Sale {
         Book.setState(s, State.Tallied);
         if (s.inPart) {
             s.proceeds = FHE.allowThis(best);
-            s.sold = FHE.makePubliclyDecryptable(FHE.and(FHE.gt(best, 0), Lots.covered(s, _late(s), best)));
+            // All or nothing: the late claim is paid in full, or nothing is sold. A bidder is not told that its bid is
+            // under the claim: with a few free bids, it would measure it.
+            ebool pays = FHE.and(FHE.gt(best, 0), FHE.ge(best, _late(s).claim));
+            s.sold = FHE.makePubliclyDecryptable(FHE.and(pays, Lots.covered(s, _late(s), best)));
             emit IVaultEvents.PartialSaleTallied(s.saleRound, s.sold);
             return;
         }
@@ -167,11 +168,13 @@ library Sale {
         return x[0];
     }
 
-    /// @notice Starts a new round at the same minimum if the proof never came. Every bid becomes refundable.
+    /// @notice Starts a new round if the proof never came. Every bid becomes refundable. A full sale keeps its minimum. A
+    ///         partial one counts a failed round: if its late lender could not receive cash, it would never end.
     function restart(VaultState storage s) external {
         uint256 from = uint256(s.talliedAt) + s.delays.proofWindow;
         require(block.timestamp > from, IVaultErrors.TooEarly(from + 1));
-        _startRound(s);
+        if (s.inPart) _nextRound(s);
+        else _startRound(s);
     }
 
     // ---------------------------------------------------------------- payout
@@ -198,6 +201,8 @@ library Sale {
             Book.setCollateral(s, i, held, Risk.vaultWeight(s, i, held));
         }
         delete s.watches; // the vault has just been found covered
+        // The borrower could not repay anyone while the vault was frozen, so it gets that time back.
+        s.resumeAt = uint40(block.timestamp + Math.min(block.timestamp - s.confirmingSince, s.delays.grace));
         Book.setState(s, State.Open);
         emit IVaultEvents.PartialSaleSettled(s.saleRound, s.confirmingLender);
     }
