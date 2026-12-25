@@ -85,6 +85,7 @@ library Loans {
         private
         returns (Position storage p, euint64 interestBps, uint8 asset)
     {
+        Book.requireNoOverdue(s);
         require(termsId < s.terms.length, IVaultErrors.TermsUnavailable());
         Terms storage t = s.terms[termsId];
         require(!t.used && t.lender == msg.sender && t.rank == rank, IVaultErrors.TermsUnavailable());

@@ -29,9 +29,10 @@ library Book {
         p.closeCheck = ebool.wrap(0);
     }
 
+    /// @dev Does not void a close check: a reserve only grows together with a claim. Voiding it here would let anyone
+    ///      stop a position from closing, by sending `releaseReserve` before the proof.
     function setReserve(VaultState storage s, Position storage p, address lender, euint64 reserve) internal {
         p.reserve = FHE.allow(share(reserve, lender), s.borrower);
-        p.closeCheck = ebool.wrap(0);
     }
 
     /// @dev Totals are readable by the borrower only.
@@ -56,6 +57,12 @@ library Book {
     function clearOverdue(VaultState storage s, Position storage p) internal {
         if (p.overdueSince != 0) s.overdueAlarms--;
         (p.overdueSince, p.overdueReportedAt, p.overdueCheck) = (0, 0, ebool.wrap(0));
+    }
+
+    /// @dev Once a missed due date is proven, nothing leaves and no new debt is created before it is cleared: a junior
+    ///      claim is not in the coverage test, so nothing else would keep the collateral for it.
+    function requireNoOverdue(VaultState storage s) internal view {
+        require(s.overdueAlarms == 0, IVaultErrors.AlarmActive());
     }
 
     function setState(VaultState storage s, State state) internal {
