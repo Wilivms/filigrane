@@ -1,0 +1,418 @@
+/**
+ * What a visitor of the site must always find, and the work that keeps it there:
+ *   - a vote in progress: three vaults take turns, because one vault may ask only every ten minutes;
+ *   - a sale in progress: nobody bids, so the crank opens one round after another;
+ *   - an offer that can be accepted;
+ *   - an open and covered vault with five first-rank loans. The Attack page uses it.
+ *
+ * Nothing is kept in memory that matters: each task reads the chain and does what is missing. The program can
+ * therefore stop at any point and start again.
+ */
+import type { Address } from "viem";
+import { abi, Actor, archive, decryptPublic, deployment, events, now, vaultAbi, view, ZERO_HANDLE, type Handle } from "./chain.js";
+import { log, Rank, State, type Position } from "./crank.js";
+import { approve, assetAbi, giveCash, giveGas } from "./supply.js";
+
+const factory = deployment.factories.demo;
+const cash: Address = factory.cash;
+const assets: { token: Address; ltv: number[]; tiers: string[]; floor: string }[] = factory.assets;
+const { voteCooldown, grace, alarmWindow, proofWindow }: Record<"voteCooldown" | "grace" | "alarmWindow" | "proofWindow", number> =
+  factory.delays;
+const factoryAbi = abi("FiligraneFactory");
+const shockAbi = abi("ShockFeed");
+
+// Fixed accounts of the test phrase, so that a second run finds the vaults of the first.
+const OPEN = 400;
+const CALM = 401;
+const VOTES = [410, 411, 412];
+const FIRST_SALE = 500;
+export const operator = new Actor("operator", 0);
+const seniors = [2, 3, 4, 5, 6].map((i) => new Actor(`senior ${i - 1}`, i));
+const outsider = new Actor("outside lender", 7);
+
+const DAY = 86_400;
+const HELD = [4n * 10n ** 8n, 100n * 10n ** 6n, 300n * 10n ** 6n]; // inside the first haircut tier
+const SPARE_CASH = 60_000n * 10n ** 6n; // so that a lender can still act on the site
+/** A loan or an offer is replaced this long before its due date. */
+export const RENEW_BEFORE = Number(process.env.RENEW_BEFORE_DAYS ?? 5) * DAY;
+/** The next vote opens this long before the last one ends. */
+const OVERLAP = 60;
+/** Part of the limit in use above which the fund adds collateral, in percent. */
+const FULL = 80n;
+
+interface LoanSpec {
+  rank: Rank.Senior | Rank.Junior;
+  lender: Actor;
+  bps: number;
+  days: number;
+  interestBps: bigint;
+}
+interface TermsView {
+  lender: Address;
+  rank: Rank;
+  used: boolean;
+  due: number;
+}
+interface ExceptionView {
+  phase: number;
+  voteEnds: number;
+}
+
+class DemoVault {
+  private funded = false;
+
+  constructor(
+    readonly address: Address,
+    readonly fund: Actor,
+    readonly scale: bigint,
+    readonly loans: LoanSpec[],
+  ) {}
+
+  /** Finds the vault of this account, or creates it. */
+  static async of(index: number, scale: bigint, loans: LoanSpec[]) {
+    const fund = new Actor("fund", index);
+    let address = await view<Address>(factory.address, factoryAbi, "vaultOf", [fund.address]);
+    if (BigInt(address) === 0n) {
+      await giveGas(operator, fund);
+      const receipt = await fund.send(factory.address, factoryAbi, "createVault");
+      address = events(receipt, factory.address, factoryAbi)[0]!.args.vault as Address;
+      log(address, "vault created");
+    }
+    return new DemoVault(address, fund, scale, loans);
+  }
+
+  get = <T>(name: string, args: unknown[] = []) => view<T>(this.address, vaultAbi, name, args);
+  state = () => this.get<State>("state");
+  position = (rank: Rank, lender: Actor) => this.get<Position>("position", [rank, lender.address]);
+  private act = async (actor: Actor, name: string, args: unknown[] = []) => {
+    const receipt = await actor.send(this.address, vaultAbi, name, args);
+    log(this.address, `${name} by ${actor.name}`, receipt.transactionHash);
+    return receipt;
+  };
+  /** The transaction succeeds even if the amount is refused, so the outcome is decrypted. */
+  private async mustSucceed(actor: Actor, name: string, args: unknown[]) {
+    const receipt = await this.act(actor, name, args);
+    const { outcome } = events(receipt, this.address, vaultAbi).find((e) => e.name === "OperationRecorded")!.args;
+    if ((await actor.read(this.address, outcome))[0] !== 1n) throw new Error(`${name} by ${actor.name} was refused`);
+  }
+
+  private async deposit(asset: number, units: bigint) {
+    const { token } = assets[asset]!;
+    await this.fund.send(token, assetAbi, "mint", [this.fund.address, units]);
+    await approve(this.fund, token, this.address);
+    await this.act(this.fund, "deposit", [asset, ...(await this.fund.encrypt(this.address, units))]);
+  }
+
+  /** The deposits are the first operations of the vault, so their number tells where a stopped run left off. */
+  private async firstDeposits() {
+    if (this.funded) return;
+    for (let i = Number(await this.get<bigint>("operationsCount")); i < HELD.length; i++) {
+      await this.deposit(i, HELD[i]! * this.scale);
+    }
+    this.funded = true;
+  }
+
+  /** A share of what the first deposits let the fund borrow now, in whole thousands of dollars. */
+  private async part(bps: number) {
+    let capacity = 0n;
+    for (let i = 0; i < HELD.length; i++) {
+      const [price] = await this.get<[bigint]>("priceOf", [i]);
+      capacity += (HELD[i]! * this.scale * price * BigInt(assets[i]!.ltv[0]!)) / 100n / 10n ** 9n;
+    }
+    const thousand = 1_000n * 10n ** 6n;
+    return ((capacity * BigInt(bps)) / 10_000n / thousand) * thousand;
+  }
+
+  /** Offers still open to this lender, by number. */
+  private async offersTo(rank: Rank, lender: Actor) {
+    const count = Number(await this.get<bigint>("termsCount"));
+    const all = await Promise.all(Array.from({ length: count }, (_, id) => this.get<TermsView>("terms", [id])));
+    return all.flatMap((t, id) => (t.lender === lender.address && t.rank === rank && !t.used ? [{ ...t, id }] : []));
+  }
+
+  /** An offer the lender can accept for a while. Offers that no longer fit are cancelled. */
+  private async offerTo({ rank, lender, days, interestBps }: Omit<LoanSpec, "bps">): Promise<number> {
+    const [time, { due }, offers] = await Promise.all([now(), this.position(rank, lender), this.offersTo(rank, lender)]);
+    // All the loans of a lender in a vault share one due date, so an offer with another date could not be accepted.
+    const fits = (t: TermsView) => t.due - time > RENEW_BEFORE && (due === 0 || t.due === due);
+    for (const t of offers) if (!fits(t)) await this.act(this.fund, "cancelTerms", [t.id]);
+    const ready = offers.find(fits);
+    if (ready) return ready.id;
+    const encrypted = await this.fund.encrypt(this.address, interestBps);
+    const terms = [rank, lender.address, 0, due || time + days * DAY, ...encrypted];
+    const receipt = await this.act(this.fund, "proposeTerms", terms);
+    return Number(events(receipt, this.address, vaultAbi).find((e) => e.name === "TermsProposed")!.args.termsId);
+  }
+
+  /** Repays a loan close to its due date and closes the position, so that a new one can start. */
+  private async close(rank: Rank, lender: Actor, p: Position) {
+    const reserve = rank === Rank.Junior;
+    const [claim] = p.claim === ZERO_HANDLE ? [0n] : await this.fund.read(this.address, p.claim);
+    if (claim! > 0n) {
+      await giveCash(this.fund, claim!);
+      await approve(this.fund, cash, this.address);
+      const encrypted = await this.fund.encrypt(this.address, claim!);
+      await this.mustSucceed(this.fund, "repay", [rank, lender.address, ...encrypted]);
+    }
+    if (reserve) await this.act(this.fund, "releaseReserve", [lender.address]);
+    await this.act(this.fund, "requestClose", [rank, lender.address]);
+    const { closeCheck } = await this.position(rank, lender);
+    if (closeCheck !== ZERO_HANDLE) {
+      const { values, proof } = await decryptPublic(this.fund, closeCheck);
+      // The crank reads the same answer and may bring it first.
+      await this.act(this.fund, "closePosition", [rank, lender.address, values[0], proof]).catch(() => {});
+    }
+    if ((await this.position(rank, lender)).due !== 0) throw new Error(`the position of ${lender.name} is not closed`);
+  }
+
+  /** Makes sure that this loan exists and is not close to its due date. */
+  private async loan(spec: LoanSpec) {
+    const { rank, lender } = spec;
+    const p = await this.position(rank, lender);
+    if (p.due !== 0 && p.due - (await now()) > RENEW_BEFORE) return;
+    await Promise.all([giveGas(operator, lender), giveGas(operator, this.fund)]);
+    if (p.due !== 0) await this.close(rank, lender, p);
+    const amount = await this.part(spec.bps);
+    const terms = await this.offerTo(spec);
+    await giveCash(lender, amount + SPARE_CASH);
+    await approve(lender, cash, this.address);
+    const encrypted = await lender.encrypt(this.address, amount);
+    await this.mustSucceed(lender, rank === Rank.Senior ? "lend" : "register", [terms, ...encrypted]);
+  }
+
+  /** Senior debt and limit, computed like the contract. Only the fund can read these amounts. */
+  private async books() {
+    const [held, outside, debt] = await this.get<[Handle[], Handle[], Handle[], Handle]>("books");
+    const handles = [...held, ...outside, debt[Rank.Senior]!];
+    const known = handles.filter((h) => h !== ZERO_HANDLE);
+    const clear = new Map((await this.fund.read(this.address, ...known)).map((v, i) => [known[i], v]));
+    const at = (h: Handle) => clear.get(h) ?? 0n;
+    const min = (a: bigint, b: bigint) => (a < b ? a : b);
+    let limit = 0n;
+    for (const [i, { ltv, tiers, floor }] of assets.entries()) {
+      const [price] = await this.get<[bigint]>("priceOf", [i]);
+      const weight = (units: bigint) =>
+        min(units, BigInt(tiers[0]!)) * BigInt(ltv[0]! - ltv[1]!) +
+        min(units, BigInt(tiers[1]!)) * BigInt(ltv[1]! - ltv[2]!) +
+        min(units, BigInt(tiers[2]!)) * BigInt(ltv[2]!);
+      const other = at(outside[i]!);
+      const base = other > BigInt(floor) ? other : BigInt(floor);
+      limit += ((weight(base + at(held[i]!)) - weight(base)) * price) / 100n / 10n ** 9n;
+    }
+    return { limit, debt: at(debt[Rank.Senior]!) };
+  }
+
+  async covered() {
+    const { limit, debt } = await this.books();
+    return debt <= limit;
+  }
+
+  /** Prices are real, so they can fall. The fund adds a quarter of its first deposits while the limit is nearly used. */
+  async cover() {
+    for (let n = 0; n < 6; n++) {
+      const { limit, debt } = await this.books();
+      if (debt * 100n <= limit * FULL) return;
+      await giveGas(operator, this.fund);
+      for (const [i, units] of HELD.entries()) await this.deposit(i, (units * this.scale) / 4n);
+    }
+  }
+
+  async upkeep() {
+    if ((await this.state()) !== State.Open) return;
+    await this.firstDeposits();
+    if ((await this.get<ExceptionView>("exception")).phase !== 0) return; // loans wait for the end of a vote
+    for (const spec of this.loans) await this.loan(spec);
+  }
+
+  async standingOffer(lender: Actor, days: number, interestBps: bigint) {
+    await giveGas(operator, this.fund);
+    await this.offerTo({ rank: Rank.Senior, lender, days, interestBps });
+  }
+
+  async hasOffer() {
+    const [time, state, { phase }, count] = await Promise.all([
+      now(),
+      this.state(),
+      this.get<ExceptionView>("exception"),
+      this.get<bigint>("termsCount"),
+    ]);
+    if (state !== State.Open || phase !== 0) return false;
+    const all = await Promise.all(Array.from({ length: Number(count) }, (_, id) => this.get<TermsView>("terms", [id])));
+    const open = all.filter((t) => !t.used && t.due > time);
+    const dues = await Promise.all(open.map((t) => this.get<Position>("position", [t.rank, t.lender])));
+    return open.some((t, i) => dues[i]!.due === 0 || dues[i]!.due === t.due);
+  }
+
+  /** First-rank loans that are not due yet, and the first due date among all loans. */
+  async lent() {
+    const time = await now();
+    const list = await Promise.all(this.loans.map(({ rank, lender }) => this.position(rank, lender)));
+    const seniorLoans = list.filter((p, i) => this.loans[i]!.rank === Rank.Senior && p.due > time).length;
+    return { seniorLoans, firstDue: Math.min(...list.map((p) => p.due)) };
+  }
+
+  /** Asks for a vote if this vault may. */
+  async ask(time: number) {
+    const [state, e, { seniorLoans, firstDue }] = await Promise.all([
+      this.state(),
+      this.get<ExceptionView>("exception"),
+      this.lent(),
+    ]);
+    if (state !== State.Open || e.phase !== 0 || time < e.voteEnds + voteCooldown) return false;
+    if (seniorLoans < 4 || firstDue - time <= RENEW_BEFORE) return false; // left free for its renewal
+    await giveGas(operator, this.fund);
+    const fee = await this.fund.encrypt(this.address, 100n);
+    await this.act(this.fund, "requestException", [5, time + 7 * DAY, ...fee]);
+    return true;
+  }
+
+  /**
+   * One step of a real default: the shortfall is proven, then confirmed after the grace period. The crank brings the
+   * proofs in between. Prices must have fallen before.
+   */
+  async sell() {
+    const [lender] = seniors as [Actor];
+    const time = await now();
+    const [alarmAt] = await this.get<[number]>("alarm");
+    if (alarmAt !== 0 && time <= alarmAt + grace + alarmWindow) {
+      if (time > alarmAt + grace) await this.act(lender, "confirmShortfall");
+      return;
+    }
+    const { at } = await this.get<{ at: number }>("shortfallReport", [lender.address]);
+    if (at === 0 || time > at + proofWindow) await this.act(lender, "reportShortfall");
+  }
+}
+
+const five = (bps: number, days: number): LoanSpec[] =>
+  seniors.map((lender) => ({ rank: Rank.Senior as const, lender, bps, days, interestBps: 200n }));
+
+/** Does every job in order, even if one fails, then reports the first failure. */
+async function each(jobs: (() => Promise<unknown>)[]) {
+  const errors: unknown[] = [];
+  for (const job of jobs) await job().catch((error) => errors.push(error));
+  if (errors.length > 0) throw errors[0];
+}
+
+export interface Check {
+  name: string;
+  ok: boolean;
+}
+
+export class Demo {
+  private constructor(
+    readonly open: DemoVault,
+    readonly calm: DemoVault,
+    readonly votes: DemoVault[],
+    private sale: DemoVault,
+  ) {}
+
+  static async load() {
+    const outside = (bps: number, interestBps: bigint): LoanSpec => ({ rank: Rank.Junior, lender: outsider, bps, days: 60, interestBps });
+    const open = await DemoVault.of(OPEN, 2n, [...five(1_150, 60), outside(1_500, 450n)]);
+    const calm = await DemoVault.of(CALM, 1n, [outside(1_000, 300n)]);
+    const votes: DemoVault[] = [];
+    for (const index of VOTES) votes.push(await DemoVault.of(index, 1n, five(1_150, 180).slice(0, 4)));
+    return new Demo(open, calm, votes, await Demo.nextSale());
+  }
+
+  /** The first fund whose vault is not sold yet. A borrower has one vault for life. */
+  private static async nextSale() {
+    for (let index = FIRST_SALE; ; index++) {
+      const vault = await DemoVault.of(index, 1n, five(1_550, 60).slice(0, 4));
+      if ((await vault.state()) !== State.Settled) return vault;
+    }
+  }
+
+  addresses = () => ({
+    open: this.open.address,
+    calm: this.calm.address,
+    votes: this.votes.map((v) => v.address),
+    sale: this.sale.address,
+  });
+
+  /** Keeps one vote in progress. The next vault starts a little before the end of the last vote. */
+  async keepVote() {
+    const [time, ...list] = await Promise.all([now(), ...this.votes.map((v) => v.get<ExceptionView>("exception"))]);
+    const lastEnd = Math.max(...list.map((e) => (e.phase === 1 ? e.voteEnds : 0)));
+    if (lastEnd - time > OVERLAP) return;
+    // The vault that rested the longest goes first.
+    const order = this.votes.map((v, i) => ({ v, ended: list[i]!.voteEnds })).sort((a, b) => a.ended - b.ended);
+    for (const { v } of order) if (await v.ask(time)) return;
+  }
+
+  /** Loans, offers and the sale. */
+  async upkeep() {
+    if ((await this.sale.state()) === State.Settled) this.sale = await Demo.nextSale();
+    const selling = await this.keepSale();
+    if (selling) return; // prices are low for a few minutes: no loan can be taken
+    await each([
+      () => this.open.upkeep(),
+      () => this.open.standingOffer(seniors[0]!, 60, 180n),
+      () => this.calm.upkeep(),
+      () => this.calm.standingOffer(seniors[0]!, 60, 210n),
+      ...this.votes.map((v) => () => v.upkeep()),
+    ]);
+  }
+
+  cover = async () => {
+    if (await this.isShocked()) return;
+    await each([this.open, ...this.votes].map((v) => () => v.cover()));
+  };
+
+  /** True while prices have to stay low. The shock is read from the chain, so a stopped run cannot leave it on. */
+  private async keepSale() {
+    let state = await this.sale.state();
+    if (state === State.Open && (await this.sale.lent()).seniorLoans < 4) {
+      await this.setShock(10_000);
+      await this.sale.upkeep();
+    }
+    const falling = state === State.Open || state === State.Confirming;
+    await this.setShock(falling ? 5_000 : 10_000);
+    if (state === State.Open) await this.sale.sell();
+    return falling;
+  }
+
+  private feeds = () => (deployment.shockFeeds as { address: Address }[]).map((f) => f.address);
+  private isShocked = async () =>
+    (await Promise.all(this.feeds().map((f) => view<bigint>(f, shockAbi, "shockBps")))).some((bps) => Number(bps) !== 10_000);
+  private async setShock(bps: number) {
+    for (const feed of this.feeds()) {
+      if (Number(await view<bigint>(feed, shockAbi, "shockBps")) !== bps) await operator.send(feed, shockAbi, "setShock", [bps]);
+    }
+  }
+
+  /** What a visitor finds right now. No amount is in the answers. */
+  async checks(): Promise<Check[]> {
+    const time = await now();
+    const ask = async (name: string, test: () => Promise<boolean>): Promise<Check> => ({ name, ok: await test().catch(() => false) });
+    return Promise.all([
+      ask("a vote is open", async () => {
+        const list = await Promise.all(this.votes.map((v) => v.get<ExceptionView>("exception")));
+        return list.some((e) => e.phase === 1 && e.voteEnds > time);
+      }),
+      ask("a sale is open", async () => {
+        const [state, [, endsAt]] = await Promise.all([this.sale.state(), this.sale.get<[number, number]>("sale")]);
+        return state === State.ForSale && endsAt > time;
+      }),
+      ask("an offer can be accepted", async () => (await this.calm.hasOffer()) || (await this.open.hasOffer())),
+      ask("the attacked vault is open with four first-rank loans", async () => {
+        const [state, [alarmAt], { seniorLoans }] = await Promise.all([
+          this.open.state(),
+          this.open.get<[number]>("alarm"),
+          this.open.lent(),
+        ]);
+        return state === State.Open && seniorLoans >= 4 && (alarmAt === 0 || time > alarmAt + grace + alarmWindow);
+      }),
+      ask("prices are real", async () => !(await this.isShocked())),
+    ]);
+  }
+
+  /** Slower: the fund decrypts its books. */
+  covered = () => this.open.covered();
+
+  /** The Attack page reads two transactions of the recorded story. Nodes can forget old ones. */
+  async storyIsReadable(hashes: Handle[]) {
+    const list = await Promise.all(hashes.map((hash) => archive.getTransactionReceipt({ hash }).catch(() => null)));
+    return list.every((r) => r !== null);
+  }
+}

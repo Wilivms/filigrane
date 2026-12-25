@@ -9,4 +9,5 @@ node_modules/
 .DS_Store
 deployments/31337.*
 deployments/story-31337.json
+deployments/demo-31337.json
 app/dist/
