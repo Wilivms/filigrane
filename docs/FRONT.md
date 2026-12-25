@@ -241,7 +241,7 @@ Someone has to send the steps that follow a public answer. `npm run crank` in `s
 | `PositionOffered`, `OfferCancelled` | resale. An offer deleted by a new loan emits nothing: read `offerOf` |
 | `ExceptionRequested`, `VoteCast`, `VoteTallied`, `ExceptionResolved`, `ExceptionActivated` | exception |
 | `CoverageChecked`, `ShortfallReported`, `ShortfallAlarm`, `ShortfallCleared` | coverage |
-| `OverdueReported`, `OverdueAlarm`, `OverdueCleared` | due dates. Closing or reselling clears an alarm without an event: read `position` |
+| `OverdueReported`, `OverdueAlarm`, `OverdueCleared` | due dates. Closing a position clears its alarm without an event: read `position` |
 | `VerdictRequested` | the vault is frozen until the answer |
 | `SaleRoundStarted`, `BidderInvited`, `BidsTallied`, `SaleSettled`, `BidSettled`, `PayoutCollected`, `SurplusCollected` | sale |
 
@@ -261,7 +261,8 @@ A revert never depends on an encrypted value, so it can be shown as it is.
 | `NoVoteInProgress`, `AlreadyVoted` | |
 | `TooEarly(availableAt)` | Possible from this date |
 | `TooLate` | The time is over |
-| `AlarmActive`, `NoAlarm`, `NotDue` | alarm already on, no alarm, not due yet |
+| `AlarmActive` | A problem is already proven. Withdrawals, new loans, exceptions and trades of the late position wait until it is cleared |
+| `NoAlarm`, `NotDue` | no alarm, not due yet |
 | `StalePrice(asset)`, `PriceTooLow(asset)` | The price of this asset is not usable now |
 | `NothingToProve` | Already done, or nothing was asked |
 | `NotEmpty` | The position still holds something |

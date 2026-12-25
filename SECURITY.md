@@ -1,10 +1,10 @@
 # Security
 
-Not audited by a professional firm. Do not use with real money. Two reviews were made by an independent AI agent that had not written the code.
+Not audited by a professional firm. Do not use with real money. Two reviews were made by AI agents that had not written the code. What each one found is fixed and tested, or listed below. The fixes of the second review were not reviewed again.
 
 ## Attacks already found and closed
 
-Each one has a test in `contracts/test/`, most of them in `Attacks.t.sol`. Do not reopen them while refactoring.
+Each one has a test in `contracts/test/`, almost all in `Attacks.t.sol`. Do not reopen them while refactoring.
 
 | Attack | Defence | Test |
 |---|---|---|
@@ -17,8 +17,12 @@ Each one has a test in `contracts/test/`, most of them in `Attacks.t.sol`. Do no
 | Old proof of a shortfall kept to start the clock at will | Proofs are only valid for a short time | `test_attack_old_proof_kept_for_later` |
 | Friendly lender overwrites the report of another | One report per lender | `test_attack_friendly_lender_overwrites_the_report` |
 | Tiny repayments delay a missed due date | The alarm follows the position until the claim is zero | `test_attack_tiny_repayments_delay_a_due_date` |
-| Junior lender buys an unpaid claim to skip the grace period | A purchase clears the alarm of the buyer | `test_attack_resale_does_not_skip_the_grace_period` |
+| Junior lender buys an unpaid claim to skip the grace period | A position with a proven alarm cannot be bought, sold, or used to buy | `test_attack_resale_does_not_skip_the_grace_period` |
 | Fund empties the vault once a junior default is proven | No withdrawal while a missed due date is proven | `test_attack_borrower_cannot_empty_the_vault_after_a_missed_due_date` |
+| Fund takes the value out through a friendly senior loan or an exception fee, once a junior default is proven | No new loan and no new exception while a missed due date is proven | `test_attack_no_new_senior_debt_after_a_missed_due_date` |
+| A resale, even one that moves nothing, clears a proven alarm and unlocks withdrawals | Same as for the grace period | `test_attack_a_failed_purchase_does_not_clear_the_alarm`, `test_attack_reselling_an_overdue_position_does_not_lose_the_lock` |
+| Outsider stops a position from closing, again and again | Releasing a reserve does not void the check | `test_attack_an_outsider_cannot_stop_a_position_from_closing` |
+| A price feed that disappears blocks repayments and the sale | Any unusable answer counts as a stopped feed | `test_a_feed_that_disappears_does_not_lock_the_vault` |
 | Default between two fee credits, so lenders of one rank are not treated equally | No default until every fee is credited. Anyone can finish | `test_attack_no_default_while_fees_are_credited` |
 | Single bidder takes everything for 1 | Minimum bid of 80, 60, 40, then 20% of market value | `test_attack_single_bidder_offers_almost_nothing` |
 | A late price feed brings that minimum to zero | It only falls below 20% after rounds that end with a stopped feed | `test_attack_a_late_feed_does_not_bring_the_minimum_to_zero` |
@@ -39,6 +43,7 @@ Each one has a test in `contracts/test/`, most of them in `Attacks.t.sol`. Do no
 - **The junior rank is not protected from self-lending.** The fund can lend to itself through friends at that rank, which dilutes honest junior claims. A junior lender should assume that its claim can recover little at default.
 - Interest is owed in full from the first day, and an exception fee is added to senior claims. Both rank before what remains for the next rank.
 - Until a missed due date is proven, the fund can withdraw whatever senior coverage allows. Nothing is kept for junior claims.
+- While a missed due date is proven, the vault takes no new loan, even to refinance the late one.
 - A sale needs one real buyer. With none, it goes on round after round, and nobody is paid.
 - If a price feed stops, no shortfall can be declared until it comes back. Missed due dates still work.
 - 1 USDC is counted as 1 USD.

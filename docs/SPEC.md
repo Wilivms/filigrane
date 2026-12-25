@@ -54,7 +54,7 @@ The libraries are linked, not upgradeable. They exist because one contract would
 - **Repayment.** Passes if the *remaining* senior claims are covered, reserve not counted. A borrower in a shortfall can therefore repay a loan that brings the vault back to coverage.
 - **Exception.** 1 to 10 points, with a public end date. All senior lenders with a live loan must agree, and there must be 4 of them. The fee is at most 1% of each claim per point.
 - **Default.** Two public proofs, separated by a grace period. The first one starts the clock, the second one opens the sale. The cause is a shortfall (reserve included) or a missed due date. The borrower can also ask for the second proof, to clear an alarm it has cured.
-- **Missed due date.** Once it is proven, the borrower cannot withdraw anything until it is cleared.
+- **Missed due date.** Once it is proven, nobody can withdraw, lend, ask for an exception, or trade the late position until it is cleared.
 - **Sale.** Sealed bids for all the collateral. 16 seats, shared equally between all lenders and renewed each round. Minimum of 80, 60, 40, then 20% of market value.
 - **Stopped feed.** For new risk, that asset counts for zero. No shortfall is declared on an old price. Repayments and the sale use the last valid price, and the minimum bid can go below 20%.
 - **Haircuts.** The first tier of each asset is what it was still worth at its worst within 48 hours, 99.9% of the time, since June 2021 (`research/backtest.py`), rounded down to 5 points. The next tiers are a judgement on market depth.
@@ -65,7 +65,7 @@ The libraries are linked, not upgradeable. They exist because one contract would
 |---|---|---|
 | HCU per transaction | 20,000,000 | 14,697,448 (`register`) |
 | HCU depth | 5,000,000 | 4,355,032 (`register`) |
-| Contract size | 24,576 bytes | 20,452 (`FiligraneFactory`) |
+| Contract size | 24,576 bytes | 20,502 (`FiligraneFactory`) |
 
 HCU are measured on every call of every test, and once with 8 lenders per rank and 16 bids (`test_limits_with_full_ranks_and_sixteen_bids`).
 
