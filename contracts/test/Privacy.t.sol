@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.27;
+
+import {externalEuint64} from "encrypted-types/EncryptedTypes.sol";
+import {IVaultErrors} from "../src/interfaces/IVaultErrors.sol";
+import {Vm} from "forge-std/Vm.sol";
+import "./utils/VaultTest.sol";
+
+/// @dev Who can decrypt what, read from the ACL contract and not from the code.
+contract PrivacyTest is VaultTest {
+    address[] internal people;
+    bytes32 internal publicZero;
+
+    function setUp() public override {
+        super.setUp();
+        // Never written: no outside loan yet.
+        (, euint64[3] memory untouched,,) = vault.books();
+        publicZero = euint64.unwrap(untouched[2]);
+        assertEq(plaintextOf(untouched[2]), 0);
+        people = [FUND, L1, L2, X1, X2, B1, OUTSIDER];
+        _lendAt(L1, 60 * M, 300, due);
+        _lendAt(L2, 50 * M, 500, due);
+        _registerAt(X1, 0, 50 * M, 400, due);
+        _registerAt(X2, 1, 20 * M, 600, due);
+        _addCash(5 * M);
+    }
+
+    /// @dev Exactly `readers` can decrypt this handle, among everyone, and it is not public.
+    /// @dev An amount never touched is the public constant zero. Zama gives that constant one shared handle, so it
+    ///      has every reader of every zero, and hides nothing. Any amount that has moved has its own handle.
+    function _onlyReaders(bytes32 handle, address[2] memory readers, string memory what) internal view {
+        assertTrue(handle != 0, what);
+        if (handle == publicZero) return;
+        assertFalse(_acl().isAllowedForDecryption(handle), what);
+        for (uint256 i; i < people.length; i++) {
+            bool expected = people[i] == readers[0] || people[i] == readers[1];
+            assertEq(_acl().persistAllowed(handle, people[i]), expected, what);
+        }
+        assertTrue(_acl().persistAllowed(handle, address(vault)), what); // needed to decrypt through the vault
+    }
+
+    function test_a_position_is_read_by_its_lender_and_the_borrower() public view {
+        address[4] memory who = [L1, L2, X1, X2];
+        for (uint256 i; i < 4; i++) {
+            Position memory p = vault.position(i < 2 ? Rank.Senior : Rank.Junior, who[i]);
+            assertTrue(euint64.unwrap(p.claim) != publicZero, "claims have moved");
+            _onlyReaders(euint64.unwrap(p.claim), [who[i], FUND], "claim");
+            if (i > 1) assertTrue(euint64.unwrap(p.reserve) != publicZero, "reserves have moved");
+            _onlyReaders(euint64.unwrap(p.reserve), [who[i], FUND], "reserve");
+            _onlyReaders(euint64.unwrap(p.outside), [address(0), address(0)], "outside");
+        }
+    }
+
+    function test_terms_are_read_by_their_lender_and_the_borrower() public view {
+        for (uint256 i; i < vault.termsCount(); i++) {
+            Terms memory t = vault.terms(i);
+            _onlyReaders(euint64.unwrap(t.interestBps), [t.lender, FUND], "interest");
+        }
+    }
+
+    function test_totals_are_read_by_the_borrower_only() public view {
+        (euint64[3] memory held, euint64[3] memory outside, euint64[3] memory debt, euint64 cure) = vault.books();
+        for (uint256 i; i < 3; i++) {
+            _onlyReaders(euint64.unwrap(held[i]), [FUND, address(0)], "collateral");
+            _onlyReaders(euint64.unwrap(outside[i]), [FUND, address(0)], "outside");
+            _onlyReaders(euint64.unwrap(debt[i]), [FUND, address(0)], "debt");
+        }
+        _onlyReaders(euint64.unwrap(cure), [FUND, address(0)], "cure");
+    }
+
+    /// Covers every kind of operation, refusals included.
+    function test_outcomes_are_read_by_the_two_sides_only() public {
+        _lend(L1, 500 * M);
+        _register(X1, 0, 900 * M);
+        _withdraw(0, 100 * M);
+        _withdrawCash(5 * M);
+        _repay(Rank.Senior, L1, M);
+        _repay(Rank.Junior, X1, ALL);
+        _release(X1);
+        _offer(X2, X3, 10 * M);
+        _buy(X3, X2, M, 0);
+        _setPrice(30);
+        assertTrue(_declareShortfall());
+        _invite(L1, B1);
+        _bid(B1, M);
+        bool[10] memory seen;
+        for (uint256 i; i < vault.operationsCount(); i++) {
+            Operation memory o = vault.operation(i);
+            seen[uint256(o.kind)] = true;
+            _onlyReaders(euint8.unwrap(o.outcome), [o.actor, o.counterparty], "outcome");
+            _onlyReaders(euint64.unwrap(o.amount), [o.actor, o.counterparty], "amount");
+        }
+        for (uint256 i; i < 10; i++) {
+            assertTrue(seen[i], "every kind");
+        }
+    }
+
+    function test_coverage_is_read_by_lenders_and_the_borrower() public {
+        _holds();
+        bytes32 h = ebool.unwrap(vault.coverage());
+        assertFalse(_acl().isAllowedForDecryption(h));
+        address[5] memory yes = [FUND, L1, L2, X1, X2];
+        for (uint256 i; i < 5; i++) {
+            assertTrue(_acl().persistAllowed(h, yes[i]));
+        }
+        assertFalse(_acl().persistAllowed(h, B1));
+        assertFalse(_acl().persistAllowed(h, OUTSIDER));
+    }
+
+    function test_votes_stay_secret_until_the_result() public {
+        _lend(L3, 10 * M);
+        _lend(L4, 10 * M);
+        _request(6, 100);
+        address[4] memory l = [L1, L2, L3, L4];
+        bytes32 fee = euint64.unwrap(vault.exception().feeBps);
+        for (uint256 i; i < 4; i++) {
+            assertTrue(_acl().persistAllowed(fee, l[i]));
+            _vote(l[i], 90);
+            bytes32 consent = ebool.unwrap(vault.exception().consent);
+            assertFalse(_acl().isAllowedForDecryption(consent));
+            assertFalse(_acl().persistAllowed(consent, FUND));
+            for (uint256 j; j < 4; j++) {
+                assertFalse(_acl().persistAllowed(consent, l[j]));
+            }
+        }
+        assertFalse(_acl().persistAllowed(fee, X1));
+        assertFalse(_acl().persistAllowed(fee, OUTSIDER));
+        assertTrue(_endVote());
+    }
+
+    function test_offer_is_read_by_its_two_sides() public {
+        _offer(X1, X2, 45 * M);
+        _onlyReaders(euint64.unwrap(vault.offerOf(X1).price), [X1, X2], "price");
+        // The seller shows its claim to the buyer it chose.
+        assertTrue(_acl().persistAllowed(euint64.unwrap(vault.position(Rank.Junior, X1).claim), X2));
+        assertFalse(_acl().persistAllowed(euint64.unwrap(vault.position(Rank.Junior, X1).claim), L1));
+    }
+
+    /// At default: collateral for invited bidders, totals for all, never a claim nor a losing bid.
+    function test_what_a_default_reveals() public {
+        _setPrice(30);
+        assertTrue(_declareShortfall());
+        _invite(L1, B1);
+        _invite(L1, B2);
+        (euint64[3] memory held,, euint64[3] memory debt,) = vault.books();
+        for (uint256 i; i < 3; i++) {
+            assertTrue(_acl().persistAllowed(euint64.unwrap(held[i]), B1));
+            assertFalse(_acl().persistAllowed(euint64.unwrap(held[i]), L2));
+            assertFalse(_acl().isAllowedForDecryption(euint64.unwrap(held[i])));
+            assertFalse(_acl().isAllowedForDecryption(euint64.unwrap(debt[i])));
+        }
+        _bid(B1, 80 * M);
+        _bid(B2, 85 * M);
+        _tallyBids();
+        for (uint256 i; i < 3; i++) {
+            assertTrue(_acl().isAllowedForDecryption(euint64.unwrap(debt[i])));
+        }
+        Bid memory b = vault.bidOf(1, B1);
+        _onlyReaders(euint64.unwrap(b.amount), [B1, address(0)], "bid");
+        _onlyReaders(ebool.unwrap(b.won), [B1, address(0)], "won");
+        _onlyReaders(euint64.unwrap(vault.position(Rank.Senior, L1).claim), [L1, FUND], "claim");
+    }
+
+    /// Two runs that differ only by secret amounts give the same status, the same events and the same clear data.
+    function test_a_refusal_looks_like_a_success() public {
+        uint256 id = _propose(Rank.Senior, L1, 0, due, 0);
+        uint256 snapshot = vm.snapshotState();
+        (uint256 n1, bytes32 t1) = _lendAndHashLogs(id, M);
+        vm.revertToState(snapshot);
+        (uint256 n2, bytes32 t2) = _lendAndHashLogs(id, 900 * M);
+        assertEq(n1, n2);
+        assertEq(t1, t2);
+    }
+
+    function _lendAndHashLogs(uint256 id, uint64 x) internal returns (uint256 n, bytes32 hash) {
+        (externalEuint64 h, bytes memory p) = _enc(L1, x);
+        vm.recordLogs();
+        vm.prank(L1);
+        vault.lend(id, h, p);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].emitter != address(vault) && logs[i].emitter != address(cash)) continue;
+            n++;
+            hash = keccak256(abi.encode(hash, logs[i].emitter, logs[i].topics[0], logs[i].data.length));
+        }
+    }
+}

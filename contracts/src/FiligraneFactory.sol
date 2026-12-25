@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.27;
+
+import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
+import {FiligraneVault} from "./FiligraneVault.sol";
+import {ASSETS, AssetConfig, Delays} from "./VaultTypes.sol";
+
+/// @title Creates one vault per borrower, all with the same public rules.
+/// @dev No owner and no setter: the assets, haircuts, price feeds and delays are fixed at deployment.
+contract FiligraneFactory {
+    error VaultExists(address vault);
+
+    event VaultCreated(address indexed borrower, address indexed vault);
+
+    IERC7984 public immutable cash;
+    mapping(address => address) public vaultOf;
+    address[] private _vaults;
+    AssetConfig[ASSETS] private _assets;
+    Delays private _delays;
+
+    constructor(IERC7984 cash_, AssetConfig[ASSETS] memory assets_, Delays memory delays_) {
+        cash = cash_;
+        for (uint256 i; i < ASSETS; i++) {
+            _assets[i] = assets_[i];
+        }
+        _delays = delays_;
+    }
+
+    /// @notice Creates the caller's vault.
+    function createVault() external returns (address vault) {
+        require(vaultOf[msg.sender] == address(0), VaultExists(vaultOf[msg.sender]));
+        vault = address(new FiligraneVault(msg.sender, cash, _assets, _delays));
+        vaultOf[msg.sender] = vault;
+        _vaults.push(vault);
+        emit VaultCreated(msg.sender, vault);
+    }
+
+    function vaults() external view returns (address[] memory) {
+        return _vaults;
+    }
+
+    function assets() external view returns (AssetConfig[ASSETS] memory) {
+        return _assets;
+    }
+
+    function delays() external view returns (Delays memory) {
+        return _delays;
+    }
+}
