@@ -283,7 +283,8 @@ async function load() {
     v.raw.exc = e.round === 0 ? null : { v: v.id, round: e.round, points: e.points || e.grantedPoints, fee: fee === undefined || e.feeBps === ZERO ? null : Number(fee) / 100, ends: e.voteEnds * 1000, voted: v.raw.voted, votes: e.votesCast, state: e.phase !== 0 ? "open" : e.grantedUntil * 1000 > now ? "yes" : "done" };
   }
   const inSale = vaults.filter((v) => v.state === "sale" || v.state === "tallied"), party = (v: Vault) => same(v.borrower, account) || !!v.raw.own?.[1] || v.raw.positions.some((p: any) => same(p.who, account));
-  const selling = inSale.findLast(party) ?? inSale.at(-1);
+  // Without a sale of their own, everyone sees the sale of the demo: one abandoned by a visitor must not hide it.
+  const selling = inSale.findLast(party) ?? inSale.find((v) => config.demo?.all.some((d) => same(d, v.id))) ?? inSale.at(-1);
   db.sale = null;
   if (selling) {
     const { sale, bidders, own: bid, books, prices } = selling.raw;
