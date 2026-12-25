@@ -19,6 +19,7 @@ import {
 import { mnemonicToAccount, type LocalAccount } from "viem/accounts";
 import { bscTestnet, foundry } from "viem/chains";
 import { ENV_FILE, path } from "./paths.js";
+import { seal } from "./seal.js";
 
 export type Handle = Hex;
 export const ZERO_HANDLE: Handle = `0x${"0".repeat(64)}`;
@@ -152,7 +153,8 @@ export class Actor {
   }
 
   /** Encrypts amounts for one contract. Only this actor can send them, and only to that contract. */
-  async encrypt(contractAddress: Address, ...values: bigint[]) {
+  async encrypt(contractAddress: Address, ...values: bigint[]): Promise<Hex[]> {
+    if (!local) return seal(rpcUrl, contractAddress, this.address, values);
     const { encryptedValues, inputProof } = await this.sdk.encrypt({
       values: values.map((value) => ({ value, type: "euint64" as const })),
       contractAddress,

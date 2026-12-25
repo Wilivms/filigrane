@@ -8,9 +8,11 @@
  * Nothing is kept in memory that matters: each task reads the chain and does what is missing. The program can
  * therefore stop at any point and start again.
  */
-import type { Address } from "viem";
-import { abi, Actor, archive, decryptPublic, deployment, events, now, vaultAbi, view, ZERO_HANDLE, type Handle } from "./chain.js";
+import { existsSync, readFileSync } from "node:fs";
+import type { Address, Hex } from "viem";
+import { abi, Actor, archive, chainId, decryptPublic, deployment, events, now, vaultAbi, view, ZERO_HANDLE, type Handle } from "./chain.js";
 import { log, Rank, State, type Position } from "./crank.js";
+import { path } from "./paths.js";
 import { approve, assetAbi, giveCash, giveGas } from "./supply.js";
 
 const factory = deployment.factories.demo;
@@ -44,6 +46,11 @@ const OVERLAP = 40;
 const VOTE_PATIENCE = 18_000;
 /** Part of the limit in use above which the fund adds collateral, in percent. */
 const FULL = 80n;
+
+/** The encrypted fee of each vote vault, made in advance by fees.ts. */
+export const FEES_FILE = path(`deployments/fees-${chainId}.json`);
+export const savedFees = (): Record<Address, Hex[]> => (existsSync(FEES_FILE) ? JSON.parse(readFileSync(FEES_FILE, "utf8")) : {});
+const fees = savedFees();
 
 interface LoanSpec {
   rank: Rank.Senior | Rank.Junior;
@@ -266,7 +273,7 @@ class DemoVault {
     if (state !== State.Open || e.phase !== 0 || time < e.voteEnds + voteCooldown) return false;
     if (seniorLoans < 4 || firstDue - time <= RENEW_BEFORE) return false; // left free for its renewal
     await giveGas(operator, this.fund);
-    const fee = await this.fund.encrypt(this.address, 100n);
+    const fee = (fees[this.address] ??= await this.fund.encrypt(this.address, 100n));
     await this.act(this.fund, "requestException", [5, time + 7 * DAY, ...fee], VOTE_PATIENCE);
     return true;
   }

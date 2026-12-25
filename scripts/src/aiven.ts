@@ -23,6 +23,8 @@ const need = (name: string) => {
 const project = need("AIVEN_PROJECT");
 const SERVICE = "filigrane-keep";
 const REPOSITORY = "Wilivms/filigrane";
+/** Given to one `deploy`, it renews the loans of the demo that end within this number of days. */
+const renew = process.env.RENEW_BEFORE_DAYS;
 const PLAN = "startup-20-512";
 const CLOUD = "google-europe-west1";
 const service = `/project/${project}/service/${SERVICE}`;
@@ -65,7 +67,10 @@ async function config() {
           commit_sha: pushedCommit(),
         },
         ports: [{ name: "http", port: 8080, protocol: "HTTP" }],
-        environment_variables: ["TESTNET_MNEMONIC", "CRANK_KEY"].map((key) => ({ key, value: need(key), kind: "secret" })),
+        environment_variables: [
+          ...["TESTNET_MNEMONIC", "CRANK_KEY"].map((key) => ({ key, value: need(key), kind: "secret" })),
+          ...(renew ? [{ key: "RENEW_BEFORE_DAYS", value: renew, kind: "variable" }] : []),
+        ],
         restart_policy: { condition: "any" },
       },
     };

@@ -12,6 +12,7 @@
  */
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { formatEther, parseEther, type Address } from "viem";
 import { Budget } from "./budget.js";
 import { chainId, client, count, network, sleep, spent } from "./chain.js";
@@ -47,6 +48,11 @@ const crank = crankActor();
 const ours = [...new Map([operator, crank, demoCrank, auctioneer].map((a) => [a.address, a])).values()];
 const lastSuccess: Record<string, number> = {};
 const okAt = new Map<string, number>();
+/** Time during which each thing was there, among the time it was watched. */
+const seen = new Map<string, { at: number; ok: number; all: number }>();
+/** Longest time during which the whole program did nothing. */
+const pauses = monitorEventLoopDelay({ resolution: 50 });
+pauses.enable();
 let checks: Check[] = [];
 let balance = 0n;
 let tap = { balance: 0n, day: 0, given: 0n };
@@ -58,7 +64,10 @@ const attacked = steps.filter((t) => ["lend above the limit", "same loan, now ac
 
 function set(check: Check) {
   checks = [...checks.filter((c) => c.name !== check.name), check];
-  if (check.ok || !okAt.has(check.name)) okAt.set(check.name, Date.now());
+  const now = Date.now();
+  if (check.ok || !okAt.has(check.name)) okAt.set(check.name, now);
+  const s = seen.get(check.name) ?? { at: now, ok: 0, all: 0 };
+  seen.set(check.name, { at: now, ok: s.ok + (check.ok ? now - s.at : 0), all: s.all + now - s.at });
 }
 
 async function repeat(name: string, pause: number, job: () => Promise<unknown>) {
@@ -90,6 +99,7 @@ function status() {
       ...(low ? [`the balance does not cover the next 24 hours: send tBNB to ${operator.address}`] : []),
     ],
     checks: Object.fromEntries(checks.map((c) => [c.name, c.ok])),
+    presentPercent: Object.fromEntries([...seen].filter(([, s]) => s.all > 0).map(([name, s]) => [name, Math.round((1000 * s.ok) / s.all) / 10])),
     balance: { address: operator.address, tBNB: formatEther(balance), nextDayNeeds: formatEther(need) },
     visitors: {
       vaults: visitorVaults,
@@ -98,7 +108,7 @@ function status() {
       testGas: { address: TAP, tBNB: formatEther(tap.balance), givenToday: formatEther(tap.given), dayLimit: formatEther(TAP_DAY) },
     },
     cost: { hours: Math.round(((Date.now() - started) / HOUR) * 100) / 100, tBNB: formatEther(spent.wei), transactions: spent.transactions },
-    node: { ...network, memoryMB: Math.round(process.memoryUsage().rss / 1e6) },
+    node: { ...network, memoryMB: Math.round(process.memoryUsage().rss / 1e6), longestPauseSeconds: Math.round(pauses.max / 1e8) / 10 },
     lastSuccess: Object.fromEntries(Object.entries(lastSuccess).map(([k, t]) => [k, new Date(t).toISOString()])),
   };
 }

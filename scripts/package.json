@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "scripts": {
     "keys": "tsx src/keys.ts",
@@ -12,9 +12,11 @@
     "keep": "tsx src/keep.ts",
     "story": "tsx src/story.ts",
     "seed": "tsx src/seed.ts",
+    "fees": "tsx src/fees.ts",
     "aiven": "tsx src/aiven.ts",
     "test:keep": "tsx src/test-keep.ts",
     "test:visitors": "tsx src/test-visitors.ts",
+    "test:encrypt": "tsx src/test-encrypt.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {
