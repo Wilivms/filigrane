@@ -284,7 +284,8 @@ library Loans {
 
     /// @notice Publishes one bit: is this position empty? Only its lender or the borrower can ask.
     /// @dev The position cannot be bought or sold while the proof is awaited, else two friends could void each check by
-    ///      a purchase of nothing. The same time passes before the next request, so nobody can stop a resale for ever.
+    ///      a purchase of nothing. The same time passes before the next request, whatever happens to the claim, so nobody can stop
+    ///      a resale for ever.
     function requestClose(VaultState storage s, Rank rank, address lender) external {
         Position storage p = s.positions[rank][lender];
         require(p.admitted, IVaultErrors.NotLender());
@@ -305,7 +306,7 @@ library Loans {
         Book.verify(ebool.unwrap(p.closeCheck), empty, proof);
         require(empty, IVaultErrors.NotEmpty());
         p.closeCheck = ebool.wrap(0);
-        p.closeAsked = 0;
+        (p.closeAsked, p.served) = (0, false);
         p.admitted = false;
         p.due = 0;
         if (rank == Rank.Junior) delete s.offers[lender];

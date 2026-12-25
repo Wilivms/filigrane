@@ -30,9 +30,9 @@ contract ReviewTest is VaultTest {
         _sellPart(FUND, 35 * M);
 
         uint256 resume = block.timestamp + 6 hours; // the time the vault was frozen
-        assertEq(vault.overdueFrom(Rank.Senior, L1), resume + 6 hours); // L2 is paid but still seated, and due before
-        assertEq(vault.overdueFrom(Rank.Senior, L3), resume + 12 hours);
-        vm.warp(resume + 6 hours);
+        assertEq(vault.overdueFrom(Rank.Senior, L1), resume); // L2 has been paid: it is still seated but does not count
+        assertEq(vault.overdueFrom(Rank.Senior, L3), resume + 6 hours);
+        vm.warp(resume);
         _fails(IVaultErrors.TooEarly.selector, L3, confirmSenior);
         _fails(IVaultErrors.TooEarly.selector, L4, confirmSenior);
         assertTrue(_confirmOverdue(Rank.Senior, L1)); // nobody could come before
@@ -177,7 +177,9 @@ contract ReviewTest is VaultTest {
         vm.warp(block.timestamp + 1 hours + 1);
         _fails(IVaultErrors.TooEarly.selector, FUND, ask);
         _send("buyPosition", X2, purchase);
-        _send("requestClose", FUND, ask); // a purchase starts again from zero
+        _fails(IVaultErrors.TooEarly.selector, FUND, ask);
+        vm.warp(block.timestamp + 1 hours);
+        _send("requestClose", FUND, ask);
     }
 
     function _buyData(address buyer, address seller) internal returns (bytes memory) {
@@ -186,6 +188,18 @@ contract ReviewTest is VaultTest {
         EncryptedInput memory e = encryptValues(v, address(vault), buyer);
         return
             abi.encodeCall(vault.buyPosition, (seller, e.externalEuint64At(0), e.externalEuint64At(1), e.inputProof()));
+    }
+
+    /// Each repayment, even of nothing, voids the check. It must not give the fund a new request at once.
+    function test_attack_the_fund_stops_a_resale_for_ever() public {
+        _register(X1, 0, 50 * M);
+        _offer(X1, X2, 40 * M);
+        bytes memory ask = abi.encodeCall(vault.requestClose, (Rank.Junior, X1));
+        _send("requestClose", FUND, ask);
+        vm.warp(block.timestamp + 50 minutes);
+        _repay(Rank.Junior, X1, 0);
+        _fails(IVaultErrors.TooEarly.selector, FUND, ask);
+        assertEq(_outcome(_buy(X2, X1, 40 * M, 40 * M)), DONE);
     }
 
     // ---------------------------------------------------------------- 5, 7, 9. verdicts
@@ -212,6 +226,48 @@ contract ReviewTest is VaultTest {
         vm.warp(block.timestamp + 2 days); // a dead feed cannot protect the fund for ever
         assertTrue(_confirmOverdue(Rank.Senior, L2));
         assertFalse(_inPart());
+    }
+
+    /// Same for a feed that answers nothing at all.
+    function test_attack_a_late_lender_waits_for_a_broken_feed() public {
+        _lendAt(L1, 100 * M, 0, due + 60 days);
+        _lend(L2, M);
+        vm.warp(due + 1 days);
+        _holds();
+        vm.etch(address(feeds[0]), "");
+        vm.etch(address(feeds[1]), "");
+        _fails(IVaultErrors.StalePrice.selector, L2, confirmSenior);
+        vm.warp(block.timestamp + 3 days + 1);
+        assertTrue(_confirmOverdue(Rank.Senior, L2));
+        assertFalse(_inPart());
+    }
+
+    function test_attack_a_feed_stops_during_a_partial_sale() public {
+        _lendAt(L1, 180 * M, 0, due + 60 days);
+        _lend(L2, M);
+        assertTrue(_declareOverdue(Rank.Senior, L2));
+        assertTrue(_inPart());
+        feeds[0].freeze(block.timestamp - 1 days);
+        _sellPart(L1, 35 * M); // the last price still counts for a time
+        assertEq(uint256(vault.state()), uint256(State.Open));
+    }
+
+    /// Friends due one minute before each other, and all before the honest lender: one day each at most.
+    function test_older_friends_delay_an_honest_lender_by_a_day_each() public {
+        address[3] memory friends = [L2, L3, L4];
+        for (uint256 i; i < 3; i++) {
+            _lendAt(friends[i], M, 0, uint40(due - 3 minutes + i * 1 minutes));
+        }
+        _lend(L1, 50 * M);
+        vm.warp(due + 1 days);
+        for (uint256 i; i < 3; i++) {
+            assertTrue(_confirmOverdue(Rank.Senior, friends[i]));
+            _tallyBids(); // nobody comes to the first round
+            _sellPart(FUND, 35 * M);
+            vm.warp(vault.overdueFrom(Rank.Senior, i < 2 ? friends[i + 1] : L1));
+        }
+        assertEq(block.timestamp, due + 4 days);
+        assertTrue(_confirmOverdue(Rank.Senior, L1));
     }
 
     function test_a_refused_shortfall_does_not_delay_a_missed_payment() public {

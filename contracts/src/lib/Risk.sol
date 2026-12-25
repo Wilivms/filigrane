@@ -12,7 +12,8 @@ import {ASSETS, MAX_COLLATERAL, Asset, AssetConfig, Position, Rank, VaultState} 
 enum StalePolicy {
     Revert, // a shortfall is never declared on an old price
     CountZero, // new risk is refused unless the other assets cover it
-    UseLast // repayments and the sale go on with the last known price
+    UseLast, // repayments and the sale go on with the last known price
+    UseRecent // the last price for a time, then zero: a partial sale does not become a full one for a short silence
 }
 
 /// @notice What must stay covered. `late` is the part of `debt` that no exception makes smaller, 0 if there is none.
@@ -53,6 +54,7 @@ library Risk {
         (uint128 price, bool fresh) = read(a);
         require(fresh, IVaultErrors.InvalidConfig());
         a.lastPrice = price;
+        a.lastSeen = uint40(block.timestamp);
     }
 
     // ---------------------------------------------------------------- prices
@@ -65,13 +67,13 @@ library Risk {
         fresh = age <= a.maxAge;
     }
 
-    /// @notice Did the feed stop less than `time` ago? False if it works, or if it answers nothing usable at all.
+    /// @notice Did the feed stop less than `time` ago?
     function justStopped(Asset storage a, uint256 time) internal view returns (bool) {
         (, uint256 age) = _latest(a);
         return age > a.maxAge && age <= uint256(a.maxAge) + time;
     }
 
-    /// @dev The age is the largest number if there is no usable answer.
+    /// @dev If there is no usable answer: the last price seen, and its age.
     function _latest(Asset storage a) private view returns (uint128 price, uint256 age) {
         // Called by hand: `try` would still revert on a feed without code or with a malformed answer.
         (bool ok, bytes memory data) = address(a.feed).staticcall(abi.encodeCall(IPriceFeed.latestRoundData, ()));
@@ -82,7 +84,8 @@ library Risk {
                 if (p > 0) return (uint128(Math.min(p, MAX_PRICE)), block.timestamp - updatedAt);
             }
         }
-        return (a.lastPrice, type(uint256).max);
+        // One second more than the limit at least: a price without a feed is never fresh.
+        return (a.lastPrice, Math.max(block.timestamp - a.lastSeen, uint256(a.maxAge) + 1));
     }
 
     function prices(VaultState storage s, StalePolicy policy) internal returns (uint128[ASSETS] memory p) {
@@ -90,10 +93,13 @@ library Risk {
             bool fresh;
             (p[i], fresh) = read(s.assets[i]);
             if (fresh) {
-                if (p[i] != s.assets[i].lastPrice) s.assets[i].lastPrice = p[i];
+                (s.assets[i].lastPrice, s.assets[i].lastSeen) = (p[i], uint40(block.timestamp));
             } else if (policy == StalePolicy.Revert) {
                 revert IVaultErrors.StalePrice(i);
-            } else if (policy == StalePolicy.CountZero) {
+            } else if (
+                policy == StalePolicy.CountZero
+                    || (policy == StalePolicy.UseRecent && !justStopped(s.assets[i], s.delays.alarmWindow))
+            ) {
                 p[i] = 0;
             }
         }

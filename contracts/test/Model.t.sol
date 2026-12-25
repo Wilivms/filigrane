@@ -17,6 +17,7 @@ contract ModelTest is VaultTest {
         bool open;
         uint8 asset;
         uint256 due;
+        bool served; // paid by a partial sale
     }
 
     struct Promise {
@@ -325,6 +326,7 @@ contract ModelTest is VaultTest {
         _offer(seller, buyer, cost);
         uint64 least = uint64(cost) * 9 / 10;
         bool fair = a.claim + a.reserve >= least;
+        b.served = a.served && (!b.open || b.served);
         (b.open, b.asset, b.due) = (true, a.asset, a.due);
         if (!_expect(11, _buy(buyer, seller, cost, least), fair, cost <= wallet[buyer])) return;
         wallet[buyer] -= cost;
@@ -465,7 +467,7 @@ contract ModelTest is VaultTest {
         uint256 turn = resume;
         for (uint256 k; k < 7; k++) {
             Loan storage l = loans[_lender(k)];
-            if (l.open && l.due < loans[who].due) turn += 6 hours;
+            if (l.open && !l.served && l.due < loans[who].due) turn += 6 hours;
         }
         return Math.max(from, turn);
     }
@@ -540,7 +542,7 @@ contract ModelTest is VaultTest {
         }
         wallet[winner] -= best;
         wallet[who] += claim;
-        loans[who].claim = 0;
+        (loans[who].claim, loans[who].served) = (0, true);
         if (r == Rank.Senior) seniorDebt -= claim;
         else juniorDebt -= claim;
         cure += best - claim;

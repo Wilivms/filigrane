@@ -98,6 +98,7 @@ struct Asset {
     uint128 numerator; // price = answer * numerator / denominator
     uint128 denominator;
     uint128 lastPrice; // last valid price, used when the feed stops
+    uint40 lastSeen; // date of the last fresh price
 }
 
 /// @notice Every delay of a vault, in seconds.
@@ -115,7 +116,8 @@ struct Position {
     bool admitted;
     uint8 asset; // junior only: asset financed by the outside loan
     uint40 due; // 0 when no loan is open
-    uint40 closeAsked; // last request to close it, 0 once the claim has changed
+    uint40 closeAsked; // last request to close it
+    bool served; // paid by a partial sale: it no longer counts in the turns of the late lenders
     euint64 claim; // principal + interest still owed
     euint64 reserve; // junior only: share of the reserve
     euint64 outside; // junior only: outside position financed, in asset units

@@ -96,7 +96,8 @@ library Defaults {
     /// @notice Earliest date at which this lender can ask for the verdict on its late claim. 0 if it has no loan.
     /// @dev After a partial sale, the borrower first gets back the time it was frozen. Then each lender has its turn, by due
     ///      date. Else friends of the borrower, late one after the other, could keep an honest lender out for ever. The
-    ///      turns come one after the other whether they are used or not, so a paid position left open blocks nobody.
+    ///      turns come one after the other whether they are used or not, so a position repaid but left open blocks nobody.
+    ///      Those paid by a partial sale do not count.
     function overdueFrom(VaultState storage s, Rank rank, address lender) public view returns (uint256 from) {
         uint256 due = s.positions[rank][lender].due;
         if (due == 0) return 0;
@@ -110,8 +111,8 @@ library Defaults {
     function _olderThan(VaultState storage s, Rank rank, uint256 due) private view returns (uint256 count) {
         address[] storage list = s.lenders[rank];
         for (uint256 i; i < list.length; i++) {
-            uint256 other = s.positions[rank][list[i]].due;
-            if (other != 0 && other < due) count++;
+            Position storage p = s.positions[rank][list[i]];
+            if (p.due != 0 && p.due < due && !p.served) count++;
         }
     }
 

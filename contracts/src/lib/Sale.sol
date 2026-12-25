@@ -200,6 +200,7 @@ library Sale {
             euint64 held = FHE.sub(s.collateral[i], s.lot[i]);
             Book.setCollateral(s, i, held, Risk.vaultWeight(s, i, held));
         }
+        p.served = true;
         delete s.watches; // the vault has just been found covered
         // The borrower could not repay anyone while the vault was frozen, so it gets that time back.
         s.resumeAt = uint40(block.timestamp + Math.min(block.timestamp - s.confirmingSince, s.delays.grace));

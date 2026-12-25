@@ -15,7 +15,7 @@ library Lots {
     uint64 private constant FIRST_MINIMUM = 80;
 
     /// @notice Picks the smallest lot whose minimum bid pays `p`, and tells if selling it would leave the others covered.
-    /// @dev An asset with a stopped feed counts for nothing: the answer is then more often the full sale.
+    /// @dev An asset whose feed is dead counts for nothing: the answer is then more often the full sale.
     function assess(VaultState storage s, Position storage p) external returns (ebool enough) {
         (euint128 market, euint128 weight) = _values(s);
         euint128 claim = FHE.mul(FHE.asEuint128(p.claim), UNIT);
@@ -61,7 +61,7 @@ library Lots {
     }
 
     function _values(VaultState storage s) private returns (euint128 market, euint128 weight) {
-        uint128[ASSETS] memory price = Risk.prices(s, StalePolicy.CountZero);
+        uint128[ASSETS] memory price = Risk.prices(s, StalePolicy.UseRecent);
         market = FHE.asEuint128(0);
         weight = market;
         for (uint256 i; i < ASSETS; i++) {
