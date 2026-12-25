@@ -3,7 +3,9 @@
  * private ones are decrypted by the account in use (a passkey or a wallet), and limits are computed from both at the live price.
  * Amounts given to the pages are in thousands of dollars; `null` means "this account cannot read it".
  */
-import { encryptWorker, net } from "./net"; // first: it replaces the fetch of the page
+import { encryptWorker, net, record } from "./net"; // first: it replaces the fetch of the page
+import { follow } from "./clock"; // then this: it gives the page the time of the chain
+import { isRefusal, relayerSaid, tryRival } from "./refusal";
 import { passkeyAccounts } from "./passkey";
 import { ZamaSDK } from "@zama-fhe/sdk";
 import { bscTestnet as zamaBscTestnet, hardhat as zamaLocal } from "@zama-fhe/sdk/chains";
@@ -73,6 +75,8 @@ interface Session {
   /** A handle always means the same value, so each one is decrypted once. */
   clear: Map<string, bigint>;
   refused: Set<string>;
+  /** Some amounts this account may read did not come out, for a technical reason. */
+  failed?: boolean;
 }
 let session: Session | null = null;
 let keys: { lender: Session; fund: Session; helpers: Session[] } | null = null;
@@ -104,6 +108,7 @@ function use(next: Session | null) {
   api.own = vaults.find((v) => same(v.borrower, account))?.id ?? null;
   db.cash.lender = db.cash.fund = null;
   db.payouts = db.forMe = [];
+  db.reading = null;
   // What the previous account could read must not show under the name of the next one, even for a moment.
   db.loans = db.loans.map((l: any) => ({ ...l, claim: null, reserve: null, declared: null, alarm: null, sale: null }));
   db.offers = db.offers.map((o: any) => ({ ...o, rate: null }));
@@ -144,6 +149,9 @@ async function viewAs(who: Role | Address | null) {
     const next = viewerOf(who as Role);
     viewing = { role: who as Role, address: next.address };
     use(next);
+    const v = vaults.find((x) => same(x.id, config.demo?.open));
+    // The page already knows this vault: its amounts show at once, and the next reading brings the rest.
+    if (v) { vaults = [v]; await arrange(next); return void refresh().catch(() => {}); }
   }
   await reread();
 }
@@ -204,32 +212,47 @@ async function share(to: Session, least: bigint) {
 }
 
 const tries = new Map<string, number>();
-/** Decrypts what this account may read. A handle it may not read stays null. */
+/** Decrypts what this account may read. A handle it may not read stays null. A failure is remembered, to be shown. */
 async function decrypt(items: { handle: string; contract: Address }[], s = session) {
   if (!s) return;
-  let wanted = items.filter((i) => i.handle !== ZERO && !s.clear.has(i.handle) && !s.refused.has(i.handle));
+  let wanted = items.filter((i, n) => i.handle !== ZERO && !s.clear.has(i.handle) && !s.refused.has(i.handle) && items.findIndex((x) => x.handle === i.handle) === n);
   if (s.reader) {
     const open = await Promise.all(wanted.map((i) => mayRead(s, i.contract)));
     wanted = wanted.filter((_, i) => open[i]);
   }
-  if (!wanted.length) return;
+  if (!wanted.length) return void (s.failed = false);
   const ask = async (list: typeof wanted) => {
     const asked = list.map((i) => ({ encryptedValue: i.handle as Hex, contractAddress: i.contract }));
-    const values = s.reader ? await s.sdk.decryption.delegatedDecryptValues(asked, s.address) : await s.sdk.decryption.decryptValues(asked);
+    const values = s.reader ? await s.sdk.decryption.delegatedDecryptValues(asked, s.address, { waitForPropagation: false }) : await s.sdk.decryption.decryptValues(asked);
     for (const i of list) s.clear.set(i.handle, BigInt(values[i.handle as Hex] as bigint | boolean));
   };
+  let failures = 0;
   try {
     await ask(wanted);
   } catch (error) {
-    if (/reject|denied/i.test(String((error as Error).message))) return void wanted.forEach((i) => s.refused.add(i.handle));
-    // One unreadable handle must not hide the others. A network error is not a refusal: it gets a few more chances.
-    for (const i of wanted)
-      await ask([i]).catch((e) => {
+    // The visitor closed the wallet: asking again and again would be rude. "Try again" asks once more.
+    if (/reject|denied by|user denied/i.test(String((error as Error).message)) && !isRefusal(error)) { wanted.forEach((i) => s.refused.add(i.handle)); s.failed = true; return; }
+    // One unreadable handle must not hide the others. After three failures in a row, the service is down: the next pass tries again.
+    for (const i of wanted) {
+      if (failures === 3) break;
+      await ask([i]).then(() => { failures = 0; }, (e) => {
+        if (!isRefusal(e)) return void failures++;
+        // A node may lag behind the transaction that gave the right.
         const n = (tries.get(i.handle) ?? 0) + 1;
         tries.set(i.handle, n);
-        if ((e as Error).name === "NotEntitledError" || n >= 5) s.refused.add(i.handle);
+        if (n >= 3) s.refused.add(i.handle);
       });
+    }
   }
+  s.failed = wanted.some((i) => !s.clear.has(i.handle) && !tries.has(i.handle));
+}
+/** Asks again for every amount that did not come out. */
+async function retry() {
+  const s = session;
+  if (!s) return;
+  s.refused.clear(); s.may.clear(); tries.clear();
+  await reread();
+  if (s.failed) throw new Error("The amounts still could not be decrypted. Try again in a minute.");
 }
 const value = (handle: string) => (handle === ZERO ? 0n : clear.get(handle));
 const dollars = (units?: bigint | null) => (units === undefined || units === null ? null : Number(units) / CASH / K);
@@ -238,7 +261,7 @@ const amount = (handle: string) => dollars(value(handle));
 // ---------------------------------------------------------------- reading
 
 interface Vault { id: Address; borrower: Address; state: (typeof VAULT_STATES)[number]; raw: any }
-const db: any = { loans: [], offers: [], ops: [], assets: ["BTC", "ETH", "BNB"], cash: { lender: null, fund: null }, exc: null, sale: null, past: null, forMe: [], payouts: [], votes: [], parts: [], vaults: 0, operations: 0, books: null, delays: {} };
+const db: any = { loans: [], offers: [], ops: [], assets: ["BTC", "ETH", "BNB"], cash: { lender: null, fund: null }, exc: null, sale: null, past: null, reading: null, forMe: [], payouts: [], votes: [], parts: [], vaults: 0, operations: 0, books: null, delays: {} };
 let vaults: Vault[] = [];
 let decimals: number[] = [];
 let rules: { tiers: bigint[]; ltv: number[]; floor: bigint }[] = [];
@@ -281,7 +304,7 @@ let running: Promise<void> | null = null;
 const refresh = () => (running ??= load().finally(() => (running = null)));
 
 async function load() {
-  const at = session;
+  const at = session, block = client.getBlock({ blockTag: "latest" }).then((b) => follow(b.timestamp));
   if (!rules.length) {
     const configs = await read<any[]>(factory.address, factoryAbi, "assets");
     rules = configs.map((a) => ({ tiers: a.tiers, ltv: a.ltv, floor: a.floor }));
@@ -290,7 +313,9 @@ async function load() {
     db.real = await read<any>(config.factories.standard.address, factoryAbi, "delays");
     db.ltv = rules.map((r) => r.ltv[0]);
   }
-  const all = await read<Address[]>(factory.address, factoryAbi, "vaults");
+  // An account of the demo is only shown in the vault it shares with visitors.
+  const shown = viewing?.role ? config.demo!.open : null;
+  const all = (await read<Address[]>(factory.address, factoryAbi, "vaults")).filter((v) => !shown || same(v, shown));
   // The vaults of the demo stay in the list, however many vaults visitors create.
   // The vaults of the demo and those of this account stay in the list, however many vaults visitors create.
   const me = account, older = all.slice(0, -MAX_VAULTS).filter((v) => !same(v, config.story.vault ?? null) && !config.demo?.all.some((d) => same(d, v)));
@@ -301,7 +326,14 @@ async function load() {
   db.shock = Number(await read<bigint>((await read<any[]>(factory.address, factoryAbi, "assets"))[0].feed, feedAbi, "shockBps")) / 100;
   db.price = feeds.map(([round, d]) => Number(round[1]) / 10 ** d);
 
+  await block;
   if (session !== at) return; // the account changed on the way: the next pass reads for the new one
+  if (!shown) db.vaults = all.length;
+  await arrange(at);
+}
+
+/** Decrypts what this account may read in the vaults, and prepares every figure of the page. */
+async function arrange(at: Session | null) {
   if (account) {
     const ask: { handle: string; contract: Address }[] = [];
     const me = (a: string) => same(a, account);
@@ -324,14 +356,15 @@ async function load() {
     await decrypt(ask, at);
     if (session !== at) return;
     db.cash.lender = db.cash.fund = amount(balance);
-  } else db.cash.lender = db.cash.fund = null;
+    // What the page may say about them: all of them, some, none, or nothing to read.
+    db.reading = !at!.failed ? (at!.clear.size ? "all" : "nothing") : at!.clear.size ? "some" : "none";
+  } else { db.cash.lender = db.cash.fund = null; db.reading = null; }
 
   const own = vaults.find((v) => same(v.borrower, account));
   const open = vaults.filter((v) => v.state === "open").sort((a, b) => b.raw.positions.length - a.raw.positions.length);
   api.own = own?.id ?? null;
   api.featured = (open.find((v) => same(v.id, config.demo?.open)) ?? open[0] ?? vaults.at(-1))?.id ?? null;
-  db.vaults = all.length;
-  db.operations = vaults.reduce((n, v) => n + Number(v.raw.opsCount), 0);
+  if (!viewing?.role) db.operations = vaults.reduce((n, v) => n + Number(v.raw.opsCount), 0);
   const now = Date.now();
   db.loans = vaults.filter((v) => v.state === "open" || v.state === "confirming" || (v.state !== "settled" && v.raw.lot?.[0])).flatMap((v) => v.raw.positions.filter((p: any) => p.due > 0).map((p: any) => ({ id: `${v.id}${p.rank}${p.who}`, v: v.id, who: p.who, rank: p.rank === 0 ? 1 : 2, claim: amount(p.claim), reserve: p.rank === 2 ? amount(p.reserve) : null, due: p.due * 1000, accepts: v.raw.accepts, declared: declarationOf(v, p.who), alarm: alarmOf(v, p), sale: p.offer && BigInt(p.offer.buyer) !== 0n ? { buyer: p.offer.buyer, price: amount(p.offer.price) } : null })));
   db.offers = vaults.filter((v) => v.state === "open").flatMap((v) => v.raw.terms.filter((t: any) => !t.used && t.due * 1000 > now).map((t: any) => { const rate = value(t.interestBps); return { id: `${v.id}${t.n}`, n: t.n, v: v.id, to: t.lender, accepts: v.raw.accepts, rank: t.rank === 0 ? 1 : 2, days: Math.max(1, Math.round((t.due * 1000 - now) / 864e5)), due: t.due * 1000, rate: rate === undefined ? null : Number(rate) / 100 }; }));
@@ -736,7 +769,7 @@ const api: any = {
   endAccess: (address: string, step: Step = () => {}) => access(address, "revokeDelegationForUserDecryption", step),
   /** End of the access of an address, in milliseconds. 0 if it has none. */
   accessOf: async (address: string) => { const end = await endOf(address, factory.cash); return end * 1000 > Date.now() ? end * 1000 : 0; },
-  viewAs, viewing: () => viewing, roles: () => (config.viewers && config.demo?.readers ? (["lenderA", "lenderB", "fund"] as Role[]) : []),
+  viewAs, retry, viewing: () => viewing && { ...viewing, back: !!before }, roles: () => (config.viewers && config.demo?.readers ? (["lenderA", "lenderB", "fund"] as Role[]) : []),
   /** What Lender A, Lender B or the fund reads in the vault of the home page, without changing the rest of the page. Real decryptions, no account. */
   async peek(role: Role) {
     const v = vaults.find((x) => x.id === config.demo?.open), s = viewerOf(role);
@@ -749,15 +782,35 @@ const api: any = {
     const lenders = positions.map((p: any) => { const rate = get(terms.find((t: any) => t.used && same(t.lender, p.who))?.interestBps ?? "?"); return { name: name(p.who), who: p.who, rank: p.rank === 0 ? 1 : 2, due: p.due * 1000, mine: me(p), claim: all || me(p) ? dollars(get(p.claim)) : null, rate: rate === undefined ? null : Number(rate) / 100, handle: p.claim }; }).sort((x: any, y: any) => (x.name < y.name ? -1 : 1));
     return { role, vault: v.id, fund: v.borrower, address: s.address, lenders, collateral: db.assets.map((asset: string, i: number) => { const units = all ? get(b[0][i]) : undefined; return { asset, held: units === undefined ? null : usd(i, units, prices[i][0]), handle: b[0][i] }; }), owed: all ? dollars(get(b[2][0])) : null, cash: all ? dollars(get(b[3])) : null };
   },
-  /** Really asks for the loan of a rival with the key of a reader. `said` is the refusal, or null if the amount came out. */
+  /**
+   * Really asks for the loan of a rival with the key of a reader. The same key opens its own loan first, and `own` is that
+   * amount: a refusal counts only then. On chain 97, the very same signed request is sent again with the other loan, and
+   * `said` is the answer of Zama's relayer. Null if the amount came out. Throws if the test could not be done.
+   */
   async tryAs(role: "lenderA" | "lenderB", handle: string) {
-    try {
-      await viewerOf(role).sdk.decryption.delegatedDecryptValues([{ encryptedValue: handle as Hex, contractAddress: config.demo!.open }], viewerOf(role).address);
-      return { said: null };
-    } catch (error) {
-      if (!/entitle|not allowed|not authorized|delegat|acl/i.test(`${(error as Error).name} ${(error as Error).message}`)) throw error; // the network failed, which proves nothing
-      return { said: (error as Error).name };
-    }
+    const s = viewerOf(role), id = config.demo!.open, fresh = open(s.signer, s.address).sdk.decryption; // nothing kept from before
+    const mine = vaults.find((v) => same(v.id, id))?.raw.positions.find((p: any) => same(p.who, s.address) && p.claim !== ZERO)?.claim as Hex | undefined;
+    if (same(mine, handle)) throw new Error("This is its own loan. Choose the loan of another lender.");
+    const ask = (h: string) => fresh.delegatedDecryptValues([{ encryptedValue: h as Hex, contractAddress: id }], s.address, { waitForPropagation: false });
+    let sent: { url: string; init: RequestInit } | undefined;
+    return tryRival(async () => {
+      if (!mine) return null;
+      const [values, requests] = await record(() => ask(mine));
+      sent = requests.find((q) => /delegated-user-decrypt$/.test(q.url) && String(q.init.body).toLowerCase().includes(mine.slice(2).toLowerCase()));
+      return dollars(values[mine] as bigint);
+    }, async () => {
+      if (local) { await ask(handle); return { said: null }; }
+      if (!sent) throw new Error("the first request was not seen");
+      const body = String(sent.init.body).replaceAll(new RegExp(mine!.slice(2), "gi"), handle.slice(2));
+      let answer = await fetch(sent.url, { ...sent.init, signal: undefined, body }), data: any = await answer.json();
+      const job = data?.result?.jobId;
+      for (let n = 0; job && answer.status === 202 && n < 20; n++) {
+        await new Promise((r) => setTimeout(r, 1_000));
+        answer = await fetch(`${sent.url}/${job}`);
+        data = await answer.json();
+      }
+      return relayerSaid(answer.status, data);
+    });
   },
   invite: (v: Address, who: string, step: Step) => { if (!/^0x[0-9a-fA-F]{40}$/.test(who)) throw new Error("Enter the bidder's address."); return plain(v, step, "inviteBidder", [who]); },
   /** Does the next public step of a vault that is frozen or for sale: the proof of a verdict, the end of a round, its result. */

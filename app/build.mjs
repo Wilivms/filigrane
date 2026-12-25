@@ -52,7 +52,18 @@ if (chainId === "97")
 mkdirSync(`${root}dist/zama`, { recursive: true });
 writeFileSync(`${root}dist/zama/files.json`, JSON.stringify(files));
 await build({ entryPoints: { encrypt: `${root}src/encrypt.ts` }, outdir: `${root}dist`, bundle: true, format: "esm", target: "es2022", minify: true, external: ["node:url"], logLevel: "warning" });
+/** Zama's SDK dates its permits with the clock of the visitor. It gets the time of the chain instead, see src/clock.ts. */
+let clocks = 0;
+const chainClock = {
+  name: "chain clock",
+  setup: (b) => b.onLoad({ filter: /node_modules\/@(zama-fhe|fhevm)\/.*\.js$/ }, ({ path }) => {
+    const code = readFileSync(path, "utf8"), found = code.split("Date.now()").length - 1;
+    clocks += found;
+    return found ? { contents: code.replaceAll("Date.now()", "globalThis.chainNow()"), loader: "js" } : undefined;
+  }),
+};
 await build({
+  plugins: [chainClock],
   entryPoints: { chain: `${root}src/chain.ts` },
   outdir: `${root}dist`,
   bundle: true,
@@ -63,3 +74,4 @@ await build({
   external: ["node:url"], // only reached outside a browser
   logLevel: "warning",
 });
+if (!clocks) throw new Error("The SDK no longer reads Date.now(): check how it dates its permits.");

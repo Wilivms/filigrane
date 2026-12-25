@@ -69,7 +69,18 @@ export async function routed(input: RequestInfo | URL, init?: RequestInit): Prom
   const through = await open();
   return count(ours ? "This site, to get test gas" : url.host, "nym", () => through(input instanceof Request ? input : url.href, init));
 }
-window.fetch = routed;
+window.fetch = async (input, init) => {
+  for (const list of taps) if (typeof init?.body === "string") list.push({ url: String(input instanceof Request ? input.url : input), init });
+  return routed(input, init);
+};
+export interface Sent { url: string; init: RequestInit }
+const taps = new Set<Sent[]>();
+/** Runs `work` and returns the requests with a body that the page sent meanwhile, so that one of them can be sent again. */
+export async function record<T>(work: () => Promise<T>): Promise<[T, Sent[]]> {
+  const list: Sent[] = [];
+  taps.add(list);
+  try { return [await work(), list]; } finally { taps.delete(list); }
+}
 
 /** The worker that encrypts has its own fetch. This one replaces it with a call to the door above. */
 export function encryptWorker(): Worker {
