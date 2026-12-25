@@ -29,8 +29,11 @@ const story = { vault: existsSync(storyFile) ? JSON.parse(readFileSync(storyFile
 // The vaults that scripts/src/seed.ts keeps alive for visitors.
 const demoFile = `${root}../deployments/demo-${chainId}.json`;
 const seeded = existsSync(demoFile) ? JSON.parse(readFileSync(demoFile, "utf8")) : null;
-const demo = seeded && { open: seeded.open, all: [seeded.open, seeded.calm, ...seeded.votes, seeded.sale] };
-writeFileSync(`${root}dist/deployment.json`, JSON.stringify({ chainId: Number(chainId), deploymentBlock, factories, story, demo }));
+const demo = seeded && { open: seeded.open, all: [seeded.open, seeded.calm, ...seeded.votes, seeded.sale], readers: seeded.readers };
+// Three keys that can only read this demo, so that a visitor sees real amounts with no account. Public on purpose.
+const viewersFile = `${root}../deployments/viewers-${chainId}.json`;
+const viewers = existsSync(viewersFile) ? JSON.parse(readFileSync(viewersFile, "utf8")).keys : null;
+writeFileSync(`${root}dist/deployment.json`, JSON.stringify({ chainId: Number(chainId), deploymentBlock, factories, story, demo, viewers }));
 // Zama's public key files, the same for everyone. The private connection uses these copies instead of loading 5 MB through
 // the mixnet. The library checks them against the chain. If they cannot be copied, they go through the mixnet.
 const files = {};
