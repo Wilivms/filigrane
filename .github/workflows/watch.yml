@@ -8,6 +8,7 @@ on:
 permissions: {}
 jobs:
   status:
+    if: vars.STATUS_URL != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
