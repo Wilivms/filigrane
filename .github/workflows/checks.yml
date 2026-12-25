@@ -23,6 +23,7 @@ jobs:
       - run: forge build --skip test --skip script
       - name: Our contracts are under 24,576 bytes
         run: |
+          shopt -s nullglob # a file with only types has no contract
           for source in $(find src -name '*.sol'); do
             for artifact in out/$(basename "$source")/*.json; do
               size=$(jq '(.deployedBytecode.object | length - 2) / 2 | floor' "$artifact")
