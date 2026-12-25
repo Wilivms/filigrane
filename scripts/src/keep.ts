@@ -95,14 +95,14 @@ void repeat("balance", 5 * MINUTE, async () => {
   await readBalance();
   if (crank.address !== operator.address) await giveGas(operator, crank, "0.01");
 });
-void repeat("crank", 8_000, () => crankAll(crank));
+let demo: Demo | undefined;
+void repeat("crank", 8_000, () => crankAll(crank, demo?.addresses().sale));
 setInterval(() => {
   if (Date.now() - (lastSuccess.crank ?? started) < STUCK) return;
   log("no successful pass for 15 minutes: restarting");
   process.exit(1);
 }, MINUTE);
 
-let demo: Demo | undefined;
 while (!demo) {
   demo = await Demo.load().catch((error: Error) => (log("load failed:", error.message.split("\n")[0]!), undefined));
   if (!demo) await sleep(10_000);
@@ -112,6 +112,7 @@ log("demo", JSON.stringify(found.addresses()));
 void repeat("vote", 5_000, async () => {
   if (balance > VOTES_FLOOR) await found.keepVote();
 });
+void repeat("round", 2_000, () => found.keepRound());
 void repeat("upkeep", 20_000, () => found.upkeep());
 void repeat("cover", HOUR, () => found.cover());
 void repeat("checks", 15_000, async () => (await found.checks()).forEach(set));

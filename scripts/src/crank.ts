@@ -61,8 +61,11 @@ export interface Step {
   hash: Hex;
 }
 
-/** Runs every step available on one vault. Returns what it did. */
-export async function crankVault(actor: Actor, vault: Address): Promise<Step[]> {
+/**
+ * Runs every step available on one vault. Returns what it did.
+ * `spare` is the time in seconds left to someone else to end a round of the sale first.
+ */
+export async function crankVault(actor: Actor, vault: Address, spare = 0): Promise<Step[]> {
   const done: Step[] = [];
   if (finished.has(vault)) return done;
   const get = <T>(name: string, args: unknown[] = []) => view<T>(vault, vaultAbi, name, args);
@@ -90,7 +93,7 @@ export async function crankVault(actor: Actor, vault: Address): Promise<Step[]> 
   if (state === State.ForSale || state === State.Tallied) {
     const [, endsAt, talliedAt, , proceeds] = await get<[number, number, number, bigint, Handle]>("sale");
     if (state === State.ForSale) {
-      if (time >= endsAt) await act("tallyBids");
+      if (time >= endsAt + spare) await act("tallyBids");
     } else if (time > talliedAt + proofWindow) {
       await act("restartSale");
     } else {
@@ -189,7 +192,7 @@ export async function crankVault(actor: Actor, vault: Address): Promise<Step[]> 
 }
 
 /** One pass over every vault of both factories. Fails only if no vault could be read. */
-export async function crankAll(actor: Actor) {
+export async function crankAll(actor: Actor, handled?: Address) {
   const factoryAbi = abi("FiligraneFactory");
   const { demo, standard } = deployment.factories;
   const lists = await Promise.all([demo, standard].map((f) => view<Address[]>(f.address, factoryAbi, "vaults")));
@@ -199,7 +202,7 @@ export async function crankAll(actor: Actor) {
   await Promise.all(
     vaults.map(async (vault) => {
       try {
-        for (const step of await crankVault(actor, vault)) log(vault, step.name, step.hash);
+        for (const step of await crankVault(actor, vault, vault === handled ? 60 : 0)) log(vault, step.name, step.hash);
       } catch (error) {
         // Someone else may have done the step first: the next pass reads the state again.
         failed++;

@@ -100,12 +100,13 @@ export class Actor {
     return [...encryptedValues, inputProof] as Hex[];
   }
 
-  async send(address: Address, contractAbi: Abi, functionName: string, args: unknown[] = []) {
+  /** `urgent` pays the usual price at once instead of waiting for a cheap validator. */
+  async send(address: Address, contractAbi: Abi, functionName: string, args: unknown[] = [], urgent = false) {
     const request = { address, abi: contractAbi, functionName, args, account: this.wallet.account } as const;
     const receipt = await this.submit(async () => {
       const estimate = await client.estimateContractGas(request as never);
       return (price) => this.wallet.writeContract({ ...request, chain, gas: (estimate * 13n) / 10n, ...price } as never);
-    });
+    }, urgent);
     if (receipt.status !== "success") throw new Error(`${functionName} reverted: ${receipt.transactionHash}`);
     return receipt;
   }
@@ -114,15 +115,15 @@ export class Actor {
     this.submit(async () => (price) => this.wallet.sendTransaction({ to, value, gas: 21_000n, ...price } as never));
 
   /** One transaction at a time per account. It is sent at the low price, then again at the usual one if it waits. */
-  private submit(prepare: () => Promise<(price: object) => Promise<Hex>>): Promise<TransactionReceipt> {
+  private submit(prepare: () => Promise<(price: object) => Promise<Hex>>, urgent = false): Promise<TransactionReceipt> {
     const run = async () => {
       const send = await prepare();
       const known = await client.getTransactionCount({ address: this.address });
       const nonce = Math.max(known, nextNonce.get(this.address) ?? 0); // a node may lag behind the last receipt
-      let raised = local;
+      let raised = local || urgent;
       const hashes = [
-        await (local
-          ? send({ nonce })
+        await (raised
+          ? send(local ? { nonce } : { nonce, gasPrice: USUAL_PRICE })
           : send({ nonce, gasPrice: LOW_PRICE }).catch(() => ((raised = true), send({ nonce, gasPrice: USUAL_PRICE })))),
       ];
       for (const start = Date.now(); ; await sleep(local ? 50 : 1_000)) {

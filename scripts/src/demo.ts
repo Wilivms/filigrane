@@ -340,6 +340,14 @@ export class Demo {
     for (const { v } of order) if (await v.ask(time)) return;
   }
 
+  /** Opens the next round as soon as one ends, so that the sale is almost never closed. */
+  async keepRound() {
+    const [time, state, [, endsAt]] = await Promise.all([now(), this.sale.state(), this.sale.get<[number, number]>("sale")]);
+    if (state !== State.ForSale || time < endsAt) return;
+    const receipt = await operator.send(this.sale.address, vaultAbi, "tallyBids", [], true);
+    log(this.sale.address, "tallyBids by operator", receipt.transactionHash);
+  }
+
   /** Loans, offers and the sale. */
   async upkeep() {
     if ((await this.sale.state()) === State.Settled) this.sale = await Demo.nextSale();
