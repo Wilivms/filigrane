@@ -114,6 +114,8 @@ npm run export -- 31337
 npm run story
 ```
 
+To fill the site on that node, `npm run seed` in `scripts`, then `npm ci && node build.mjs 31337` in `app`, and serve `app/dist`.
+
 On BSC testnet, `npm run keys` creates a test key in `.env` and prints the address to fund. `npm run seed` then fills the demo factory with an open vault, votes, offers and a sale, and can run again at any time. `npm run crank` does the steps that anyone can do, for every vault. `npm run keep` does both without end, see [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 | BSC testnet | |

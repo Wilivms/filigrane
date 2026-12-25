@@ -105,6 +105,9 @@ Each one has a test in `contracts/test/`. Do not reopen them while refactoring.
 
 - A lender or a fund can let another address decrypt what it can decrypt in one vault, and its cash balance, until a date. The right is given in the access control contract of the Zama Protocol. It gives no right to act.
 - The viewer keeps what it has already read. Ending the access stops new readings only.
-- The three viewer keys of the demo are public on purpose (`deployments/viewers-97.json`). They own nothing. `npm run test:viewers` checks that they cannot act and that the relayer refuses to show the viewer of Lender A the loan of Lender B.
+- The three viewer keys of the demo are public on purpose (`deployments/viewers-97.json`). They own nothing. `npm run test:viewers` checks that they cannot act. It also takes the signed request that has just opened the loan of Lender A, sends it to the relayer again with the loan of Lender B, and expects the label `not_allowed_on_host_acl`.
+
+- A refusal shown by the site counts only if the same key has just read its own loan and the answer comes from the access list. A service that is down is never shown as a refusal ([refusal.test.ts](app/test/refusal.test.ts)).
+- The page follows the time of the last block, because the relayer refuses a permit dated in the future. A node that lies about that time can stop the readings of its visitors, not see an amount.
 
 **Trust.** The confidentiality and the public results depend on the Zama Protocol (coprocessors and KMS). A silent KMS cannot lock a vault for good: every step that waits for a proof has a way out after `proofWindow`. The vault has no owner, no upgrade and no pause.

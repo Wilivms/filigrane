@@ -295,12 +295,14 @@ Errors from the tokens (`ERC7984UnauthorizedSpender`: `setOperator` is missing) 
 |---|---|
 | `roles()` | the views that exist: `["lenderA", "lenderB", "fund"]`, or an empty list |
 | `await peek(role)` | what that account reads in the demo vault, without changing the account in use: `vault`, `fund`, `address`, `collateral`, `owed`, `cash`, and `lenders`, each with `name`, `claim`, `rate`, `due` and the `handle` of its claim. `null` means encrypted for this role |
-| `await tryAs(role, handle)` | asks Zama's relayer to decrypt a handle as this role, and returns its real answer. Use it with the claim of a rival to show a refusal |
+| `await tryAs(role, handle)` | asks for the loan of a rival with the key of this role. Returns `{ said, own }`. `own` is its own loan, in thousands of dollars, opened by the same key in the same attempt. `said` is the refusal, or `null` if the amount came out. On chain 97, `said` is the label of Zama's relayer. **Throws if the test could not be done**: show that message, never a refusal |
 | `await viewAs(role)` | the whole site as that account, read-only. Every action answers that the visitor is only looking. `viewAs(null)` goes back |
 | `await viewAs(address)` | the same, as an account that gave access to the one in use |
-| `viewing()` | `null`, or `{ role, address }` |
+| `viewing()` | `null`, or `{ role, address, back }`. `back` is true if the visitor has an account to go back to |
+| `db.reading` | what was decrypted for the account in use: `"all"`, `"some"`, `"none"` (a failure), `"nothing"` (no amount to read), or `null` before the first reading. Write "real amounts" only for `"all"` |
+| `await retry()` | decrypts again what failed |
 | `await shareAccess(address, until, step)` | gives read-only access to what the account in use can read, until a date in milliseconds, at least one hour ahead |
 | `await endAccess(address, step)` | ends it |
 | `await accessOf(address)` | its end date, 0 if there is none |
 
-The vault to show is `Model.featured`. The keys of the three viewers are public on purpose, see `deployments/viewers-97.json`. The server renews their access.
+The vault to show is `Model.featured`. In the view of a role, it is the only one in the lists. `Date.now()` follows the time of the chain in the whole page. The keys of the three viewers are public on purpose, see `deployments/viewers-97.json`. The server renews their access.

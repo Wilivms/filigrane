@@ -7,4 +7,5 @@ Every figure comes from the chain. `src/chain.ts` reads the vaults, decrypts wha
 - `public/` holds the pages and the 3D note. They only know the interface of `chain.ts`.
 - `preview-model.js` is the same interface with sample figures, for a preview without a chain. The site never loads it.
 - `public/wall.js` draws the wall of deposit boxes: on the home page it shows one example vault, on the other pages one box for each operation read from the chain, open when the connected account can decrypt it. `art/` holds the Blender script that rendered the boxes.
+- `npm test` checks what counts as a refusal. `npm run test:page -- http://localhost:8123` opens the built site in Chrome with a wrong clock, a decryption service that is down and a passkey account.
 - The Attack page runs each attempt on the live contracts: a decryption request made with a throwaway key, and three calls simulated by the node (`eth_call`), so nothing is sent. Any answer other than the expected error is shown as such, never as a success.
