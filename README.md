@@ -8,29 +8,62 @@
 
 > **Status: live on BSC testnet.** Try it on [filigrane-nu.vercel.app](https://filigrane-nu.vercel.app). The contracts pass their tests and the whole story ran onchain. They are not audited by a professional firm.
 
-## The problem
+## The idea in 2 minutes
 
-A fund borrows from several lenders. Each holds its own slice of collateral, and none sees the full picture.
+A fund borrows from several lenders. Today, each lender holds its own slice of collateral and sees only that slice.
 
-- **Lenders get hurt.** Three Arrows Capital owed [$3.5B to 27 companies](https://www.theblock.co/post/158169/three-arrows-capital-3ac-creditors-list-3-5-billion-crypto-affidavits). Archegos cost its banks [about $10B](https://fortune.com/2021/07/29/credit-suisse-report-archegos-loss-bank-massive-culture-problem/).
-- **Borrowers get hurt too.** Each new loan needs its own slice of collateral. After a fall, the newest slice is short while the older ones still have room, so one lender seizes although the whole would hold. In our backtest, that happens to a fund with three separate lenders in **11.5%** of 30-day periods, against **9.1%** with one shared vault. The gain is real and modest: the vault protects against a badly placed slice, not against a crash.
+**That hurts both sides.**
 
-Sharing the data would fix this, but no lender wants to show its book to competitors.
+- **Lenders** discover the total debt when it is too late. Archegos cost its banks [about $10B](https://fortune.com/2021/07/29/credit-suisse-report-archegos-loss-bank-massive-culture-problem/). Three Arrows Capital owed [$3.5B to 27 companies](https://www.theblock.co/post/158169/three-arrows-capital-3ac-creditors-list-3-5-billion-crypto-affidavits).
+- **The fund** can lose collateral to one worried lender, even when all its collateral together would cover all its loans. In our backtest, a fund with three separate lenders faces a seizure in **11.5%** of 30-day periods, against **9.1%** with one shared vault. The gain is real and modest: it does not protect against a crash.
 
-## The solution
+Lenders could simply share their books. They won't, because they compete.
 
-All the collateral sits in one vault. The contract does the math on encrypted amounts.
+**Filigrane puts all the collateral in one vault and keeps every loan encrypted.** The contract adds up amounts that it cannot read, and answers one question: are the lenders covered? If a new loan would break that, no money moves.
 
-1. **Borrow.** Each loan has an encrypted interest and a due date. It goes through only if first-rank lenders stay covered. Otherwise, no money moves.
-2. **Declare outside debt.** An outside lender who registers a new loan gets second rank on the collateral. 20% of that loan stays in the vault as a safety reserve.
-3. **Ask for an exception.** The fund offers an encrypted fee to borrow up to about 11% more. Each lender secretly sets its minimum. Only yes or no comes out.
-4. **Miss a payment.** The vault sells an eighth, a quarter or half of the collateral, the smallest part that pays the late lender. Then it goes on, and no amount becomes public. If the others would not stay covered, everything is sold.
-5. **Survive a crash.** The reserve delays a forced sale. If it isn't enough, sealed bids open and the contract pays everyone in a fixed order.
+| What happens | What the vault does | What the public learns |
+|---|---|---|
+| The fund wants a loan | Lends only if first-rank lenders stay covered | That someone tried, not the amount or the answer |
+| It also borrows elsewhere | Each lender can declare that debt in secret and set a maximum. Above it, its next loan is refused | That a declaration exists |
+| It needs more room | Offers a secret fee. Each first-rank lender votes in secret, and one refusal is enough | Yes or no |
+| Prices fall | Tells only the fund and its first-rank lenders if the collateral is short. The fund has a grace period to fix it | Nothing until a lender asks for the proof |
+| One loan is late | Sells 1/8, 1/4 or 1/2 of the collateral, if that pays it and the others stay covered. Then it goes on | That a part was sold |
+| It cannot recover | Sells everything by sealed bids and pays in a fixed order: first rank, reserve, second rank, then the fund | The total paid to each rank |
 
-Two things stay quiet on purpose:
+A lender from outside the vault can also register its loan: it gets second rank on the collateral, and 20% of that loan stays inside as a safety reserve.
 
-- **An alarm is private first.** Only the fund and its first-rank lenders can read that the collateral is short. The public learns yes or no after a grace period, so the contract gives traders no early warning.
-- **Total debt can be tested without being shown.** If the fund agrees, each lender declares in secret what it lent elsewhere, and the most total debt it accepts. Above it, its next loan is refused. No rival sees the figures.
+## Try it in 2 minutes
+
+Open [filigrane-nu.vercel.app](https://filigrane-nu.vercel.app). This part needs no account, no wallet and no gas.
+
+1. **Be a lender.** On **Positions**, press **Look as Lender A**. Its loan is decrypted for you.
+2. **Be its rival.** Press **Look as its rival**. Same vault, another loan. Neither can read the other's.
+3. **Be the fund.** On **Borrow**, press **Look as the fund**. It sees its collateral and every loan it owes.
+4. **Try to cheat.** On **Attack**, press **Read a rival's loan**, then **Try to read it**. Further down, guess which of two real loans was refused: nothing onchain tells them apart.
+5. **Watch the market.** Press **Stop looking** on **Borrow** first. **Auctions** shows the sale in progress and past ones. **Activity** shows what anyone can read onchain.
+
+## Then test every feature
+
+Press **Lender** or **Fund** and create an account with a passkey. One passkey gives you both seats, and test money is free. Switch seats at the top of the page. Amounts are in thousands of dollars. Follow this order:
+
+| Feature | Seat and page | What to do |
+|---|---|---|
+| **Open a vault** | Fund, Borrow | **Create my vault**, then **Deposit** 100 of BTC |
+| **Get a loan** | Fund, Borrow, then Lender, Lend | **New loan offer** to yourself: first rank, 60 days. Switch seat and lend 10 |
+| **Refused loan** | Same | Send another offer and try to lend 200. Nothing moves, and only the two of you know |
+| **Private check** | Lender, Positions | **Check the coverage**. Only the fund and first-rank lenders read the answer |
+| **Secret debt limit** | Lender, Positions, Debt | Set the maximum to 5 and press **Declare in secret**. You already lent 10, so your next loan is refused. Then press **Remove it** |
+| **Secret vote** | Fund, Borrow, then Lender, Positions | **Ask for an exception**. The page adds three test lenders in one or two minutes. Ask the lenders, switch seat, give the last vote and press **Publish the result** |
+| **Late loan, partial sale** | Fund, Borrow, then Lender | Offer a second-rank loan of 4 minutes and lend 10. Wait for the due date and 3 more minutes. In Positions, Problem, press **Prove that it is unpaid** |
+| **Sealed auction** | Lender, Auctions | Invite yourself and bid. After 5 minutes, press **Publish it now** if the result is not there yet. The late loan is paid and the vault goes on |
+| **Full sale** | Same pages, with a new passkey | Deposit 100, then lend 60 in first rank for 4 minutes and leave it unpaid. A part would not be enough, so everything is sold. Collect your money in Positions |
+| **Read-only access** | Any seat, Activity | **Give a read-only access** to an auditor's address, until a date. It can read and never act |
+| **Resale of a loan** | Lender, Positions, Sell | Sell a second-rank loan at a secret price. The buyer must be another second-rank lender, so this one needs a second person |
+| **Hidden visitor** | Attack | **Find out who is looking**, then turn on the [private connection](docs/PRIVATE-CONNECTION.md) and look again |
+
+The waiting times are those of the demo. The standard vaults give the fund a full day. A normal wallet works too, with your own test gas.
+
+## Proof that it runs
 
 **Example** ([tested](contracts/test/Limits.t.sol), `test_readme_example`): five lenders share a vault and an outside lender adds 50. Prices drop 35%: the reserve holds and nothing is sold. Prices drop 50%: the vault sells, all five first-rank lenders are repaid in full, and the outside lender loses 45 of its 50. No lender ever saw another's loan.
 
@@ -54,16 +87,6 @@ Yes. Lenders would see each other's book, and traders could target the fund's li
 - **Onchain:** a loan and its claim are created in the same transaction, and nobody can renegotiate the payout order in a crisis. No agent sees everything.
 
 **Built with Zama:** ERC-7984 confidential tokens, `FHE.select` for all-or-nothing loans, `FHE.mulDiv` for encrypted fees, per-user decryption, and KMS-verified public results.
-
-## Try it alone, in a few minutes
-
-To look first, press **Look as the fund** or **Look as Lender A** on Borrow or Positions: real decryptions, with no account and no gas. To play, press **Lender** or **Fund** on the site and create an account with a passkey. There is nothing to install, and test money is included. One passkey gives two accounts, so one person can play the whole story:
-
-1. **Fund:** open a vault, deposit collateral, send an offer to your own lender account. Choose a term of a few minutes.
-2. **Lender:** accept it. Once the due date has passed, prove that it is unpaid, then bid. If the vault holds enough, only a part is sold and it goes on.
-3. **Vote:** with a loan that is not due yet, ask for an exception from the fund. The page adds three test lenders that vote yes. Your own vote is the last one: refuse, and see that the fund only learns "no".
-
-A normal wallet works too. The [Attack page](https://filigrane-nu.vercel.app/#attack) lets anyone try to break in. The [private connection](docs/PRIVATE-CONNECTION.md) also hides who is looking, through the Nym mixnet.
 
 ## What it does not solve
 
