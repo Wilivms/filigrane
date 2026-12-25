@@ -83,7 +83,18 @@ if (command === "status") {
   await api("POST", `/project/${project}/service`, body);
   console.log(`${SERVICE} created`);
 } else if (command === "deploy") {
-  await api("PUT", service, { user_config: await config() });
+  // The project has no room for a second node, so the old one stops before the new one starts: about two minutes.
+  const user_config = await config();
+  await api("PUT", service, { powered: false });
+  for (let n = 0; (await api("GET", service)).service.state !== "POWEROFF"; n++) {
+    if (n === 60) throw new Error("the service does not stop");
+    await new Promise((done) => setTimeout(done, 3_000));
+  }
+  try {
+    await api("PUT", service, { user_config });
+  } finally {
+    await api("PUT", service, { powered: true }); // never left off because of a refused change
+  }
   console.log(`${SERVICE} is moving to ${pushedCommit()}`);
 } else if (command === "power" && (argument === "on" || argument === "off")) {
   await api("PUT", service, { powered: argument === "on" });
