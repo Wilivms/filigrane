@@ -367,7 +367,8 @@ const unitsOf = (i: number, thousands: number) => BigInt(Math.round((thousands *
 (window as any).Model = api;
 const provider = ethereum();
 provider?.on?.("accountsChanged", (list: Address[]) => { use(list[0] ?? null); void refresh().catch(() => {}); });
-await refresh();
+// The pages need a first reading: a busy RPC must delay them, not leave an empty screen.
+while (!(await refresh().then(() => true, () => false))) await new Promise((r) => setTimeout(r, 2_000));
 setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, POLL);
 const script = document.createElement("script");
 script.src = "app.js";

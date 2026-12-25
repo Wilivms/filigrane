@@ -66,7 +66,9 @@ class Sheet {
 }
 const api = { warm: t => R.initTexture(t),  wake: (s = 1.4) => { awake = Math.max(awake, s); },  still, note: null, onframe: null, W: () => W, H: () => HH, ready: null, TEAR };
 const size = () => { W = document.documentElement.clientWidth; HH = innerHeight; dist = HH / 2 / Math.tan(cam.fov * Math.PI / 360); cam.aspect = W / HH; cam.position.z = dist; cam.near = dist * .2; cam.far = dist * 4; cam.updateProjectionMatrix(); R.setPixelRatio(ratio); R.setSize(W, HH, false); };
-const load = async n => { const b = await (await fetch(`img/${n}.webp`)).blob(), im = await createImageBitmap(b, { imageOrientation: 'flipY' }), t = new THREE.Texture(im); t.flipY = false; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = Math.min(4, R.capabilities.getMaxAnisotropy()); t.needsUpdate = true; tex[n] = t; };
+/* Chrome sometimes fails to read an image that is still being preloaded: ask once more, or the page never starts */
+const file = n => fetch(`img/${n}.webp`).then(r => r.blob());
+const load = async n => { const b = await file(n).catch(() => file(n)), im = await createImageBitmap(b, { imageOrientation: 'flipY' }), t = new THREE.Texture(im); t.flipY = false; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = Math.min(4, R.capabilities.getMaxAnisotropy()); t.needsUpdate = true; tex[n] = t; };
 /* pointer: tilts the sheet, and is the lamp when it passes over it */
 const M = { x: 0, y: 0, in: 0, seen: 0 }, ray = new THREE.Raycaster(), flat = new THREE.Plane(), hit = new THREE.Vector3(), lamp = { x: .118, y: .5, b: 0 }; api.lamp = lamp; api.pointer = M;
 addEventListener('pointermove', e => { M.x = e.clientX; M.y = e.clientY; M.seen = 1; awake = Math.max(awake, 1.1); }, { passive: true });
