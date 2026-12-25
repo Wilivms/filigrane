@@ -54,11 +54,7 @@ library Resale {
         require(from.admitted && to.admitted, IVaultErrors.NotLender());
         bool same = to.due == 0 || (to.due == from.due && to.asset == from.asset);
         require(same, IVaultErrors.DifferentTerms(to.due, to.asset));
-        // An alarm belongs to one claim. Moving it would skip a grace period, dropping it would unlock withdrawals, and
-        // the encrypted outcome of the purchase is not known here. So neither side may have one.
-        require(from.overdueSince == 0 && to.overdueSince == 0, IVaultErrors.AlarmActive());
-        Book.clearOverdue(s, from); // reports without a proof yet
-        Book.clearOverdue(s, to);
+        // The grace period runs from the due date, which follows the claim: a resale neither skips it nor restarts it.
         (to.due, to.asset) = (from.due, from.asset);
         // The buyer's own offer was priced for a smaller position.
         delete s.offers[msg.sender];

@@ -31,7 +31,7 @@ library Consent {
     {
         ExceptionState storage e = s.exception;
         require(e.phase == VotePhase.None, IVaultErrors.ExceptionInProgress());
-        Book.requireNoOverdue(s);
+        _requireNoLateJunior(s);
         require(points > 0 && points <= MAX_POINTS, IVaultErrors.InvalidPoints());
         address[] storage voters = s.lenders[Rank.Senior];
         require(voters.length >= MIN_VOTERS, IVaultErrors.NotEnoughLenders());
@@ -55,6 +55,15 @@ library Consent {
         e.feeBps = fee;
         e.consent = FHE.allowThis(FHE.asEbool(true));
         emit IVaultEvents.ExceptionRequested(e.round, points, voteEnds, until, fee);
+    }
+
+    /// @dev A fee and a lower threshold would both weaken a junior claim that should already be paid. The borrower closes
+    ///      the position first if it has been paid.
+    function _requireNoLateJunior(VaultState storage s) private view {
+        address[] storage list = s.lenders[Rank.Junior];
+        for (uint256 i; i < list.length; i++) {
+            require(!Book.pastDue(s.positions[Rank.Junior][list[i]]), IVaultErrors.LoanOverdue());
+        }
     }
 
     /// @notice A senior lender gives its secret minimum fee. Nobody can ever decrypt it.

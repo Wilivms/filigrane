@@ -2,17 +2,23 @@
 pragma solidity ^0.8.27;
 
 import {FHE, ebool, euint64, euint128, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {IVaultEvents} from "../interfaces/IVaultEvents.sol";
 import {Book} from "./Book.sol";
+import {Lots} from "./Lots.sol";
 import {Risk, StalePolicy} from "./Risk.sol";
-import {ASSETS, MAX_BIDS, Bid, Kind, Rank, State, VaultState} from "../VaultTypes.sol";
+import {ASSETS, MAX_BIDS, PARTIAL_ROUNDS, Bid, Kind, Position, Rank, State, VaultState} from "../VaultTypes.sol";
 
-/// @title Sealed-bid sale of the whole collateral, then payout by rank.
+/// @title Sealed-bid sale: of a part of the collateral to pay one late lender, or of all of it, with a payout by rank.
 library Sale {
     // ---------------------------------------------------------------- rounds
 
-    function open(VaultState storage s) internal {
+    function open(VaultState storage s, bool inPart) internal {
+        s.inPart = inPart;
+        s.discount = 0;
+        if (inPart) Lots.carve(s);
+        else s.lot = s.collateral;
         _startRound(s);
     }
 
@@ -20,10 +26,11 @@ library Sale {
         s.saleRound++;
         s.saleEnds = uint40(block.timestamp + s.delays.bidding);
         Book.setState(s, State.ForSale);
-        emit IVaultEvents.SaleRoundStarted(s.saleRound, minimumBidBps(s), s.saleEnds);
+        emit IVaultEvents.SaleRoundStarted(s.saleRound, minimumBidBps(s), s.saleEnds, s.inPart);
     }
 
     function _nextRound(VaultState storage s) private {
+        if (s.inPart && s.discount + 1 >= PARTIAL_ROUNDS) return open(s, false);
         if (s.discount < 3 || (s.discount < 16 && _anyFeedStopped(s))) s.discount++;
         _startRound(s);
     }
@@ -48,11 +55,14 @@ library Sale {
     // ---------------------------------------------------------------- bids
 
     /// @notice Any lender invites bidders to the current round. They can then read the collateral.
-    /// @dev Both ranks can invite: the junior lenders lose first if the sale has no honest bidder. The seats are shared
+    /// @dev In a partial sale the borrower can invite too: a bid pays the late claim in full, so nobody loses, and a late
+    ///      lender cannot provoke the full sale by inviting nobody. Both ranks can invite: the junior lenders lose first if the sale has no honest bidder. The seats are shared
     ///      equally and come back at each round, so friends of the borrower can neither fill them nor waste them.
     function invite(VaultState storage s, address bidder) external {
-        bool lender = s.positions[Rank.Senior][msg.sender].admitted || s.positions[Rank.Junior][msg.sender].admitted;
-        require(lender, IVaultErrors.NotLender());
+        bool allowed =
+            s.positions[Rank.Senior][msg.sender].admitted || s.positions[Rank.Junior][msg.sender].admitted
+            || (s.inPart && msg.sender == s.borrower);
+        require(allowed, IVaultErrors.NotLender());
         require(bidder != address(0) && bidder != address(this), IVaultErrors.InvalidAddress());
         uint32 round = s.saleRound;
         require(s.invitedIn[bidder] != round, IVaultErrors.AlreadyInvited());
@@ -60,7 +70,7 @@ library Sale {
         s.invitesUsed[round][msg.sender]++;
         s.invitedIn[bidder] = round;
         for (uint256 i; i < ASSETS; i++) {
-            FHE.allow(s.collateral[i], bidder);
+            FHE.allow(s.lot[i], bidder);
         }
         emit IVaultEvents.BidderInvited(msg.sender, bidder);
     }
@@ -68,10 +78,12 @@ library Sale {
     /// @dev Between 1, with 8 lenders in each rank, and MAX_BIDS. The lists cannot change during a sale.
     function invitesPerLender(VaultState storage s) public view returns (uint256) {
         uint256 count = s.lenders[Rank.Senior].length + s.lenders[Rank.Junior].length;
-        return count == 0 ? 0 : MAX_BIDS / count;
+        if (count == 0) return 0;
+        // The borrower has a part too in a partial sale: at most one bid more than MAX_BIDS.
+        return s.inPart ? Math.max(MAX_BIDS / (count + 1), 1) : MAX_BIDS / count;
     }
 
-    /// @notice One sealed bid per round, for all the collateral. The cash is taken now; a bid below the minimum takes
+    /// @notice One sealed bid per round, for the whole lot. The cash is taken now; a bid below the minimum takes
     ///         nothing, and only its bidder knows.
     function bid(VaultState storage s, externalEuint64 amount, bytes calldata proof) external returns (uint256) {
         require(s.invitedIn[msg.sender] == s.saleRound, IVaultErrors.NotInvited());
@@ -90,15 +102,22 @@ library Sale {
 
     function _aboveMinimum(VaultState storage s, euint64 x) private returns (ebool) {
         uint128[ASSETS] memory price = Risk.prices(s, StalePolicy.UseLast);
-        euint128 market = FHE.mul(FHE.asEuint128(s.collateral[0]), price[0]);
+        euint128 market = FHE.mul(FHE.asEuint128(s.lot[0]), price[0]);
         for (uint256 i = 1; i < ASSETS; i++) {
-            market = FHE.add(market, FHE.mul(FHE.asEuint128(s.collateral[i]), price[i]));
+            market = FHE.add(market, FHE.mul(FHE.asEuint128(s.lot[i]), price[i]));
         }
         euint128 offered = FHE.mul(FHE.asEuint128(x), uint128(Risk.PRICE_UNIT * 10_000));
-        return FHE.ge(offered, FHE.mul(market, uint128(minimumBidBps(s))));
+        ebool enough = FHE.ge(offered, FHE.mul(market, uint128(minimumBidBps(s))));
+        // All or nothing: a partial sale pays the late claim in full, or does not happen.
+        return s.inPart ? FHE.and(enough, FHE.ge(x, _late(s).claim)) : enough;
     }
 
-    /// @notice Ends the round: finds the best bid and publishes the proceeds and the total owed to each rank.
+    function _late(VaultState storage s) private view returns (Position storage) {
+        return s.positions[s.confirmingRank][s.confirmingLender];
+    }
+
+    /// @notice Ends the round and finds the best bid. A full sale publishes the proceeds and the total owed to each rank,
+    ///         a partial one only whether it succeeded.
     function tally(VaultState storage s) external {
         require(block.timestamp >= s.saleEnds, IVaultErrors.TooEarly(s.saleEnds));
         address[] storage list = s.bidders[s.saleRound];
@@ -107,10 +126,7 @@ library Sale {
             return;
         }
         mapping(address => Bid) storage bids = s.bids[s.saleRound];
-        euint64 best = bids[list[0]].amount;
-        for (uint256 i = 1; i < list.length; i++) {
-            best = FHE.max(best, bids[list[i]].amount);
-        }
+        euint64 best = _highest(bids, list);
         ebool taken = FHE.asEbool(false);
         for (uint256 i; i < list.length; i++) {
             Bid storage b = bids[list[i]];
@@ -118,15 +134,37 @@ library Sale {
             taken = FHE.or(taken, won);
             b.won = FHE.allow(FHE.allowThis(won), list[i]);
         }
+        s.talliedAt = uint40(block.timestamp);
+        Book.setState(s, State.Tallied);
+        if (s.inPart) {
+            s.proceeds = FHE.allowThis(best);
+            s.sold = FHE.makePubliclyDecryptable(FHE.and(FHE.gt(best, 0), Lots.covered(s, _late(s), best)));
+            emit IVaultEvents.PartialSaleTallied(s.saleRound, s.sold);
+            return;
+        }
         euint64 total = FHE.add(best, FHE.add(s.debt[uint256(Rank.Reserve)], s.cureCash));
         s.proceeds = FHE.allowThis(FHE.select(FHE.gt(best, 0), total, FHE.asEuint64(0)));
         FHE.makePubliclyDecryptable(s.proceeds);
         for (uint256 r; r < 3; r++) {
             FHE.makePubliclyDecryptable(s.debt[r]);
         }
-        s.talliedAt = uint40(block.timestamp);
-        Book.setState(s, State.Tallied);
         emit IVaultEvents.BidsTallied(s.saleRound, s.proceeds);
+    }
+
+    /// @dev Two by two, as in a tournament: with 17 bids the chain of operations is 5 long instead of 16.
+    function _highest(mapping(address => Bid) storage bids, address[] storage list) private returns (euint64) {
+        uint256 count = list.length;
+        euint64[] memory x = new euint64[](count);
+        for (uint256 i; i < count; i++) {
+            x[i] = bids[list[i]].amount;
+        }
+        for (; count > 1; count = (count + 1) / 2) {
+            for (uint256 i; i < count / 2; i++) {
+                x[i] = FHE.max(x[2 * i], x[2 * i + 1]);
+            }
+            if (count % 2 == 1) x[count / 2] = x[count - 1];
+        }
+        return x[0];
     }
 
     /// @notice Starts a new round at the same minimum if the proof never came. Every bid becomes refundable.
@@ -138,9 +176,36 @@ library Sale {
 
     // ---------------------------------------------------------------- payout
 
+    /// @notice Brings the KMS proof of a partial sale. The late lender is paid in full and the vault goes back to normal.
+    /// @dev What the best bid leaves stays in the vault as cash of the borrower. It counts as coverage, and leaves like
+    ///      any withdrawal, only if the others stay covered.
+    function settlePart(VaultState storage s, bool sold, bytes calldata proof) external {
+        require(s.inPart, IVaultErrors.NothingToProve());
+        Book.verify(ebool.unwrap(s.sold), sold, proof);
+        if (!sold) {
+            _nextRound(s);
+            return;
+        }
+        s.soldInPart[s.saleRound] = true;
+        s.soldLot[s.saleRound] = s.lot;
+        Position storage p = _late(s);
+        euint64 paid = Book.push(s.cash, s.confirmingLender, p.claim);
+        Book.setDebt(s, s.confirmingRank, FHE.sub(s.debt[uint256(s.confirmingRank)], paid));
+        Book.setClaim(s, p, s.confirmingLender, FHE.sub(p.claim, paid));
+        s.cureCash = Book.share(FHE.add(s.cureCash, FHE.sub(s.proceeds, paid)), s.borrower);
+        for (uint256 i; i < ASSETS; i++) {
+            euint64 held = FHE.sub(s.collateral[i], s.lot[i]);
+            Book.setCollateral(s, i, held, Risk.vaultWeight(s, i, held));
+        }
+        delete s.watches; // the vault has just been found covered
+        Book.setState(s, State.Open);
+        emit IVaultEvents.PartialSaleSettled(s.saleRound, s.confirmingLender);
+    }
+
     /// @notice Brings the KMS proof and shares the cash: senior, reserve, junior, then the borrower.
     /// @param owed Total owed by rank, in payout order.
     function settle(VaultState storage s, uint64 proceeds, uint64[3] calldata owed, bytes calldata proof) external {
+        require(!s.inPart, IVaultErrors.NothingToProve());
         bytes32[] memory handles = new bytes32[](4);
         handles[0] = euint64.unwrap(s.proceeds);
         for (uint256 r; r < 3; r++) {
@@ -178,20 +243,22 @@ library Sale {
 
     /// @notice Gives a bidder its refund, or the collateral if it won. Bids of a cancelled round are refunded.
     function settleBid(VaultState storage s, uint32 round, address bidder) external {
-        bool last = round == s.saleRound;
+        bool part = s.soldInPart[round];
+        bool last = round == s.saleRound && !part;
         require(!last || s.state == State.Settled, IVaultErrors.WrongState(s.state));
         Bid storage b = s.bids[round][bidder];
         require(b.placed && !b.settled, IVaultErrors.NothingToCollect());
         b.settled = true;
-        if (!last) {
+        if (!last && !part) {
             Book.push(s.cash, bidder, b.amount);
             emit IVaultEvents.BidSettled(round, bidder, ebool.wrap(0));
             return;
         }
+        euint64[ASSETS] storage lot = part ? s.soldLot[round] : s.lot;
         euint64 zero = FHE.asEuint64(0);
         Book.push(s.cash, bidder, FHE.select(b.won, zero, b.amount));
         for (uint256 i; i < ASSETS; i++) {
-            Book.push(s.assets[i].token, bidder, FHE.select(b.won, s.collateral[i], zero));
+            Book.push(s.assets[i].token, bidder, FHE.select(b.won, lot[i], zero));
         }
         emit IVaultEvents.BidSettled(round, bidder, b.won);
     }

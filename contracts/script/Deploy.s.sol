@@ -61,7 +61,8 @@ contract Deploy is Script {
             grace: 1 days,
             alarmWindow: 2 days,
             bidding: 6 hours,
-            proofWindow: 1 hours
+            proofWindow: 1 hours,
+            declaration: 30 days
         });
     }
 
@@ -72,7 +73,8 @@ contract Deploy is Script {
             grace: 3 minutes,
             alarmWindow: 1 days,
             bidding: 5 minutes,
-            proofWindow: 1 hours
+            proofWindow: 1 hours,
+            declaration: 1 days
         });
     }
 

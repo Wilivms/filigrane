@@ -29,6 +29,13 @@ uint64 constant RESERVE_DIVISOR = 5;
 uint64 constant MAX_COLLATERAL = 1 << 62;
 /// @dev Longest loan or exception.
 uint256 constant MAX_TERM = 365 days;
+/// @dev Answers of `checkCoverage` kept while a grace period runs. A new one is kept every third of that period, so one
+///      of the four is always at least one grace period old, however often the check is called.
+uint256 constant WATCHES = 4;
+/// @dev Rounds of a partial sale before the full sale.
+uint8 constant PARTIAL_ROUNDS = 2;
+/// @dev Largest debt a lender can declare. Keeps the total of 16 declarations inside 64 bits.
+uint64 constant MAX_DECLARED = 1e17;
 
 /// @notice Payout order at default, first to last. The borrower gets what remains.
 enum Rank {
@@ -95,22 +102,20 @@ struct Asset {
 struct Delays {
     uint32 vote; // time to vote on an exception
     uint32 voteCooldown; // between two exception requests
-    uint32 grace; // between a proven problem and the default
-    uint32 alarmWindow; // after the grace period, time to confirm a shortfall
+    uint32 grace; // between a problem and the default
+    uint32 alarmWindow; // after the grace period, time during which an old answer can still be used
     uint32 bidding; // length of a sale round
     uint32 proofWindow; // time to bring a KMS proof
+    uint32 declaration; // life of a declaration of outside debt
 }
 
 struct Position {
     bool admitted;
     uint8 asset; // junior only: asset financed by the outside loan
     uint40 due; // 0 when no loan is open
-    uint40 overdueSince; // start of the grace period, 0 if none
-    uint40 overdueReportedAt;
     euint64 claim; // principal + interest still owed
     euint64 reserve; // junior only: share of the reserve
     euint64 outside; // junior only: outside position financed, in asset units
-    ebool overdueCheck; // public once reported: is the claim unpaid?
     ebool closeCheck; // public once requested: is the position empty?
 }
 
@@ -149,9 +154,17 @@ struct ExceptionState {
     ebool consent;
 }
 
-struct ShortfallReport {
+/// @notice One answer of `checkCoverage`: short at that time, and at every check since. Nobody can decrypt it.
+struct Watch {
     uint40 at;
     ebool short;
+}
+
+/// @notice What a lender says it lent to this borrower outside the vault.
+struct Declaration {
+    uint40 until; // 0 if none
+    euint64 debt; // readable by its lender and by the borrower
+    euint64 maximum; // most total debt this lender accepts, readable by nobody else
 }
 
 struct Offer {
@@ -170,12 +183,12 @@ struct VaultState {
     IERC7984 cash;
     address borrower;
     State state;
-    uint40 alarmAt; // proven shortfall, 0 if none
     uint40 confirmingSince;
-    address confirmingLender; // zero when a shortfall is being confirmed
-    Rank confirmingRank;
+    address confirmingLender; // the lender who asked for the verdict
+    Rank confirmingRank; // of the late claim, if the cause is a missed due date
     uint32 loanCount;
-    uint32 overdueAlarms; // proven missed due dates not cleared yet: withdrawals wait
+    uint8 lastWatch;
+    bool declaring; // did the borrower accept declarations of outside debt?
     Delays delays;
     Asset[ASSETS] assets;
     // Encrypted books
@@ -187,12 +200,16 @@ struct VaultState {
     euint64[3] debt; // by rank; debt[Reserve] is also the reserve cash held
     ebool coverage; // last private check
     ebool verdict; // public: is the vault in default?
+    ebool partly; // public: is a partial sale enough?
+    Watch[WATCHES] watches;
+    euint64 declared; // total of the declarations
     // People
     mapping(Rank => address[]) lenders;
     mapping(Rank => mapping(address => Position)) positions;
     Terms[] terms;
     Operation[] operations;
-    mapping(address => ShortfallReport) reports;
+    mapping(address => uint40) refusedAt; // last time a lender asked for a verdict and the answer was no
+    mapping(address => Declaration) declarations;
     mapping(address => Offer) offers;
     // Exception
     ExceptionState exception;
@@ -200,16 +217,23 @@ struct VaultState {
     // Sale
     uint32 saleRound;
     uint8 discount; // failed rounds, lowers the minimum bid
+    bool inPart; // only a part of the collateral is for sale
     uint40 saleEnds;
     uint40 talliedAt;
     bool surplusPaid;
     uint64 surplus;
-    euint64 proceeds;
+    ebool eighth; // is 1/8 of the collateral enough?
+    ebool quarter; // is 1/4 enough? If neither, the lot is a half
+    euint64[ASSETS] lot; // what the current sale sells
+    euint64 proceeds; // public in a full sale, the best bid of a partial one stays secret
+    ebool sold; // public: did a partial sale succeed?
     uint64[3] owed;
     uint64[3] paid;
     mapping(address => uint32) invitedIn; // last round the bidder was invited to
     mapping(uint32 => mapping(address => uint8)) invitesUsed;
     mapping(uint32 => address[]) bidders;
     mapping(uint32 => mapping(address => Bid)) bids;
+    mapping(uint32 => bool) soldInPart;
+    mapping(uint32 => euint64[ASSETS]) soldLot; // for the winner of a partial sale
     mapping(Rank => mapping(address => bool)) collected;
 }

@@ -5,6 +5,7 @@ import {FHE, ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol"
 import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {IVaultEvents} from "../interfaces/IVaultEvents.sol";
 import {Book} from "./Book.sol";
+import {Declarations} from "./Declarations.sol";
 import {Risk, StalePolicy} from "./Risk.sol";
 import {
     ASSETS,
@@ -85,7 +86,6 @@ library Loans {
         private
         returns (Position storage p, euint64 interestBps, uint8 asset)
     {
-        Book.requireNoOverdue(s);
         require(termsId < s.terms.length, IVaultErrors.TermsUnavailable());
         Terms storage t = s.terms[termsId];
         require(!t.used && t.lender == msg.sender && t.rank == rank, IVaultErrors.TermsUnavailable());
@@ -136,8 +136,8 @@ library Loans {
     }
 
     function _coversMore(VaultState storage s, euint64 newDebt) private returns (ebool) {
-        euint64 debt = FHE.add(s.debt[uint256(Rank.Senior)], newDebt);
-        return Risk.coversNow(s, StalePolicy.CountZero, s.cureCash, debt);
+        ebool covered = Risk.coversNow(s, StalePolicy.CountZero, s.cureCash, FHE.add(Risk.toCover(s), newDebt));
+        return Declarations.within(s, covered, newDebt);
     }
 
     /// @dev Adds the caller's new claim to its position and to the total of its rank.
@@ -224,7 +224,8 @@ library Loans {
         (r.outsideWeight, r.weight) = Risk.weights(a, r.outside, s.collateral[i]);
         euint64[ASSETS] memory w = s.weight;
         w[i] = r.weight;
-        r.covered = Risk.covers(s, w, price, s.cureCash, s.debt[uint256(Rank.Senior)], i);
+        r.covered = Risk.covers(s, w, price, s.cureCash, Risk.toCover(s), i);
+        r.covered = Declarations.within(s, r.covered, r.amount); // a little more than the claim it creates
     }
 
     // ---------------------------------------------------------------- repayment
@@ -298,7 +299,6 @@ library Loans {
         p.closeCheck = ebool.wrap(0);
         p.admitted = false;
         p.due = 0;
-        Book.clearOverdue(s, p);
         if (rank == Rank.Junior) delete s.offers[lender];
         address[] storage list = s.lenders[rank];
         for (uint256 i; i < list.length; i++) {
@@ -308,6 +308,7 @@ library Loans {
                 break;
             }
         }
+        Declarations.leave(s, lender);
         emit IVaultEvents.PositionClosed(rank, lender);
     }
 }

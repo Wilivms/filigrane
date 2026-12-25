@@ -15,17 +15,20 @@ library Setup {
         address borrower,
         IERC7984 cash,
         AssetConfig[ASSETS] memory assets,
-        Delays memory delays
+        Delays memory delays,
+        bool declaring
     ) external {
         require(borrower != address(0) && address(cash) != address(0), IVaultErrors.InvalidConfig());
         require(
             delays.vote > 0 && delays.grace > 0 && delays.alarmWindow > 0 && delays.bidding > 0
-                && delays.proofWindow > 0,
+                && delays.proofWindow > 0 && delays.declaration > 0,
             IVaultErrors.InvalidConfig()
         );
         s.borrower = borrower;
         s.cash = cash;
         s.delays = delays;
+        s.declaring = declaring;
+        s.declared = Book.zero();
         for (uint256 i; i < ASSETS; i++) {
             require(assets[i].token != cash, IVaultErrors.InvalidConfig());
             for (uint256 j; j < i; j++) {

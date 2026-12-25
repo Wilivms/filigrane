@@ -29,8 +29,9 @@ interface IVaultErrors {
     error TooEarly(uint256 availableAt);
     error TooLate();
     error NothingToProve();
-    error AlarmActive();
     error NoAlarm();
+    error LoanOverdue();
+    error NotAccepted();
     error NotDue();
     error NotEmpty();
     error AlreadyInvited();

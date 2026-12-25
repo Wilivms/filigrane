@@ -5,7 +5,8 @@ import {FHE, ebool, euint64, euint128} from "@fhevm/solidity/lib/FHE.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {IPriceFeed} from "../interfaces/IPriceFeed.sol";
-import {ASSETS, MAX_COLLATERAL, Asset, AssetConfig, Rank, VaultState} from "../VaultTypes.sol";
+import {Book} from "./Book.sol";
+import {ASSETS, MAX_COLLATERAL, Asset, AssetConfig, Position, Rank, VaultState} from "../VaultTypes.sol";
 
 /// @notice What to do with an asset whose price feed has stopped.
 enum StalePolicy {
@@ -144,6 +145,17 @@ library Risk {
     function holds(VaultState storage s) internal returns (ebool) {
         euint64 cash = FHE.add(s.cureCash, s.debt[uint256(Rank.Reserve)]);
         return coversNow(s, StalePolicy.Revert, cash, s.debt[uint256(Rank.Senior)]);
+    }
+
+    /// @notice What must stay covered when value leaves the vault or when a debt is added: senior claims, and junior
+    ///         claims past their due date. From that date on, nothing else would keep the collateral for them.
+    function toCover(VaultState storage s) internal returns (euint64 debt) {
+        debt = s.debt[uint256(Rank.Senior)];
+        address[] storage list = s.lenders[Rank.Junior];
+        for (uint256 i; i < list.length; i++) {
+            Position storage p = s.positions[Rank.Junior][list[i]];
+            if (Book.pastDue(p)) debt = FHE.add(debt, p.claim);
+        }
     }
 
     /// @notice Points of the exception in force.

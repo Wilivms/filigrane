@@ -8,6 +8,7 @@ import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/Reentrancy
 import {IVaultErrors} from "./interfaces/IVaultErrors.sol";
 import {IVaultEvents} from "./interfaces/IVaultEvents.sol";
 import {Consent} from "./lib/Consent.sol";
+import {Declarations} from "./lib/Declarations.sol";
 import {Defaults} from "./lib/Defaults.sol";
 import {Loans} from "./lib/Loans.sol";
 import {Resale} from "./lib/Resale.sol";
@@ -20,16 +21,18 @@ import {
     Asset,
     AssetConfig,
     Bid,
+    Declaration,
     Delays,
     ExceptionState,
     Offer,
     Operation,
     Position,
     Rank,
-    ShortfallReport,
     State,
     Terms,
-    VaultState
+    VaultState,
+    WATCHES,
+    Watch
 } from "./VaultTypes.sol";
 
 /// @title Filigrane vault: one borrower, one encrypted pot of collateral, rival lenders who never see each other.
@@ -49,8 +52,14 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         _;
     }
 
-    constructor(address borrower_, IERC7984 cash_, AssetConfig[ASSETS] memory assets_, Delays memory delays_) {
-        Setup.init(_s, borrower_, cash_, assets_, delays_);
+    constructor(
+        address borrower_,
+        IERC7984 cash_,
+        AssetConfig[ASSETS] memory assets_,
+        Delays memory delays_,
+        bool declaring
+    ) {
+        Setup.init(_s, borrower_, cash_, assets_, delays_, declaring);
     }
 
     // ================================================================ borrower
@@ -184,23 +193,31 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         return Resale.buy(_s, seller, maxPrice, minClaim, proof);
     }
 
-    function reportShortfall() external inState(State.Open) {
-        Defaults.reportShortfall(_s);
+    /// @notice Declares, encrypted, what the caller lent to this borrower outside the vault, and the most total debt with
+    ///         which it still lends. Replaces the last declaration.
+    function declareDebt(externalEuint64 debt, externalEuint64 maximum, bytes calldata proof)
+        external
+        inState(State.Open)
+    {
+        Declarations.declare(_s, debt, maximum, proof);
     }
 
+    /// @notice Its lender at any time, anyone once it has expired.
+    function removeDeclaration(address lender) external inState(State.Open) {
+        Declarations.remove(_s, lender);
+    }
+
+    /// @notice A senior lender asks for the public verdict. Needs an answer of `checkCoverage` one grace period old.
     function confirmShortfall() external inState(State.Open) {
         Defaults.confirmShortfall(_s);
     }
 
-    function reportOverdue(Rank rank) external inState(State.Open) {
-        Defaults.reportOverdue(_s, rank);
+    /// @notice The caller asks for the public verdict on its own claim, a grace period after its due date.
+    function confirmOverdue(Rank rank) external inState(State.Open) {
+        Defaults.confirmOverdue(_s, rank);
     }
 
-    /// @notice Second proof of a missed due date. The borrower can also ask, to clear an alarm it has paid.
-    function confirmOverdue(Rank rank, address lender) external inState(State.Open) {
-        Defaults.confirmOverdue(_s, rank, lender);
-    }
-
+    /// @notice Any lender, and the borrower during a partial sale.
     function inviteBidder(address bidder) external inState(State.ForSale) {
         Sale.invite(_s, bidder);
     }
@@ -227,6 +244,7 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
 
     // ================================================================ cranks: anyone can call these
 
+    /// @notice Keeps an encrypted answer: are senior claims covered? Meant to be called often, whatever the answer.
     function checkCoverage() external inState(State.Open) {
         Defaults.check(_s);
     }
@@ -260,16 +278,9 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         Consent.abandon(_s);
     }
 
-    function proveShortfall(address reporter, bool short, bytes calldata proof) external inState(State.Open) {
-        Defaults.proveShortfall(_s, reporter, short, proof);
-    }
-
-    function proveOverdue(Rank rank, address lender, bool unpaid, bytes calldata proof) external inState(State.Open) {
-        Defaults.proveOverdue(_s, rank, lender, unpaid, proof);
-    }
-
-    function resolveVerdict(bool inDefault, bytes calldata proof) external inState(State.Confirming) {
-        Defaults.resolve(_s, inDefault, proof);
+    /// @param inPart Is a partial sale enough? The proof covers both answers.
+    function resolveVerdict(bool inDefault, bool inPart, bytes calldata proof) external inState(State.Confirming) {
+        Defaults.resolve(_s, inDefault, inPart, proof);
     }
 
     function unfreeze() external inState(State.Confirming) {
@@ -286,6 +297,10 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         inState(State.Tallied)
     {
         Sale.settle(_s, proceeds, owed, proof);
+    }
+
+    function settlePartialSale(bool sold, bytes calldata proof) external nonReentrant inState(State.Tallied) {
+        Sale.settlePart(_s, sold, proof);
     }
 
     function restartSale() external inState(State.Tallied) {
@@ -325,7 +340,7 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         return 100 - Risk.points(_s);
     }
 
-    /// @notice Encrypted books. Only the borrower can decrypt them, plus invited bidders for `collateral`.
+    /// @notice Encrypted books. Only the borrower can decrypt them, plus the bidders invited to a full sale for `collateral`.
     function books()
         external
         view
@@ -339,7 +354,7 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         return (_s.collateral, _s.outside, _s.debt, _s.cureCash);
     }
 
-    /// @notice Last private coverage check. The borrower and the lenders admitted at that time can decrypt it.
+    /// @notice Last private coverage check. The borrower and the senior lenders admitted at that time can decrypt it.
     function coverage() external view returns (ebool) {
         return _s.coverage;
     }
@@ -380,15 +395,45 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         return _s.voted[round][lender];
     }
 
-    function shortfallReport(address reporter) external view returns (ShortfallReport memory) {
-        return _s.reports[reporter];
+    /// @notice Did the borrower accept declarations of outside debt?
+    function acceptsDeclarations() external view returns (bool) {
+        return _s.declaring;
     }
 
-    /// @return alarmAt Start of the grace period after a proven shortfall, 0 if none.
-    /// @return verdict Public handle awaited in the Confirming state.
-    /// @return frozenSince Start of the Confirming state.
-    function alarm() external view returns (uint40 alarmAt, ebool verdict, uint40 frozenSince) {
-        return (_s.alarmAt, _s.verdict, _s.confirmingSince);
+    function declarationOf(address lender) external view returns (Declaration memory) {
+        return _s.declarations[lender];
+    }
+
+    /// @notice Answers kept by `checkCoverage`. The most recent one is at `last`.
+    function watches() external view returns (Watch[WATCHES] memory list, uint8 last) {
+        return (_s.watches, _s.lastWatch);
+    }
+
+    /// @notice Last time this lender asked for a verdict and was told no.
+    function refusedAt(address lender) external view returns (uint40) {
+        return _s.refusedAt[lender];
+    }
+
+    /// @notice The verdict awaited in the Confirming state: prove `inDefault` and `inPart` together.
+    /// @dev `lender` asked for it. `rank` is the rank of its late claim, or Reserve for a shortfall.
+    function verdict()
+        external
+        view
+        returns (ebool inDefault, ebool inPart, uint40 frozenSince, address lender, Rank rank)
+    {
+        return (_s.verdict, _s.partly, _s.confirmingSince, _s.confirmingLender, _s.confirmingRank);
+    }
+
+    /// @return inPart Is the current or last sale a partial one?
+    /// @return sold Public handle to prove for `settlePartialSale`.
+    /// @return quantities What is for sale. Readable by the invited bidders and the borrower.
+    function lot() external view returns (bool inPart, ebool sold, euint64[ASSETS] memory quantities) {
+        return (_s.inPart, _s.sold, _s.lot);
+    }
+
+    /// @notice Did this round end with a partial sale? Its winner collects with `settleBid`.
+    function soldInPart(uint32 round) external view returns (bool) {
+        return _s.soldInPart[round];
     }
 
     /// @dev `proceeds`, then the three debts of `books`, are the handles to decrypt for `settleSale`.

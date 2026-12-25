@@ -37,17 +37,17 @@ interface IVaultEvents {
     event ExceptionActivated(uint32 indexed round, uint8 points, uint40 until);
 
     event CoverageChecked(ebool covered);
-    event ShortfallReported(address indexed reporter, ebool short);
-    event ShortfallAlarm(uint40 confirmFrom, uint40 confirmUntil);
-    event ShortfallCleared();
-    event OverdueReported(Rank indexed rank, address indexed lender, ebool unpaid);
-    event OverdueAlarm(Rank indexed rank, address indexed lender, uint40 confirmFrom);
-    event OverdueCleared(Rank indexed rank, address indexed lender);
-    event VerdictRequested(ebool inDefault);
+    event VerdictRequested(address indexed lender, ebool inDefault, ebool inPart);
+    event VerdictRefused(address indexed lender);
+
+    event DebtDeclared(address indexed lender, uint40 until, euint64 debt);
+    event DeclarationRemoved(address indexed lender);
 
     event BidderInvited(address indexed by, address indexed bidder);
-    event SaleRoundStarted(uint32 indexed round, uint256 minimumBidBps, uint40 endsAt);
+    event SaleRoundStarted(uint32 indexed round, uint256 minimumBidBps, uint40 endsAt, bool inPart);
     event BidsTallied(uint32 indexed round, euint64 proceeds);
+    event PartialSaleTallied(uint32 indexed round, ebool sold);
+    event PartialSaleSettled(uint32 indexed round, address indexed lender);
     event SaleSettled(uint32 indexed round, uint64 proceeds, uint64[3] owed, uint64[3] paid, uint64 surplus);
     event PayoutCollected(Rank indexed rank, address indexed lender, euint64 amount);
     event BidSettled(uint32 indexed round, address indexed bidder, ebool won);

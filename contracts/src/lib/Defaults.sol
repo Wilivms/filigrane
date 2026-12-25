@@ -1,150 +1,116 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {FHE, ebool} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, ebool, euint64} from "@fhevm/solidity/lib/FHE.sol";
 import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {IVaultEvents} from "../interfaces/IVaultEvents.sol";
 import {Book} from "./Book.sol";
+import {Lots} from "./Lots.sol";
 import {Risk} from "./Risk.sol";
 import {Sale} from "./Sale.sol";
-import {Position, Rank, ShortfallReport, State, VaultState, VotePhase} from "../VaultTypes.sol";
+import {WATCHES, Position, Rank, State, VaultState, VotePhase, Watch} from "../VaultTypes.sol";
 
-/// @title From a problem to a default: a first public proof, a grace period, then a second public proof.
+/// @title From a problem to a default: a silent grace period, then one public proof.
 /// @dev Two causes: a shortfall (senior claims not covered, reserve and cure cash included) and a missed due date.
 library Defaults {
-    // ---------------------------------------------------------------- private check
+    // ---------------------------------------------------------------- shortfall
 
-    /// @notice Tells the borrower and every lender, and nobody else, whether senior claims are covered.
+    /// @notice Are senior claims covered? The borrower and the senior lenders can read the answer, nobody else.
+    /// @dev Anyone can call it, and the transaction looks the same whatever the answer. The answer is also kept: a
+    ///      default needs one that is a grace period old, and no covered answer since.
     function check(VaultState storage s) external {
         ebool covered = FHE.allowThis(Risk.holds(s));
         FHE.allow(covered, s.borrower);
-        for (uint256 r; r < 3; r += 2) {
-            address[] storage list = s.lenders[Rank(r)];
-            for (uint256 i; i < list.length; i++) {
-                FHE.allow(covered, list[i]);
-            }
+        address[] storage list = s.lenders[Rank.Senior];
+        for (uint256 i; i < list.length; i++) {
+            FHE.allow(covered, list[i]);
         }
         s.coverage = covered;
+        _remember(s, FHE.allowThis(FHE.not(covered)));
         emit IVaultEvents.CoverageChecked(covered);
     }
 
-    // ---------------------------------------------------------------- shortfall
-
-    /// @notice A senior lender asks for a public yes or no: are senior claims short?
-    /// @dev One report per lender. A friendly lender of the borrower cannot overwrite someone else's.
-    function reportShortfall(VaultState storage s) external {
-        require(s.positions[Rank.Senior][msg.sender].admitted, IVaultErrors.NotLender());
-        require(!_alarmLive(s), IVaultErrors.AlarmActive());
-        ebool short = FHE.makePubliclyDecryptable(FHE.not(Risk.holds(s)));
-        s.reports[msg.sender] = ShortfallReport(uint40(block.timestamp), short);
-        emit IVaultEvents.ShortfallReported(msg.sender, short);
-    }
-
-    /// @notice Starts the grace period if the KMS says yes.
-    function proveShortfall(VaultState storage s, address reporter, bool short, bytes calldata proof) external {
-        require(!_alarmLive(s), IVaultErrors.AlarmActive());
-        ShortfallReport memory r = s.reports[reporter];
-        Book.requireRecent(s, r.at);
-        Book.verify(ebool.unwrap(r.short), short, proof);
-        delete s.reports[reporter];
-        if (short) {
-            s.alarmAt = uint40(block.timestamp);
-            uint40 from = s.alarmAt + s.delays.grace;
-            emit IVaultEvents.ShortfallAlarm(from, from + s.delays.alarmWindow);
+    function _remember(VaultState storage s, ebool short) private {
+        for (uint256 i; i < WATCHES; i++) {
+            Watch storage w = s.watches[i];
+            if (_live(s, w.at)) w.short = FHE.allowThis(FHE.and(w.short, short));
         }
+        // Kept only from time to time, so that calling again and again does not push out the old answers.
+        if (block.timestamp < uint256(s.watches[s.lastWatch].at) + s.delays.grace / (WATCHES - 1)) return;
+        s.lastWatch = uint8((s.lastWatch + 1) % WATCHES);
+        s.watches[s.lastWatch] = Watch(uint40(block.timestamp), short);
     }
 
-    /// @notice After the grace period, the second proof. The vault freezes until it comes.
-    /// @dev Senior lenders ask for it to open the sale. The borrower asks for it to clear an alarm it has cured.
+    function _live(VaultState storage s, uint256 at) private view returns (bool) {
+        return at != 0 && block.timestamp <= at + s.delays.grace + s.delays.alarmWindow;
+    }
+
+    /// @notice A senior lender asks for the public verdict: short a grace period ago, at each check since, and now?
     function confirmShortfall(VaultState storage s) external {
-        bool allowed = msg.sender == s.borrower || s.positions[Rank.Senior][msg.sender].admitted;
-        require(allowed, IVaultErrors.NotLender());
-        require(_alarmLive(s), IVaultErrors.NoAlarm());
-        uint256 from = uint256(s.alarmAt) + s.delays.grace;
-        require(block.timestamp >= from, IVaultErrors.TooEarly(from));
-        s.confirmingLender = address(0);
-        _freeze(s, FHE.not(Risk.holds(s)));
+        require(s.positions[Rank.Senior][msg.sender].admitted, IVaultErrors.NotLender());
+        ebool short = _oldAnswer(s);
+        s.confirmingRank = Rank.Reserve; // no late claim
+        _freeze(s, FHE.and(short, FHE.not(Risk.holds(s))), FHE.asEbool(false));
     }
 
-    /// @dev An alarm dies after its window, so nobody can keep an old one to skip the grace period later.
-    function _alarmLive(VaultState storage s) private view returns (bool) {
-        return s.alarmAt != 0 && block.timestamp <= uint256(s.alarmAt) + s.delays.grace + s.delays.alarmWindow;
+    /// @dev The most recent answer that is old enough. An older one would only be harder to satisfy.
+    function _oldAnswer(VaultState storage s) private view returns (ebool) {
+        for (uint256 k; k < WATCHES; k++) {
+            Watch storage w = s.watches[(s.lastWatch + WATCHES - k) % WATCHES];
+            if (!_live(s, w.at)) break;
+            if (block.timestamp >= uint256(w.at) + s.delays.grace) return w.short;
+        }
+        revert IVaultErrors.NoAlarm();
     }
 
     // ---------------------------------------------------------------- missed due date
 
-    /// @notice A lender whose due date has passed asks for a public yes or no: is my claim unpaid?
-    function reportOverdue(VaultState storage s, Rank rank) external {
-        Position storage p = _due(s, rank, msg.sender);
-        require(p.overdueSince == 0, IVaultErrors.AlarmActive());
-        p.overdueReportedAt = uint40(block.timestamp);
-        p.overdueCheck = FHE.makePubliclyDecryptable(FHE.gt(p.claim, 0));
-        emit IVaultEvents.OverdueReported(rank, msg.sender, p.overdueCheck);
-    }
-
-    function proveOverdue(VaultState storage s, Rank rank, address lender, bool unpaid, bytes calldata proof) external {
-        Position storage p = s.positions[rank][lender];
-        require(p.overdueSince == 0, IVaultErrors.AlarmActive());
-        Book.requireRecent(s, p.overdueReportedAt);
-        Book.verify(ebool.unwrap(p.overdueCheck), unpaid, proof);
-        p.overdueCheck = ebool.wrap(0);
-        p.overdueReportedAt = 0;
-        if (unpaid) {
-            p.overdueSince = uint40(block.timestamp);
-            s.overdueAlarms++;
-            emit IVaultEvents.OverdueAlarm(rank, lender, p.overdueSince + s.delays.grace);
-        }
-    }
-
-    /// @notice After the grace period, the second proof. The lender asks for it, or the borrower to clear a paid alarm.
-    function confirmOverdue(VaultState storage s, Rank rank, address lender) external {
-        require(msg.sender == lender || msg.sender == s.borrower, IVaultErrors.NotAllowed());
-        Position storage p = _due(s, rank, lender);
-        require(p.overdueSince != 0, IVaultErrors.NoAlarm());
-        uint256 from = uint256(p.overdueSince) + s.delays.grace;
-        require(block.timestamp >= from, IVaultErrors.TooEarly(from));
-        (s.confirmingLender, s.confirmingRank) = (lender, rank);
-        _freeze(s, FHE.gt(p.claim, 0));
-    }
-
-    function _due(VaultState storage s, Rank rank, address lender) private view returns (Position storage p) {
-        p = s.positions[rank][lender];
+    /// @notice The caller asks for the public verdict on its own claim: is it still unpaid, a grace period after its due
+    ///         date? No report is needed before: that date is public, and the grace period starts by itself.
+    function confirmOverdue(VaultState storage s, Rank rank) external {
+        Position storage p = s.positions[rank][msg.sender];
         require(p.admitted, IVaultErrors.NotLender());
-        require(p.due != 0 && block.timestamp >= p.due, IVaultErrors.NotDue());
+        require(Book.pastDue(p), IVaultErrors.NotDue());
+        uint256 from = uint256(p.due) + s.delays.grace;
+        require(block.timestamp >= from, IVaultErrors.TooEarly(from));
+        s.confirmingRank = rank;
+        ebool unpaid = FHE.gt(p.claim, 0);
+        _freeze(s, unpaid, FHE.and(unpaid, Lots.assess(s, p)));
     }
 
     // ---------------------------------------------------------------- verdict
 
-    /// @dev Frozen while the proof is awaited: the answer must still be true when it arrives.
+    /// @dev Frozen while the proof is awaited: the answer must still be true when it arrives. A lender who was told no
+    ///      waits for a grace period, so it cannot freeze the vault again and again.
     ///      Not while the fees of an exception are being credited: some lenders of a rank would keep theirs and the
     ///      others would not. Anyone can finish the credits, so this delays nothing.
-    function _freeze(VaultState storage s, ebool inDefault) private {
+    function _freeze(VaultState storage s, ebool inDefault, ebool inPart) private {
         require(s.exception.phase != VotePhase.Crediting, IVaultErrors.ExceptionInProgress());
+        uint256 from = uint256(s.refusedAt[msg.sender]) + s.delays.grace;
+        require(block.timestamp >= from, IVaultErrors.TooEarly(from));
         s.verdict = FHE.makePubliclyDecryptable(inDefault);
+        s.partly = FHE.makePubliclyDecryptable(inPart);
+        s.confirmingLender = msg.sender;
         s.confirmingSince = uint40(block.timestamp);
         Book.setState(s, State.Confirming);
-        emit IVaultEvents.VerdictRequested(s.verdict);
+        emit IVaultEvents.VerdictRequested(msg.sender, s.verdict, s.partly);
     }
 
-    function resolve(VaultState storage s, bool inDefault, bytes calldata proof) external {
-        Book.verify(ebool.unwrap(s.verdict), inDefault, proof);
+    function resolve(VaultState storage s, bool inDefault, bool inPart, bytes calldata proof) external {
+        bytes32[] memory handles = new bytes32[](2);
+        (handles[0], handles[1]) = (ebool.unwrap(s.verdict), ebool.unwrap(s.partly));
+        FHE.checkSignatures(handles, abi.encode(inDefault, inPart), proof);
         s.verdict = ebool.wrap(0);
         if (inDefault) {
-            Sale.open(s);
+            Sale.open(s, inPart);
             return;
         }
-        address lender = s.confirmingLender;
-        if (lender == address(0)) {
-            s.alarmAt = 0;
-            emit IVaultEvents.ShortfallCleared();
-        } else {
-            Book.clearOverdue(s, s.positions[s.confirmingRank][lender]);
-            emit IVaultEvents.OverdueCleared(s.confirmingRank, lender);
-        }
+        s.refusedAt[s.confirmingLender] = uint40(block.timestamp);
+        emit IVaultEvents.VerdictRefused(s.confirmingLender);
         Book.setState(s, State.Open);
     }
 
-    /// @notice Unfreezes the vault if the proof never came. The alarm stays, so the lender can ask again.
+    /// @notice Unfreezes the vault if the proof never came. The lender can ask again.
     function unfreeze(VaultState storage s) external {
         uint256 from = uint256(s.confirmingSince) + s.delays.proofWindow;
         require(block.timestamp > from, IVaultErrors.TooEarly(from + 1));

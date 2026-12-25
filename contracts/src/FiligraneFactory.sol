@@ -27,9 +27,11 @@ contract FiligraneFactory {
     }
 
     /// @notice Creates the caller's vault.
-    function createVault() external returns (address vault) {
+    /// @param declarations Accept that lenders secretly declare what they lent to the caller outside the vault, and
+    ///        refuse to lend above a total. The choice is public and cannot change.
+    function createVault(bool declarations) external returns (address vault) {
         require(vaultOf[msg.sender] == address(0), VaultExists(vaultOf[msg.sender]));
-        vault = address(new FiligraneVault(msg.sender, cash, _assets, _delays));
+        vault = address(new FiligraneVault(msg.sender, cash, _assets, _delays, declarations));
         vaultOf[msg.sender] = vault;
         _vaults.push(vault);
         emit VaultCreated(msg.sender, vault);

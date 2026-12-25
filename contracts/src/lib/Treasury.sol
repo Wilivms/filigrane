@@ -5,7 +5,7 @@ import {FHE, ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol"
 import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {Book} from "./Book.sol";
 import {Risk, StalePolicy} from "./Risk.sol";
-import {ASSETS, Kind, Rank, VaultState} from "../VaultTypes.sol";
+import {ASSETS, Kind, VaultState} from "../VaultTypes.sol";
 
 /// @title The borrower's collateral and cure cash.
 library Treasury {
@@ -28,7 +28,6 @@ library Treasury {
         returns (uint256)
     {
         require(i < ASSETS, IVaultErrors.InvalidAsset());
-        Book.requireNoOverdue(s);
         return _withdraw(s, i, FHE.fromExternal(amount, proof));
     }
 
@@ -49,7 +48,7 @@ library Treasury {
         euint64[ASSETS] memory w = s.weight;
         w[i] = weight;
         uint128[ASSETS] memory price = Risk.prices(s, StalePolicy.CountZero);
-        return Risk.covers(s, w, price, s.cureCash, s.debt[uint256(Rank.Senior)], i);
+        return Risk.covers(s, w, price, s.cureCash, Risk.toCover(s), i);
     }
 
     /// @notice Cash added by the borrower counts one for one as coverage, for every lender in rank order.
@@ -64,12 +63,11 @@ library Treasury {
         external
         returns (uint256)
     {
-        Book.requireNoOverdue(s);
         euint64 asked = FHE.fromExternal(amount, proof);
         euint64 held = s.cureCash;
         euint64 zero = FHE.asEuint64(0);
         euint64 x = FHE.select(FHE.le(asked, held), asked, zero);
-        ebool covered = Risk.coversNow(s, StalePolicy.CountZero, FHE.sub(held, x), s.debt[uint256(Rank.Senior)]);
+        ebool covered = Risk.coversNow(s, StalePolicy.CountZero, FHE.sub(held, x), Risk.toCover(s));
         euint64 moved = Book.push(s.cash, s.borrower, FHE.select(covered, x, zero));
         s.cureCash = Book.share(FHE.sub(held, moved), s.borrower);
         return Book.record(s, Kind.WithdrawCash, s.borrower, address(0), moved, covered, FHE.eq(moved, asked));

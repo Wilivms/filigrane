@@ -53,16 +53,8 @@ library Book {
         s.weight[i] = FHE.allowThis(weight);
     }
 
-    /// @dev Drops the overdue notice of a position, proven or not.
-    function clearOverdue(VaultState storage s, Position storage p) internal {
-        if (p.overdueSince != 0) s.overdueAlarms--;
-        (p.overdueSince, p.overdueReportedAt, p.overdueCheck) = (0, 0, ebool.wrap(0));
-    }
-
-    /// @dev Once a missed due date is proven, nothing leaves and no new debt is created before it is cleared: a junior
-    ///      claim is not in the coverage test, so nothing else would keep the collateral for it.
-    function requireNoOverdue(VaultState storage s) internal view {
-        require(s.overdueAlarms == 0, IVaultErrors.AlarmActive());
+    function pastDue(Position storage p) internal view returns (bool) {
+        return p.due != 0 && block.timestamp >= p.due;
     }
 
     function setState(VaultState storage s, State state) internal {
@@ -140,11 +132,5 @@ library Book {
         bytes32[] memory handles = new bytes32[](1);
         handles[0] = handle;
         FHE.checkSignatures(handles, abi.encode(cleartext), proof);
-    }
-
-    /// @dev A proof is only accepted for a short time, so nobody can keep one and use it later.
-    function requireRecent(VaultState storage s, uint256 at) internal view {
-        require(at != 0, IVaultErrors.NothingToProve());
-        require(block.timestamp <= at + s.delays.proofWindow, IVaultErrors.TooLate());
     }
 }
