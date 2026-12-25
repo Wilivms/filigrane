@@ -5,3 +5,8 @@ useDefault = true
 [[allowlists]]
 description = "Contract addresses"
 regexes = ['''^0x[0-9a-fA-F]{40}$''']
+
+# Three read-only keys, public on purpose: the site gives them to every visitor. They own nothing (scripts/src/viewers.ts).
+[[allowlists]]
+description = "Public viewer keys of the demo"
+paths = ['''^deployments/viewers-97\.json$''']

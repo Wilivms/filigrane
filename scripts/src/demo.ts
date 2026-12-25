@@ -3,7 +3,8 @@
  *   - a vote in progress: three vaults take turns, because one vault may ask only every ten minutes;
  *   - a sale in progress: nobody bids, so the crank opens one round after another;
  *   - an offer that can be accepted;
- *   - an open and covered vault with five first-rank loans. The Attack page uses it.
+ *   - an open and covered vault with five first-rank loans of different sizes, where outside debt is declared in secret.
+ *     The home and Attack pages use it, and three public viewer keys can read it (see viewers.ts).
  *
  * Nothing is kept in memory that matters: each task reads the chain and does what is missing. The program can
  * therefore stop at any point and start again.
@@ -14,12 +15,12 @@ import { abi, Actor, archive, chainId, decryptPublic, deployment, events, now, v
 import { log, Rank, State, type Position } from "./crank.js";
 import { path } from "./paths.js";
 import { approve, assetAbi, giveCash, giveGas } from "./supply.js";
+import { renewViewers, viewersReady } from "./viewers.js";
 
 const factory = deployment.factories.demo;
 const cash: Address = factory.cash;
 const assets: { token: Address; ltv: number[]; tiers: string[]; floor: string }[] = factory.assets;
-const { voteCooldown, grace, alarmWindow, proofWindow }: Record<"voteCooldown" | "grace" | "alarmWindow" | "proofWindow", number> =
-  factory.delays;
+const { voteCooldown, grace }: Record<"voteCooldown" | "grace", number> = factory.delays;
 const factoryAbi = abi("FiligraneFactory");
 const shockAbi = abi("ShockFeed");
 
@@ -58,6 +59,8 @@ interface LoanSpec {
   bps: number;
   days: number;
   interestBps: bigint;
+  /** Declared in secret: lent elsewhere, and the most total debt this lender accepts. In thousands of dollars. */
+  declares?: [bigint, bigint];
 }
 interface TermsView {
   lender: Address;
@@ -81,12 +84,12 @@ class DemoVault {
   ) {}
 
   /** Finds the vault of this account, or creates it. */
-  static async of(index: number, scale: bigint, loans: LoanSpec[]) {
+  static async of(index: number, scale: bigint, loans: LoanSpec[], declarations = false) {
     const fund = new Actor("fund", index);
     let address = await view<Address>(factory.address, factoryAbi, "vaultOf", [fund.address]);
     if (BigInt(address) === 0n) {
       await giveGas(operator, fund);
-      const receipt = await fund.send(factory.address, factoryAbi, "createVault");
+      const receipt = await fund.send(factory.address, factoryAbi, "createVault", [declarations]);
       address = events(receipt, factory.address, factoryAbi)[0]!.args.vault as Address;
       log(address, "vault created");
     }
@@ -192,6 +195,16 @@ class DemoVault {
     await this.mustSucceed(lender, rank === Rank.Senior ? "lend" : "register", [terms, ...encrypted]);
   }
 
+  /** Makes sure that the declaration of this lender exists and is not close to its end. */
+  private async declaration({ lender, declares }: LoanSpec) {
+    if (!declares) return;
+    const { until } = await this.get<{ until: number }>("declarationOf", [lender.address]);
+    if (until - (await now()) > RENEW_BEFORE) return;
+    await giveGas(operator, lender);
+    const [debt, maximum] = declares.map((thousands) => thousands * 1_000n * 10n ** 6n) as [bigint, bigint];
+    await this.act(lender, "declareDebt", await lender.encrypt(this.address, debt, maximum));
+  }
+
   /** Senior debt and limit, computed like the contract. Only the fund can read these amounts. */
   private async books() {
     const [held, outside, debt] = await this.get<[Handle[], Handle[], Handle[], Handle]>("books");
@@ -234,6 +247,7 @@ class DemoVault {
     await this.firstDeposits();
     if ((await this.get<ExceptionView>("exception")).phase !== 0) return; // loans wait for the end of a vote
     for (const spec of this.loans) await this.loan(spec);
+    for (const spec of this.loans) await this.declaration(spec);
   }
 
   async standingOffer(lender: Actor, days: number, interestBps: bigint) {
@@ -279,24 +293,37 @@ class DemoVault {
   }
 
   /**
-   * One step of a real default: the shortfall is proven, then confirmed after the grace period. The crank brings the
-   * proofs in between. Prices must have fallen before.
+   * One step of a real default: a private check, then the public verdict after the grace period. The crank brings the
+   * proof. Prices must have fallen before. A check older than the fall makes the verdict say no: the next step then
+   * waits for a grace period and starts again.
    */
   async sell() {
     const [lender] = seniors as [Actor];
-    const time = await now();
-    const [alarmAt] = await this.get<[number]>("alarm");
-    if (alarmAt !== 0 && time <= alarmAt + grace + alarmWindow) {
-      if (time > alarmAt + grace) await this.act(lender, "confirmShortfall");
-      return;
-    }
-    const { at } = await this.get<{ at: number }>("shortfallReport", [lender.address]);
-    if (at === 0 || time > at + proofWindow) await this.act(lender, "reportShortfall");
+    const [time, [list, last], refusedAt] = await Promise.all([
+      now(),
+      this.get<[{ at: number }[], number]>("watches"),
+      this.get<number>("refusedAt", [lender.address]),
+    ]);
+    const age = time - list[last]!.at;
+    if (age > 2 * grace) await this.act(lender, "checkCoverage");
+    else if (age > grace && time > refusedAt + grace) await this.act(lender, "confirmShortfall");
   }
 }
 
 const five = (bps: number, days: number): LoanSpec[] =>
   seniors.map((lender) => ({ rank: Rank.Senior as const, lender, bps, days, interestBps: 200n }));
+
+/** Five rivals with their own amount, rate and outside loan: what one of them reads is not what the others read. */
+const rivals = (days: number): LoanSpec[] =>
+  (
+    [
+      [1_600, 180n, 40n],
+      [900, 240n, 95n],
+      [1_350, 200n, 0n],
+      [700, 260n, 150n],
+      [1_150, 210n, 20n],
+    ] as const
+  ).map(([bps, interestBps, elsewhere], i) => ({ rank: Rank.Senior as const, lender: seniors[i]!, bps, days, interestBps, declares: [elsewhere, 5_000n] }));
 
 /** Does every job in order, even if one fails, then reports the first failure. */
 async function each(jobs: (() => Promise<unknown>)[]) {
@@ -320,7 +347,7 @@ export class Demo {
 
   static async load() {
     const outside = (bps: number, interestBps: bigint): LoanSpec => ({ rank: Rank.Junior, lender: outsider, bps, days: 60, interestBps });
-    const open = await DemoVault.of(OPEN, 2n, [...five(1_150, 60), outside(1_500, 450n)]);
+    const open = await DemoVault.of(OPEN, 2n, [...rivals(60), { ...outside(1_500, 450n), declares: [60n, 5_000n] }], true);
     const calm = await DemoVault.of(CALM, 1n, [outside(1_000, 300n)]);
     const votes: DemoVault[] = [];
     for (const index of VOTES) votes.push(await DemoVault.of(index, 1n, five(1_150, 180).slice(0, 4)));
@@ -374,8 +401,12 @@ export class Demo {
       () => this.calm.upkeep(),
       () => this.calm.standingOffer(seniors[0]!, 60, 210n),
       ...this.votes.map((v) => () => v.upkeep()),
+      () => renewViewers(this.open.address, this.readers()),
     ]);
   }
+
+  /** Lender A, Lender B and the fund of the home page: each one lets a public key read what it reads. */
+  readers = () => ({ lenderA: seniors[0]!, lenderB: seniors[1]!, fund: this.open.fund });
 
   cover = async () => {
     if (await this.isShocked()) return;
@@ -419,13 +450,13 @@ export class Demo {
       }),
       ask("an offer can be accepted", async () => (await this.calm.hasOffer()) || (await this.open.hasOffer())),
       ask("the attacked vault is open with four first-rank loans", async () => {
-        const [state, [alarmAt], { seniorLoans }] = await Promise.all([
+        const [state, { seniorLoans }] = await Promise.all([
           this.open.state(),
-          this.open.get<[number]>("alarm"),
           this.open.lent(),
         ]);
-        return state === State.Open && seniorLoans >= 4 && (alarmAt === 0 || time > alarmAt + grace + alarmWindow);
+        return state === State.Open && seniorLoans >= 4;
       }),
+      ask("the page can read as Lender A, Lender B and the fund", () => viewersReady(this.open.address, this.readers())),
       ask("prices are real", async () => !(await this.isShocked())),
     ]);
   }
