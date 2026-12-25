@@ -9,9 +9,13 @@
 <meta name="claude:search" content="Working front end prototype of Filigrane, a lending app where rival lenders share one encrypted collateral vault. A green engraved 3D banknote with a faceless hooded portrait travels through the home story and five app pages: Lend, Borrow, Positions, Auctions and Activity. Switch account to lend, withdraw, vote, bid or repay with sample amounts. DeFi private credit, banknote style.">
 <link rel="preload" as="fetch" crossorigin href="img/front.webp"><link rel="preload" as="fetch" crossorigin href="img/back.webp">
 <link rel="preload" as="image" href="img/boxes.webp"><link rel="preload" as="image" href="img/large.webp">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@28,600&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<script>
+/* With the private connection on, the browser itself refuses every request that would go around it: this page may only reach
+   its own files, Nym's directory (https) and Nym's entry gateways (wss). Set before anything else loads. */
+try { if (localStorage.getItem('filigrane.private') === '1') { const m = document.createElement('meta'); m.httpEquiv = 'Content-Security-Policy'; m.content = "connect-src 'self' blob: data: wss: https://validator.nymtech.net https://rpc.nymtech.net https://nymvpn.com https://nym-frontdoor.vercel.app https://nym-frontdoor.global.ssl.fastly.net https://nymvpn-frontdoor.global.ssl.fastly.net"; document.head.append(m); } } catch (e) { }
+</script>
 <style>
+@font-face{font-family:'Bodoni Moda';font-weight:600;font-display:swap;src:url(lib/bodoni.woff2) format('woff2')}@font-face{font-family:'Hanken Grotesk';font-weight:400 600;font-display:swap;src:url(lib/hanken.woff2) format('woff2')}
 :root{color-scheme:light;--bg:#0d3a24;--pap:#f3f7ef;--ink:#f3f7ef;--mute:#c3dccb;--line:rgba(243,247,239,.28);--gold:#efcb84;--grn:#12502f;--e:cubic-bezier(.16,1,.3,1);--g:clamp(18px,3.6vw,56px)}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}html{-webkit-text-size-adjust:100%}
 html{background:var(--bg)}.pap,.tk,.app>div>.tb,nav.dark{--ink:#0b2316;--mute:#40574a;--line:#c9d5c7;color:var(--ink)}body{position:relative;margin:0;color:var(--ink);font:400 16px/1.45 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
@@ -31,13 +35,21 @@ header{position:fixed;z-index:6;inset:0 0 auto;display:grid;grid-template-column
 .pap .seg i,.tk .seg i{background:var(--grn)}.slot{aspect-ratio:2.2;width:100%}.flat .slot{background:url(img/flat.webp) center/contain no-repeat}
 .cip{display:inline-flex;align-items:center;gap:7px;color:var(--mute)}.cip svg{width:12px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6}.cip rect{fill:currentColor}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#acc svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}#acc{position:relative;padding-inline:12px}#acc.on::after{content:"";position:absolute;right:8px;top:10px;width:8px;height:8px;border-radius:50%;background:var(--gold)}
+#net{position:fixed;z-index:5;top:68px;left:50%;transform:translateX(-50%);padding:9px 18px 10px;border-radius:0 0 14px 14px;background:var(--gold);color:#0b2316;font-size:15px;font-weight:500;white-space:nowrap}#net button{margin-left:12px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+dialog{border:0;color:var(--ink);width:min(460px,calc(100vw - 28px));padding:28px 28px 22px;box-shadow:0 40px 90px -20px rgba(2,20,11,.9);max-height:calc(100svh - 28px);overflow:auto}dialog::backdrop{background:rgba(4,26,15,.62)}dialog[open]{animation:pop .4s var(--e)}@keyframes pop{from{opacity:0;transform:translateY(18px) scale(.97)}}
+dialog h2{font-size:32px;line-height:1.05;margin-bottom:10px}dialog .m{font-size:16px}dialog .btn{width:100%;margin-top:14px}dialog small{display:block;margin-top:6px;font-size:14.5px;color:var(--mute);text-align:center}dialog .err{color:#8a3c12;font-weight:500;margin-top:14px;min-height:0}dialog .x{position:absolute;right:14px;top:14px;width:44px;height:44px;text-align:center;font-size:26px;line-height:1;color:var(--mute)}dialog .kv{margin-top:14px}dialog .kv button{font-weight:600;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.sw{display:grid;grid-template-columns:1fr auto;gap:4px 16px;align-items:center;margin-top:20px;padding-top:16px;border-top:1px solid var(--line);cursor:pointer}.sw b{font-size:17px}.sw span{grid-column:1;font-size:14.5px;color:var(--mute);line-height:1.4}.sw input{grid-column:2;grid-row:1/3;appearance:none;width:52px;height:30px;margin:0;border-radius:15px;background:#9fb3a4;position:relative;cursor:pointer;transition:background .25s}.sw input::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .3s var(--e)}.sw input:checked{background:var(--grn)}.sw input:checked::after{transform:translateX(22px)}
+@media(max-width:940px){#net{top:62px;white-space:normal;width:calc(100% - 28px);text-align:center;font-size:14px}#acc{padding-inline:8px}}
 </style>
 </head>
 <body data-p="home">
 <div id="wall" aria-hidden="true"><canvas></canvas></div><canvas id="gl" aria-hidden="true"></canvas>
 <header><a class="logo" href="#home">Filigrane</a>
 <nav class="seg" id="tabs" aria-label="Main"><i></i><a href="#lend">Lend</a><a href="#borrow">Borrow</a><a href="#positions">Positions</a><a href="#auctions">Auctions</a><a href="#activity">Activity</a><a href="#attack">Attack</a></nav>
-<div class="seg seat" id="seat" role="group" aria-label="Account"><i></i><button data-r="public">No wallet</button><button data-r="lender">Lender</button><button data-r="fund">Fund</button></div></header>
+<div class="seg seat" id="seat" role="group" aria-label="Account"><i></i><button data-r="public">Visitor</button><button data-r="lender">Lender</button><button data-r="fund">Fund</button><button id="acc" aria-label="Account and connection"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4 20.5c1.2-4 4.3-6 8-6s6.800 2 8 6"/></svg></button></div></header>
+<p id="net" role="status" hidden></p>
+<dialog id="in" class="pap" aria-labelledby="inh"></dialog>
 <main>
 <style>
 .hero{position:relative;height:calc(var(--ch)*var(--hr,8))}.txt{width:calc(var(--cw)*var(--lc));padding:calc(68px + clamp(26px,5.4svh,64px)) 34px 0 var(--g)}.hero h1{font-size:clamp(34px,min(3.7vw,6.9svh),64px);line-height:1;margin-bottom:16px}
@@ -63,7 +75,7 @@ header{position:fixed;z-index:6;inset:0 0 auto;display:grid;grid-template-column
 .app aside{position:sticky;top:104px}.app aside .slot{margin-bottom:26px}.app>div>.tb,.tk{background:var(--pap);border-radius:20px;padding:20px 24px 14px}.tk{padding:22px 24px}.tk:empty{display:none}.tb .r{border-radius:0}.tb .r:first-child{border-top:0}
 .tb{margin-top:26px}.tb>p{font-weight:600;padding-bottom:10px}.tb+.tb{margin-top:16px}
 .r{display:grid;grid-template-columns:var(--c);gap:16px;align-items:center;width:calc(100% + 24px);margin-inline:-12px;padding-inline:12px;min-height:58px;border-top:1px solid var(--line);transition:background .2s}button.r:hover{background:#e6ede2}button.r[aria-pressed=true]{background:#d5e1d2}.r>:last-child{text-align:right}.r.h{min-height:34px;border:0;font-size:15px;color:var(--mute)}
-.f{display:grid;gap:12px}.f label{display:grid;gap:6px;font-size:15px;color:var(--mute)}.f input:not([type=range]),.f select{width:100%;min-height:54px;padding:0 16px;border:0;border-radius:12px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font-weight:600;font-size:20px;appearance:none}.f .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.f .btn{width:100%}
+.f{display:grid;gap:12px}.f label{display:grid;gap:6px;font-size:15px;color:var(--mute)}.f input:not([type=range]),.f select{width:100%;min-height:54px;padding:0 16px;border:0;border-radius:12px;background:#fff;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font-weight:600;font-size:20px;appearance:none}.f .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.f .g3{display:grid;grid-template-columns:1fr 1.25fr;gap:10px}.f .btn{width:100%}
 .kv div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-top:1px solid var(--line)}.kv dt{color:var(--mute)}.kv dd{font-weight:600;text-align:right}
 .say{min-height:4.4em;font-size:15px;color:var(--mute)}.say b{color:var(--ink)}
 .tk h3{margin-bottom:14px}.tk .seg{margin:-6px 0 12px -14px}
@@ -71,6 +83,7 @@ header{position:fixed;z-index:6;inset:0 0 auto;display:grid;grid-template-column
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}.row .btn{min-height:46px;padding:0 18px}.app>div>.row .btn:not(.two){background:var(--gold);color:#0b2316}
 input[type=range]{appearance:none;width:100%;height:40px;margin:0;background:none;cursor:ew-resize}input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--ink)}input[type=range]::-moz-range-track{height:2px;background:var(--ink)}input[type=range]::-webkit-slider-thumb{appearance:none;width:28px;height:28px;margin-top:-13px;border-radius:50%;background:var(--grn);box-shadow:0 0 0 6px var(--pap)}input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radius:50%;background:var(--grn)}
 .tb>p.m{font-weight:400}.duel h3{margin:4px 0 8px}.two2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}.two2 button{padding:16px 18px;border-radius:14px;box-shadow:inset 0 0 0 1px var(--line);transition:box-shadow .2s,background .2s}.two2 button:not(:disabled):hover{box-shadow:inset 0 0 0 2px var(--grn)}.two2 b{font-size:18px}.two2 .kv{margin-top:8px}.two2 .ans{display:block;margin-top:12px;font-weight:600;color:var(--grn)}.two2 .no{background:#f6e3d3}.two2 .no .ans{color:#8a3c12}.two2 .yes{background:#dcebd9}.duel .say{margin-top:14px;min-height:3em}
+.lk{font-weight:600;text-decoration:underline;text-underline-offset:3px;min-height:40px}.lk:disabled{text-decoration:none;color:var(--mute)}
 .sp{display:flex;justify-content:space-between;color:var(--ink);font-weight:600;font-size:16px}
 @media(max-width:940px){body:not([data-p=home]) #gl{position:absolute;height:100svh}header{grid-template-columns:1fr auto;height:62px}.seat{grid-column:2;grid-row:1}.seat button{padding:12px 8px;font-size:15px}
 nav.seg{--ink:#0b2316;--mute:#40574a;position:fixed;z-index:7;left:8px;right:8px;bottom:8px;background:#f3f7f1;border-radius:16px;box-shadow:0 12px 34px -8px rgba(10,40,24,.45)}nav.seg i{bottom:8px;background:var(--grn)}nav.seg a{flex:1;text-align:center;padding:14px 0;font-size:13.5px}.two2 button{padding:12px}.two2 .kv{font-size:15px}.fall li b{font-size:15px;line-height:1.2}.fall li span{line-height:1.15}
@@ -79,7 +92,7 @@ nav.seg{--ink:#0b2316;--mute:#40574a;position:fixed;z-index:7;left:8px;right:8px
 </style>
 <div class="pg" id="lend"></div><div class="pg" id="borrow"></div><div class="pg" id="positions"></div><div class="pg" id="auctions"></div><div class="pg" id="activity"></div><div class="pg" id="attack"></div>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="lib/three.min.js"></script>
 <script src="wall.js"></script>
 <script src="scene.js"></script>
 <script type="module" src="chain.js"></script>

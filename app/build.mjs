@@ -1,6 +1,6 @@
 /** Builds the site into dist/. Usage: node build.mjs [chainId], 97 by default. It reads deployments/<chainId>.json. */
 import { build } from "esbuild";
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const root = new URL("./", import.meta.url).pathname;
 const chainId = process.argv[2] ?? "97";
@@ -8,6 +8,11 @@ const file = process.env.DEPLOYMENT ?? `${root}../deployments/${chainId}.json`;
 
 rmSync(`${root}dist`, { recursive: true, force: true });
 cpSync(`${root}public`, `${root}dist`, { recursive: true });
+// Fonts and three.js are served by the site itself, so opening it tells no other company who is looking.
+mkdirSync(`${root}dist/lib`);
+cpSync(`${root}node_modules/three/build/three.min.js`, `${root}dist/lib/three.min.js`);
+cpSync(`${root}node_modules/@fontsource/bodoni-moda/files/bodoni-moda-latin-600-normal.woff2`, `${root}dist/lib/bodoni.woff2`);
+cpSync(`${root}node_modules/@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2`, `${root}dist/lib/hanken.woff2`);
 if (!existsSync(file)) {
   // Contracts not deployed yet: the same pages with sample figures, and the site says so.
   cpSync(`${root}preview-model.js`, `${root}dist/model.js`);
@@ -26,6 +31,24 @@ const demoFile = `${root}../deployments/demo-${chainId}.json`;
 const seeded = existsSync(demoFile) ? JSON.parse(readFileSync(demoFile, "utf8")) : null;
 const demo = seeded && { open: seeded.open, all: [seeded.open, seeded.calm, ...seeded.votes, seeded.sale] };
 writeFileSync(`${root}dist/deployment.json`, JSON.stringify({ chainId: Number(chainId), deploymentBlock, factories, story, demo }));
+// Zama's public key files, the same for everyone. The private connection uses these copies instead of loading 5 MB through
+// the mixnet. The library checks them against the chain. If they cannot be copied, they go through the mixnet.
+const files = {};
+if (chainId === "97")
+  try {
+    const { response } = await (await fetch("https://relayer.testnet.zama.org/v2/keyurl")).json();
+    const urls = [...response.fheKeyInfo.flatMap((k) => k.fhePublicKey.urls), ...Object.values(response.crs).flatMap((c) => c.urls)];
+    mkdirSync(`${root}dist/zama`);
+    for (const [i, url] of urls.entries()) {
+      const answer = await fetch(url);
+      if (!answer.ok) throw new Error(`${answer.status} ${url}`);
+      writeFileSync(`${root}dist/zama/${i}.bin`, Buffer.from(await answer.arrayBuffer()));
+      files[url] = `zama/${i}.bin`;
+    }
+  } catch (error) { console.warn("Zama key files not copied:", error.message); }
+mkdirSync(`${root}dist/zama`, { recursive: true });
+writeFileSync(`${root}dist/zama/files.json`, JSON.stringify(files));
+await build({ entryPoints: { encrypt: `${root}src/encrypt.ts` }, outdir: `${root}dist`, bundle: true, format: "esm", target: "es2022", minify: true, external: ["node:url"], logLevel: "warning" });
 await build({
   entryPoints: { chain: `${root}src/chain.ts` },
   outdir: `${root}dist`,
