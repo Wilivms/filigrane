@@ -21,7 +21,11 @@ const { factories, deploymentBlock } = JSON.parse(readFileSync(file, "utf8"));
 const storyFile = `${root}../deployments/story-${chainId}.json`;
 const steps = existsSync(storyFile) ? JSON.parse(readFileSync(storyFile, "utf8")).transactions : [];
 const story = { refused: steps.find((t) => t.step === "lend above the limit")?.hash, accepted: steps.find((t) => t.step === "same loan, now accepted")?.hash };
-writeFileSync(`${root}dist/deployment.json`, JSON.stringify({ chainId: Number(chainId), deploymentBlock, factories, story }));
+// The vaults that scripts/src/seed.ts keeps alive for visitors.
+const demoFile = `${root}../deployments/demo-${chainId}.json`;
+const seeded = existsSync(demoFile) ? JSON.parse(readFileSync(demoFile, "utf8")) : null;
+const demo = seeded && { open: seeded.open, all: [seeded.open, seeded.calm, ...seeded.votes, seeded.sale] };
+writeFileSync(`${root}dist/deployment.json`, JSON.stringify({ chainId: Number(chainId), deploymentBlock, factories, story, demo }));
 await build({
   entryPoints: { chain: `${root}src/chain.ts` },
   outdir: `${root}dist`,

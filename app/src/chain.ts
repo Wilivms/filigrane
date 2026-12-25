@@ -33,11 +33,13 @@ const MAX_VAULTS = 12, MAX_OPERATIONS = 25, POLL = 8_000;
 const VAULT_STATES = ["open", "confirming", "sale", "tallied", "settled"] as const;
 const KINDS = ["Deposit", "Withdraw", "Lend", "Register", "Repay", "Release", "Add cash", "Withdraw cash", "Buy", "Bid"];
 
-const config = (await (await fetch("deployment.json")).json()) as { chainId: number; factories: { demo: Factory; standard: Factory }; story: { refused: Hex; accepted: Hex } };
+const config = (await (await fetch("deployment.json")).json()) as { chainId: number; factories: { demo: Factory; standard: Factory }; story: { refused: Hex; accepted: Hex }; demo: { open: Address; all: Address[] } | null };
 const local = config.chainId === 31337;
 const chain = local ? foundry : bscTestnet;
 const rpcUrl = local ? "http://127.0.0.1:8545" : "https://bsc-testnet-rpc.publicnode.com";
-const client = createPublicClient({ chain, transport: http(rpcUrl, { batch: { batchSize: 40 }, retryCount: 4 }) });
+const client = createPublicClient({ chain, transport: http(rpcUrl, { batch: { batchSize: 40 }, retryCount: 4 }), batch: { multicall: !local } });
+/** The node above forgets receipts after a few hours. BNB Chain's own node keeps the two recorded loans. */
+const archive = local ? client : createPublicClient({ chain, transport: http("https://data-seed-prebsc-1-s1.bnbchain.org:8545", { retryCount: 4 }) });
 const factory = config.factories.demo;
 const explorer = local ? null : "https://testnet.bscscan.com";
 
@@ -160,7 +162,8 @@ async function load() {
     db.ltv = rules.map((r) => r.ltv[0]);
   }
   const all = await read<Address[]>(factory.address, factoryAbi, "vaults");
-  vaults = await Promise.all(all.slice(-MAX_VAULTS).map(readVault));
+  // The vaults of the demo stay in the list, however many vaults visitors create.
+  vaults = await Promise.all(all.filter((v, i) => i >= all.length - MAX_VAULTS || config.demo?.all.some((d) => same(d, v))).map(readVault));
   const feeds = await Promise.all((await read<any[]>(factory.address, factoryAbi, "assets")).map((a) => Promise.all([read<any[]>(a.feed, feedAbi, "latestRoundData"), read<number>(a.feed, feedAbi, "decimals")])));
   db.shock = Number(await read<bigint>((await read<any[]>(factory.address, factoryAbi, "assets"))[0].feed, feedAbi, "shockBps")) / 100;
   db.price = feeds.map(([round, d]) => Number(round[1]) / 10 ** d);
@@ -189,7 +192,7 @@ async function load() {
   const own = vaults.find((v) => same(v.borrower, account));
   const open = vaults.filter((v) => v.state === "open").sort((a, b) => b.raw.positions.length - a.raw.positions.length);
   api.own = own?.id ?? null;
-  api.featured = (open[0] ?? vaults.at(-1))?.id ?? null;
+  api.featured = (open.find((v) => same(v.id, config.demo?.open)) ?? open[0] ?? vaults.at(-1))?.id ?? null;
   db.vaults = all.length;
   db.operations = vaults.reduce((n, v) => n + Number(v.raw.opsCount), 0);
   const now = Date.now();
@@ -395,7 +398,7 @@ const api: any = {
     }
     if (kind === "copy") {
       step("Copying the encrypted amount");
-      const { input } = await client.getTransaction({ hash: config.story.accepted });
+      const { input } = await archive.getTransaction({ hash: config.story.accepted });
       const [, handle, proof] = decodeFunctionData({ abi: vaultAbi, data: input }).args as [bigint, Hex, Hex];
       step("Sending it again");
       return { as: target.borrower, vault: target.id, seen: handle as string, said: await answer(target.id, "deposit", [0, handle, proof], target.borrower) };
@@ -408,7 +411,7 @@ const api: any = {
   /** Two real loans of the same size, one refused and one accepted: everything the chain shows of them. */
   async duel() {
     const look = async (hash: Hex) => {
-      const [receipt, sent] = await Promise.all([client.getTransactionReceipt({ hash }), client.getTransaction({ hash })]);
+      const [receipt, sent] = await Promise.all([archive.getTransactionReceipt({ hash }), archive.getTransaction({ hash })]);
       return { hash, who: receipt.from as string, ok: receipt.status === "success", gas: Number(receipt.gasUsed), events: receipt.logs.length, bytes: sent.input.length / 2 - 1 };
     };
     return Promise.all([look(config.story.refused), look(config.story.accepted)]);
