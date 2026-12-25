@@ -31,7 +31,7 @@ const NO_ASSET = 255; // the amount of an operation is in cash; otherwise in uni
 const ZERO = `0x${"0".repeat(64)}`;
 const CASH = 1e6; // the cash token has 6 decimals
 const K = 1e3; // pages count in thousands of dollars
-const MAX_VAULTS = 12, MAX_OPERATIONS = 25, POLL = net.on ? 30_000 : 8_000;
+const MAX_VAULTS = net.on ? 2 : 12, MAX_OPERATIONS = net.on ? 6 : 25, MAX_TERMS = net.on ? 6 : 30, POLL = net.on ? 30_000 : 8_000;
 const WAIT = net.on ? 60_000 : 10_000; // the mixnet adds about a second to each request, and more to the first ones
 const VAULT_STATES = ["open", "confirming", "sale", "tallied", "settled"] as const;
 const KINDS = ["Deposit", "Withdraw", "Lend", "Register", "Repay", "Release", "Add cash", "Withdraw cash", "Buy", "Bid"];
@@ -179,6 +179,9 @@ let vaults: Vault[] = [];
 let decimals: number[] = [];
 let rules: { tiers: bigint[]; ltv: number[]; floor: bigint }[] = [];
 
+/** An operation never changes, so it is read once. The mixnet carries about 15 KB a second. */
+const past = new Map<string, Promise<any>>();
+const once = (key: string, get: () => Promise<any>) => past.get(key) ?? (past.set(key, get().catch((e) => { past.delete(key); throw e; })), past.get(key)!);
 async function readVault(id: Address): Promise<Vault> {
   const get = <T>(name: string, args: unknown[] = []) => read<T>(id, vaultAbi, name, args);
   const [borrower, state, books, senior, junior, termsCount, opsCount, exception, sale, threshold, prices, alarm, seats] = await Promise.all([
@@ -188,8 +191,8 @@ async function readVault(id: Address): Promise<Vault> {
   const last = (n: bigint, max: number) => Array.from({ length: Math.min(Number(n), max) }, (_, k) => Number(n) - 1 - k);
   const [positions, terms, operations, bidders] = await Promise.all([
     Promise.all([...senior.map((a) => [0, a] as const), ...junior.map((a) => [2, a] as const)].map(async ([rank, who]) => ({ rank, who, ...(await get<any>("position", [rank, who])), offer: rank === 2 ? await get<any>("offerOf", [who]) : null, report: rank === 0 ? await get<any>("shortfallReport", [who]) : null }))),
-    Promise.all(last(termsCount, 30).map(async (n) => ({ n, ...(await get<any>("terms", [n])) }))),
-    Promise.all(last(opsCount, MAX_OPERATIONS).map(async (n) => ({ n, ...(await get<any>("operation", [n])) }))),
+    Promise.all(last(termsCount, MAX_TERMS).map(async (n) => ({ n, ...(await get<any>("terms", [n])) }))),
+    Promise.all(last(opsCount, MAX_OPERATIONS).map((n) => once(`${id}${n}`, async () => ({ n, ...(await get<any>("operation", [n])) })))),
     sale[0] > 0 ? get<Address[]>("bidders", [sale[0]]) : Promise.resolve([]),
   ]);
   const own = account && sale[0] > 0 ? await Promise.all([get<any>("bidOf", [sale[0], account]), get<boolean>("isInvited", [account])]) : null;
@@ -205,6 +208,7 @@ const weigh = (i: number, units: bigint) => {
   return min(units, tiers[0]!) * BigInt(ltv[0]! - ltv[1]!) + min(units, tiers[1]!) * BigInt(ltv[1]! - ltv[2]!) + min(units, tiers[2]!) * BigInt(ltv[2]!);
 };
 
+const busyWith = (v: Vault) => !!account && (same(v.borrower, account) || v.raw.positions.some((p: any) => same(p.who, account)) || v.raw.bidders.some((b: string) => same(b, account)));
 let running: Promise<void> | null = null;
 const refresh = () => (running ??= load().finally(() => (running = null)));
 
@@ -222,8 +226,9 @@ async function load() {
   // The vaults of the demo stay in the list, however many vaults visitors create.
   // The vaults of the demo and those of this account stay in the list, however many vaults visitors create.
   const me = account, older = all.slice(0, -MAX_VAULTS).filter((v) => !config.demo?.all.some((d) => same(d, v)));
-  const linked = !me ? [] : (await Promise.all(older.map(async (v) => ((await Promise.all([read<Address>(v, vaultAbi, "borrower").then((b) => same(b, me)), ...[0, 2].map((rank) => read<any>(v, vaultAbi, "position", [rank, me]).then((p) => p.admitted as boolean))])).some(Boolean) ? v : null)))).filter(Boolean);
-  vaults = await Promise.all(all.filter((v) => !older.includes(v) || linked.includes(v)).map(readVault));
+  const linked = !me ? [] : (await Promise.all(older.slice(net.on ? -20 : 0).map(async (v) => ((await once(`${me}${v}`, () => Promise.all([read<Address>(v, vaultAbi, "borrower").then((b) => same(b, me)), ...[0, 2].map((rank) => read<any>(v, vaultAbi, "position", [rank, me]).then((p) => p.admitted as boolean))]))).some(Boolean) ? v : null)))).filter(Boolean);
+  // A sold vault only changes for those who still collect from it.
+  vaults = await Promise.all(all.filter((v) => !older.includes(v) || linked.includes(v)).map((v) => { const old = vaults.find((x) => x.id === v); return old?.state === "settled" && !busyWith(old) ? old : readVault(v); }));
   const feeds = await Promise.all((await read<any[]>(factory.address, factoryAbi, "assets")).map((a) => Promise.all([read<any[]>(a.feed, feedAbi, "latestRoundData"), read<number>(a.feed, feedAbi, "decimals")])));
   db.shock = Number(await read<bigint>((await read<any[]>(factory.address, factoryAbi, "assets"))[0].feed, feedAbi, "shockBps")) / 100;
   db.price = feeds.map(([round, d]) => Number(round[1]) / 10 ** d);
