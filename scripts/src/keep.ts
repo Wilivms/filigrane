@@ -2,41 +2,55 @@
  * The program that runs on the server. It cranks every vault, keeps the demo alive (see demo.ts), and answers
  * two addresses:
  *   /         200 while the program works
- *   /status   200 if a visitor finds everything and the balance is enough, 503 otherwise, with the reasons
+ *   /status   200 if a visitor finds everything and the money lasts a day, 503 otherwise, with the reasons
  *
  *   npm run keep
  *
- * If it stops at any point, starting it again is enough.
+ * If it stops at any point, starting it again is enough. docs/OPERATIONS.md explains how to run it.
+ *
+ * Who is served first when money is short: the demo, then the vaults of visitors and their test gas.
  */
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
-import { formatEther, parseEther } from "viem";
-import { chainId, client, sleep, spent } from "./chain.js";
-import { crankActor, crankAll, log } from "./crank.js";
-import { Demo, operator, type Check } from "./demo.js";
+import { formatEther, parseEther, type Address } from "viem";
+import { Budget } from "./budget.js";
+import { chainId, client, count, network, sleep, spent } from "./chain.js";
+import { allVaults, crankActor, crankAll, log } from "./crank.js";
+import { auctioneer, Demo, demoCrank, operator, type Check } from "./demo.js";
 import { path } from "./paths.js";
 import { giveGas } from "./supply.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-/** Measured on BSC testnet, see docs/OPERATIONS.md. Used until this process has run for a day. */
-const USUAL_COST = parseEther("0.03");
-/** The alert is raised this many days before the money ends. */
-const ALERT_DAYS = 4;
+/** What the demo alone costs in a day, measured on BSC testnet (docs/OPERATIONS.md). */
+const DEMO_COST = parseEther("0.027");
 /** Votes are almost the whole cost. Under this balance they stop, so that the rest of the demo lives on. */
-const VOTES_FLOOR = parseEther(process.env.VOTES_FLOOR ?? "0.01");
+const VOTES_FLOOR = parseEther(process.env.VOTES_FLOOR ?? "0.004");
 /** Something missing for less than this is normal: a proof on its way, a loan being renewed. */
 const TOLERATED = 10 * MINUTE;
 /** With no successful crank pass for this long, the program exits and the host starts it again. */
 const STUCK = 15 * MINUTE;
 
+/** Vaults of visitors: about two full stories a day for each, and a limit for all of them. */
+const budget = new Budget(parseEther("0.001"), parseEther("0.015"), 3, () => balance > DEMO_COST);
+
+/** The account that gives test gas to passkey accounts (app/api/gas.js). Its key is on the site's host, not here. */
+const TAP: Address = "0xCA08454bF445905FDbf5e8F28cca20f8F420dDaC";
+const TAP_LEVEL = parseEther("0.012");
+const TAP_DAY = parseEther("0.03");
+/** Under this, app/api/gas.js refuses to give. */
+const TAP_EMPTY = parseEther("0.0026");
+
 const started = Date.now();
 const crank = crankActor();
+const ours = [...new Map([operator, crank, demoCrank, auctioneer].map((a) => [a.address, a])).values()];
 const lastSuccess: Record<string, number> = {};
 const okAt = new Map<string, number>();
 let checks: Check[] = [];
 let balance = 0n;
+let tap = { balance: 0n, day: 0, given: 0n };
+let visitorVaults = 0;
 
 const storyFile = path(`deployments/story-${chainId}.json`);
 const steps: { step: string; hash: `0x${string}` }[] = existsSync(storyFile) ? JSON.parse(readFileSync(storyFile, "utf8")).transactions : [];
@@ -59,18 +73,32 @@ async function repeat(name: string, pause: number, job: () => Promise<unknown>) 
   }
 }
 
+/** What the next 24 hours should cost: the last 24 once known, and never less than the demo. */
+function nextDay() {
+  const last = spent.recent.reduce((sum, { at, wei }) => (at > Date.now() - DAY ? sum + wei : sum), 0n);
+  return last > DEMO_COST ? last : DEMO_COST;
+}
+
 function status() {
-  const age = Date.now() - started;
-  const daily = age > DAY ? (spent.wei * BigInt(DAY)) / BigInt(age) : USUAL_COST;
-  const daysLeft = daily === 0n ? null : Number((balance * 100n) / daily) / 100;
+  const need = nextDay();
   const missing = checks.filter((c) => !c.ok && Date.now() - okAt.get(c.name)! > TOLERATED).map((c) => c.name);
-  const low = balance > 0n && daysLeft !== null && daysLeft < ALERT_DAYS;
+  const low = lastSuccess.balance !== undefined && balance < need;
   return {
     ok: missing.length === 0 && !low,
-    problems: [...missing.map((name) => `not true: ${name}`), ...(low ? [`low balance: send tBNB to ${operator.address}`] : [])],
+    problems: [
+      ...missing.map((name) => `not true: ${name}`),
+      ...(low ? [`the balance does not cover the next 24 hours: send tBNB to ${operator.address}`] : []),
+    ],
     checks: Object.fromEntries(checks.map((c) => [c.name, c.ok])),
-    balance: { address: operator.address, tBNB: formatEther(balance), daysLeft },
-    cost: { hours: Math.round((age / HOUR) * 100) / 100, tBNB: formatEther(spent.wei), transactions: spent.transactions },
+    balance: { address: operator.address, tBNB: formatEther(balance), nextDayNeeds: formatEther(need) },
+    visitors: {
+      vaults: visitorVaults,
+      spentToday: formatEther(budget.spent),
+      dayLimit: formatEther(budget.dayLimit),
+      testGas: { address: TAP, tBNB: formatEther(tap.balance), givenToday: formatEther(tap.given), dayLimit: formatEther(TAP_DAY) },
+    },
+    cost: { hours: Math.round(((Date.now() - started) / HOUR) * 100) / 100, tBNB: formatEther(spent.wei), transactions: spent.transactions },
+    node: { ...network, memoryMB: Math.round(process.memoryUsage().rss / 1e6) },
     lastSuccess: Object.fromEntries(Object.entries(lastSuccess).map(([k, t]) => [k, new Date(t).toISOString()])),
   };
 }
@@ -86,30 +114,58 @@ createServer((request, response) => {
 }).listen(Number(process.env.PORT ?? 8080));
 
 async function readBalance() {
-  const [main, own] = await Promise.all([operator, crank].map((a) => client.getBalance({ address: a.address })));
-  balance = crank.address === operator.address ? main! : main! + own!;
+  const list = await Promise.all(ours.map((a) => client.getBalance({ address: a.address })));
+  balance = list.reduce((sum, b) => sum + b, 0n);
+}
+
+/** Only with what the demo does not need today, and never more than the day limit. */
+async function fillTap() {
+  const day = Math.floor(Date.now() / DAY);
+  if (tap.day !== day) tap = { ...tap, day, given: 0n };
+  tap.balance = await client.getBalance({ address: TAP });
+  if (tap.balance < TAP_LEVEL / 2n) {
+    const most = [TAP_LEVEL - tap.balance, TAP_DAY - tap.given, balance - DEMO_COST];
+    const amount = most.reduce((a, b) => (a < b ? a : b));
+    if (amount >= parseEther("0.002")) {
+      await operator.transfer(TAP, amount);
+      count(amount);
+      tap.given += amount;
+      tap.balance += amount;
+      log("test gas for visitors:", formatEther(amount));
+    }
+  }
+  set({ name: "visitors can get test gas", ok: tap.balance >= TAP_EMPTY });
 }
 
 log("starting", `crank ${crank.address}`, `funds ${operator.address}`);
-void repeat("balance", 5 * MINUTE, async () => {
-  await readBalance();
-  if (crank.address !== operator.address) await giveGas(operator, crank, "0.01");
-});
-let demo: Demo | undefined;
-void repeat("crank", 8_000, () => crankAll(crank, demo?.addresses().sale));
 setInterval(() => {
   if (Date.now() - (lastSuccess.crank ?? started) < STUCK) return;
   log("no successful pass for 15 minutes: restarting");
   process.exit(1);
 }, MINUTE);
+void repeat("balance", 2 * MINUTE, async () => {
+  await readBalance();
+  for (const account of ours) if (account.address !== operator.address) await giveGas(operator, account, "0.002");
+  if (chainId === 97) await fillTap();
+});
 
+let demo: Demo | undefined;
 while (!demo) {
   demo = await Demo.load().catch((error: Error) => (log("load failed:", error.message.split("\n")[0]!), undefined));
   if (!demo) await sleep(10_000);
 }
 const found = demo;
 log("demo", JSON.stringify(found.addresses()));
-void repeat("vote", 5_000, async () => {
+void repeat("crank", 8_000, () =>
+  crankAll(demoCrank, found.vaults(), (vault) => ({ spare: vault === found.addresses().sale ? 60 : 0 })),
+);
+void repeat("visitors", 15_000, async () => {
+  const mine = new Set(found.vaults());
+  const vaults = (await allVaults()).filter((v) => !mine.has(v));
+  visitorVaults = vaults.length;
+  await crankAll(crank, vaults, () => ({ budget }));
+});
+void repeat("vote", 4_000, async () => {
   if (balance > VOTES_FLOOR) await found.keepVote();
 });
 void repeat("round", 2_000, () => found.keepRound());

@@ -14,7 +14,7 @@ import { path } from "./paths.js";
 import { giveGas } from "./supply.js";
 
 const crank = crankActor();
-await giveGas(operator, crank, local ? "1" : "0.01");
+await giveGas(operator, crank, local ? "1" : "0.002");
 const demo = await Demo.load();
 for (let n = 0; ; n++) {
   if (n === 300) throw new Error("something is still missing");

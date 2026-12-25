@@ -2,17 +2,20 @@
  * Tries the server program on a fresh local node (see README.md to start one and deploy):
  *   1. it is killed again and again, at random moments, while it builds the whole demo;
  *   2. it is killed during a vote, then during a round of the sale, and stays down until both have ended;
- *   3. every day is replayed until a date, with prices that fall by half then rise.
+ *   3. every day is replayed until a date, with prices that fall by half then rise, and a sale abandoned by a visitor.
  *
  *   CHAIN_ID=31337 npm run test:keep               until 53 days from now
  *   CHAIN_ID=31337 npm run test:keep -- 2027-02-15
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import type { Address } from "viem";
-import { abi, client, deployment, local, now, sleep, view, waitUntil } from "./chain.js";
-import { crankActor, crankAll } from "./crank.js";
+import { parseEther } from "viem";
+import { abi, client, deployment, local, now, sleep, vaultAbi, view, waitUntil } from "./chain.js";
+import { allVaults, crankActor, crankAll } from "./crank.js";
 import { Demo, operator, RENEW_BEFORE } from "./demo.js";
+import { Budget } from "./budget.js";
 import { giveGas } from "./supply.js";
+import { abandonSale } from "./visitor.js";
 
 if (!local) throw new Error("local node only");
 const DAY = 86_400;
@@ -108,6 +111,10 @@ const mock = [
   { type: "function", name: "answer", stateMutability: "view", inputs: [], outputs: [{ type: "int256" }] },
   { type: "function", name: "set", stateMutability: "nonpayable", inputs: [{ type: "int256" }], outputs: [] },
 ] as const;
+await giveGas(operator, crank);
+const budget = new Budget(parseEther("1"), parseEther("2"), 3);
+const abandoned = await abandonSale(700, crank, { budget });
+const ours = new Set(demo.vaults());
 let days = 0;
 let renewed = 0;
 let slowest = 0;
@@ -131,7 +138,8 @@ while ((await now()) + DAY <= until_) {
   await giveGas(operator, crank);
   for (let n = 0; ; n++) {
     await demo.upkeep();
-    await crankAll(crank);
+    await crankAll(crank, demo.vaults());
+    await crankAll(crank, (await allVaults()).filter((v) => !ours.has(v)), () => ({ budget }));
     await demo.keepVote();
     await demo.cover();
     const missing = await failed(demo);
@@ -148,5 +156,8 @@ while ((await now()) + DAY <= until_) {
 }
 Date.now = realNow;
 say(`${days} days replayed. Loans renewed ${renewed} time(s). Lowest prices: ${lowestPrice.toFixed(0)}%. Slowest return to normal: ${slowest} s.`);
+const [rounds] = await view<[number]>(abandoned, vaultAbi, "sale");
+if (rounds !== 4) throw new Error(`the abandoned sale is at round ${rounds}`);
+say("the sale abandoned by a visitor stopped at round 4");
 say(`block ${await client.getBlockNumber()}`);
 process.exit(0);

@@ -27,6 +27,9 @@ const CALM = 401;
 const VOTES = [410, 411, 412];
 const FIRST_SALE = 500;
 export const operator = new Actor("operator", 0);
+/** Two accounts of their own, so that the demo never waits behind a visitor or a transfer. */
+export const demoCrank = new Actor("demo crank", 20);
+export const auctioneer = new Actor("auctioneer", 21);
 const seniors = [2, 3, 4, 5, 6].map((i) => new Actor(`senior ${i - 1}`, i));
 const outsider = new Actor("outside lender", 7);
 
@@ -36,7 +39,9 @@ const SPARE_CASH = 60_000n * 10n ** 6n; // so that a lender can still act on the
 /** A loan or an offer is replaced this long before its due date. */
 export const RENEW_BEFORE = Number(process.env.RENEW_BEFORE_DAYS ?? 5) * DAY;
 /** The next vote opens this long before the last one ends. */
-const OVERLAP = 60;
+const OVERLAP = 40;
+/** A request for a vote waits this long for a cheap validator, in milliseconds. */
+const VOTE_PATIENCE = 18_000;
 /** Part of the limit in use above which the fund adds collateral, in percent. */
 const FULL = 80n;
 
@@ -84,8 +89,8 @@ class DemoVault {
   get = <T>(name: string, args: unknown[] = []) => view<T>(this.address, vaultAbi, name, args);
   state = () => this.get<State>("state");
   position = (rank: Rank, lender: Actor) => this.get<Position>("position", [rank, lender.address]);
-  private act = async (actor: Actor, name: string, args: unknown[] = []) => {
-    const receipt = await actor.send(this.address, vaultAbi, name, args);
+  private act = async (actor: Actor, name: string, args: unknown[] = [], patience?: number) => {
+    const receipt = await actor.send(this.address, vaultAbi, name, args, patience);
     log(this.address, `${name} by ${actor.name}`, receipt.transactionHash);
     return receipt;
   };
@@ -262,7 +267,7 @@ class DemoVault {
     if (seniorLoans < 4 || firstDue - time <= RENEW_BEFORE) return false; // left free for its renewal
     await giveGas(operator, this.fund);
     const fee = await this.fund.encrypt(this.address, 100n);
-    await this.act(this.fund, "requestException", [5, time + 7 * DAY, ...fee]);
+    await this.act(this.fund, "requestException", [5, time + 7 * DAY, ...fee], VOTE_PATIENCE);
     return true;
   }
 
@@ -330,6 +335,9 @@ export class Demo {
     sale: this.sale.address,
   });
 
+  /** Every vault of the demo. The site and the server treat the others as made by visitors. */
+  vaults = () => [this.open, this.calm, ...this.votes, this.sale].map((v) => v.address);
+
   /** Keeps one vote in progress. The next vault starts a little before the end of the last vote. */
   async keepVote() {
     const [time, ...list] = await Promise.all([now(), ...this.votes.map((v) => v.get<ExceptionView>("exception"))]);
@@ -344,8 +352,8 @@ export class Demo {
   async keepRound() {
     const [time, state, [, endsAt]] = await Promise.all([now(), this.sale.state(), this.sale.get<[number, number]>("sale")]);
     if (state !== State.ForSale || time < endsAt) return;
-    const receipt = await operator.send(this.sale.address, vaultAbi, "tallyBids", [], true);
-    log(this.sale.address, "tallyBids by operator", receipt.transactionHash);
+    const receipt = await auctioneer.send(this.sale.address, vaultAbi, "tallyBids", [], 0);
+    log(this.sale.address, "tallyBids by auctioneer", receipt.transactionHash);
   }
 
   /** Loans, offers and the sale. */
