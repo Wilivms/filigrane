@@ -66,7 +66,7 @@ contract DefaultTest is VaultTest {
         vm.warp(due);
         if (!_reportOverdue(r, who)) return false;
         vm.warp(block.timestamp + 1 days);
-        _send("confirmOverdue", who, abi.encodeCall(vault.confirmOverdue, (r)));
+        _send("confirmOverdue", who, abi.encodeCall(vault.confirmOverdue, (r, who)));
         return _verdict();
     }
 
@@ -106,7 +106,7 @@ contract DefaultTest is VaultTest {
         assertTrue(_reportOverdue(Rank.Senior, L2));
         _repay(Rank.Senior, L2, ALL);
         vm.warp(block.timestamp + 1 days);
-        _send("confirmOverdue", L2, abi.encodeCall(vault.confirmOverdue, (Rank.Senior)));
+        _send("confirmOverdue", L2, abi.encodeCall(vault.confirmOverdue, (Rank.Senior, L2)));
         assertFalse(_verdict());
         assertEq(vault.position(Rank.Senior, L2).overdueSince, 0);
         _close(Rank.Senior, L2);
@@ -119,7 +119,7 @@ contract DefaultTest is VaultTest {
         _fails(IVaultErrors.NotDue.selector, L1, report);
         _fails(IVaultErrors.NotLender.selector, OUTSIDER, report);
         vm.warp(due);
-        _fails(IVaultErrors.NoAlarm.selector, L1, abi.encodeCall(vault.confirmOverdue, (Rank.Senior)));
+        _fails(IVaultErrors.NoAlarm.selector, L1, abi.encodeCall(vault.confirmOverdue, (Rank.Senior, L1)));
     }
 
     // ---------------------------------------------------------------- nothing can block

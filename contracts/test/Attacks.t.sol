@@ -151,6 +151,7 @@ contract AttacksTest is VaultTest {
         }
         (,,, uint256 minimum,,,,) = vault.sale();
         assertEq(minimum, 2000); // never lower while prices are live
+        _invite(L1, B1);
         assertEq(_outcome(_bid(B1, 26 * M)), NOT_COVERED); // 20% of 135 is 27
     }
 
@@ -158,12 +159,26 @@ contract AttacksTest is VaultTest {
         _twoLoans();
         _setPrice(45);
         assertTrue(_declareShortfall());
-        _invite(L1, address(0x8001));
-        _invite(L1, address(0x8002));
-        bytes memory third = abi.encodeCall(vault.inviteBidder, (address(0x8003)));
-        _fails(IVaultErrors.NoInviteLeft.selector, L1, third);
+        assertEq(vault.invitesPerLender(), 8); // 16 seats for two lenders
+        for (uint160 i; i < 8; i++) {
+            _invite(L1, address(0x8001 + i));
+        }
+        bytes memory oneMore = abi.encodeCall(vault.inviteBidder, (address(0x8100)));
+        _fails(IVaultErrors.NoInviteLeft.selector, L1, oneMore);
         _invite(L2, B1); // the other lender keeps its own seats
         assertEq(_outcome(_bid(B1, 110 * M)), DONE);
+    }
+
+    function test_attack_wasted_invitations_do_not_lock_the_sale() public {
+        _lend(L1, 100 * M);
+        _default(Rank.Senior, L1);
+        for (uint160 i; i < 16; i++) {
+            _invite(L1, address(0x8001 + i)); // none of them ever bids
+        }
+        _tallyBids();
+        _invite(L1, B1); // the seats come back at each round
+        _fails(IVaultErrors.AlreadyInvited.selector, L1, abi.encodeCall(vault.inviteBidder, (B1)));
+        assertEq(_outcome(_bid(B1, 200 * M)), DONE);
     }
 
     function test_attack_sale_without_buyers_does_not_block() public {
@@ -221,7 +236,7 @@ contract AttacksTest is VaultTest {
         _repay(Rank.Senior, L2, 1);
         _send("proveOverdue", L2, abi.encodeCall(vault.proveOverdue, (Rank.Senior, L2, unpaid, proof)));
         vm.warp(block.timestamp + 1 days);
-        _send("confirmOverdue", L2, abi.encodeCall(vault.confirmOverdue, (Rank.Senior)));
+        _send("confirmOverdue", L2, abi.encodeCall(vault.confirmOverdue, (Rank.Senior, L2)));
         (externalEuint64 h, bytes memory p) = _enc(FUND, 1);
         _fails(IVaultErrors.WrongState.selector, FUND, abi.encodeCall(vault.repay, (Rank.Senior, L2, h, p)));
         assertTrue(_verdict());
@@ -234,5 +249,189 @@ contract AttacksTest is VaultTest {
         vm.prank(L1);
         vm.expectRevert();
         vault.lend(id, h, p);
+    }
+
+    // ---------------------------------------------------------------- found by the independent review
+
+    function _default(Rank r, address who) internal {
+        vm.warp(vault.position(r, who).due);
+        assertTrue(_reportOverdue(r, who));
+        vm.warp(block.timestamp + 1 days);
+        _send("confirmOverdue", who, abi.encodeCall(vault.confirmOverdue, (r, who)));
+        assertTrue(_verdict());
+        assertEq(uint256(vault.state()), uint256(State.ForSale));
+    }
+
+    function test_attack_a_vault_without_senior_lender_can_still_be_sold() public {
+        _register(X1, 0, 50 * M);
+        _default(Rank.Junior, X1);
+        _invite(X1, B1);
+        assertEq(_outcome(_bid(B1, 240 * M)), DONE);
+        _tallyBids();
+        _settle();
+        _collect(Rank.Reserve, X1);
+        _collect(Rank.Junior, X1);
+        assertEq(_cashOf(X1), 1000 * M); // paid in full
+    }
+
+    /// The only senior is a friend of the borrower. It waits for the 20% minimum, then invites the borrower's bidder.
+    function test_attack_borrower_cannot_buy_back_cheaply_through_a_friend() public {
+        address friend = address(0x7777);
+        _send("admitLender", FUND, abi.encodeCall(vault.admitLender, (Rank.Senior, friend)));
+        _register(X1, 0, 100 * M);
+        _register(X2, 0, 100 * M);
+        _default(Rank.Junior, X1);
+        for (uint256 i; i < 3; i++) {
+            _tallyBids();
+        }
+        _invite(friend, B1);
+        assertEq(_outcome(_bid(B1, 60 * M)), DONE);
+        _invite(X2, B2); // a junior lender brings a real buyer
+        assertEq(_outcome(_bid(B2, 230 * M)), DONE);
+        _tallyBids();
+        _settle();
+        _settleBid(_round(), B1);
+        assertEq(_cashOf(B1), 1000 * M); // refunded, nothing bought
+        address[2] memory x = [X1, X2];
+        for (uint256 i; i < 2; i++) {
+            _collect(Rank.Reserve, x[i]);
+            _collect(Rank.Junior, x[i]);
+            assertEq(_cashOf(x[i]), 1000 * M);
+        }
+    }
+
+    function test_attack_resale_does_not_skip_the_grace_period() public {
+        _register(X1, 0, 50 * M);
+        _register(X2, 0, 50 * M);
+        _offer(X2, X1, 0);
+        vm.warp(due);
+        assertTrue(_reportOverdue(Rank.Junior, X1));
+        _repay(Rank.Junior, X1, ALL);
+        vm.warp(block.timestamp + 1 days);
+        assertEq(_outcome(_buy(X1, X2, 0, 0)), DONE);
+        bytes memory confirm = abi.encodeCall(vault.confirmOverdue, (Rank.Junior, X1));
+        _fails(IVaultErrors.NoAlarm.selector, X1, confirm);
+        assertTrue(_reportOverdue(Rank.Junior, X1)); // a new notice, so a new grace period
+        _fails(IVaultErrors.TooEarly.selector, X1, confirm);
+    }
+
+    function test_attack_borrower_cannot_empty_the_vault_after_a_missed_due_date() public {
+        _addCash(5 * M);
+        _register(X1, 0, 50 * M);
+        vm.warp(due);
+        assertTrue(_reportOverdue(Rank.Junior, X1));
+        (externalEuint64 h, bytes memory p) = _enc(FUND, M);
+        _fails(IVaultErrors.AlarmActive.selector, FUND, abi.encodeCall(vault.withdraw, (0, h, p)));
+        _fails(IVaultErrors.AlarmActive.selector, FUND, abi.encodeCall(vault.withdrawCash, (h, p)));
+
+        // Once it has paid, the borrower clears the alarm itself. The lender cannot keep the collateral locked.
+        _repay(Rank.Junior, X1, ALL);
+        vm.warp(block.timestamp + 1 days);
+        bytes memory confirm = abi.encodeCall(vault.confirmOverdue, (Rank.Junior, X1));
+        _fails(IVaultErrors.NotAllowed.selector, OUTSIDER, confirm);
+        _send("confirmOverdue", FUND, confirm);
+        assertFalse(_verdict());
+        assertEq(_outcome(_withdraw(0, 100 * M)), DONE);
+        assertEq(_outcome(_withdrawCash(5 * M)), DONE);
+    }
+
+    /// Closing an alarmed position must clear its alarm, or withdrawals would stay blocked forever.
+    function test_closing_or_reselling_a_position_clears_its_alarm() public {
+        _lend(L1, 10 * M);
+        vm.warp(due);
+        assertTrue(_reportOverdue(Rank.Senior, L1));
+        _repay(Rank.Senior, L1, ALL);
+        _close(Rank.Senior, L1);
+        assertEq(_outcome(_withdraw(0, 100 * M)), DONE);
+    }
+
+    function test_attack_an_old_offer_does_not_sell_a_larger_position() public {
+        _register(X1, 0, 50 * M);
+        _offer(X1, X2, 45 * M);
+        _register(X1, 0, 500 * M);
+        assertEq(vault.offerOf(X1).buyer, address(0));
+
+        _offer(X1, X2, 500 * M);
+        _register(X3, 0, 50 * M);
+        _offer(X3, X1, 45 * M);
+        assertEq(_outcome(_buy(X1, X3, 45 * M, 0)), DONE); // buying also makes the position larger
+        assertEq(vault.offerOf(X1).buyer, address(0));
+    }
+
+    function test_attack_no_default_while_fees_are_credited() public {
+        for (uint256 i; i < 8; i++) {
+            address lender = address(uint160(0x4001 + i));
+            if (i > 3) _fund(lender, 1000 * M);
+            _lendAt(lender, 12 * M, 0, i == 7 ? uint40(block.timestamp + 2 days) : due);
+        }
+        address last = address(0x4008);
+        vm.warp(block.timestamp + 2 days);
+        assertTrue(_reportOverdue(Rank.Senior, last));
+        vm.warp(block.timestamp + 1 days);
+        _request(10, 1000);
+        for (uint256 i; i < 8; i++) {
+            _vote(address(uint160(0x4001 + i)), 1000);
+        }
+        _send("tallyVote", last, abi.encodeCall(vault.tallyVote, ()));
+        (bool ok, bytes memory proof) = decryptPublicWithSignatures(vault.exception().consent);
+        _send("resolveVote", last, abi.encodeCall(vault.resolveVote, (ok, proof)));
+        _send("creditFees", last, abi.encodeCall(vault.creditFees, ()));
+        bytes memory confirm = abi.encodeCall(vault.confirmOverdue, (Rank.Senior, last));
+        _fails(IVaultErrors.ExceptionInProgress.selector, last, confirm);
+        _send("creditFees", OUTSIDER, abi.encodeCall(vault.creditFees, ())); // anyone finishes
+        _send("confirmOverdue", last, confirm);
+        assertTrue(_verdict());
+        assertEq(_claim(Rank.Senior, last), _claim(Rank.Senior, L1));
+    }
+
+    function test_attack_a_late_feed_does_not_bring_the_minimum_to_zero() public {
+        _twoLoans();
+        _setPrice(45);
+        assertTrue(_declareShortfall());
+        for (uint256 i; i < 16; i++) {
+            _tallyBids(); // live prices
+        }
+        feeds[0].freeze(block.timestamp);
+        vm.warp(block.timestamp + 1 days + 1);
+        (,,, uint256 minimum,,,,) = vault.sale();
+        assertEq(minimum, 2000);
+        _tallyBids(); // the feed is still stopped when the round ends
+        (,,, minimum,,,,) = vault.sale();
+        assertEq(minimum, 1000);
+    }
+
+    function test_attack_junior_cannot_compare_two_coverage_tests() public {
+        _twoLoans();
+        _register(X1, 0, 50 * M);
+        assertEq(_outcome(_release(X1)), UNAVAILABLE); // covered
+        _setPrice(20);
+        assertEq(_outcome(_release(X1)), UNAVAILABLE); // short, and the answer is the same
+    }
+
+    function test_borrower_clears_a_cured_shortfall_alarm() public {
+        _twoLoans();
+        _setPrice(45);
+        assertTrue(_report());
+        _setPrice(100);
+        vm.warp(block.timestamp + 1 days);
+        _send("confirmShortfall", FUND, abi.encodeCall(vault.confirmShortfall, ()));
+        assertFalse(_verdict());
+        _setPrice(45); // a new fall needs a new proof and a new grace period
+        _fails(IVaultErrors.NoAlarm.selector, L1, abi.encodeCall(vault.confirmShortfall, ()));
+    }
+
+    function test_a_price_too_low_for_the_conversion_is_refused() public {
+        feeds[0].set(1000); // 0.00001
+        uint256 id = _propose(Rank.Junior, X1, 0, due, 0);
+        (externalEuint64 h, bytes memory p) = _enc(X1, M);
+        _fails(IVaultErrors.PriceTooLow.selector, X1, abi.encodeCall(vault.register, (id, h, p)));
+    }
+
+    function test_sale_totals_have_distinct_handles_without_any_junior_loan() public {
+        _twoLoans();
+        (,, euint64[3] memory debt,) = vault.books();
+        assertTrue(euint64.unwrap(debt[0]) != euint64.unwrap(debt[1]));
+        assertTrue(euint64.unwrap(debt[1]) != euint64.unwrap(debt[2]));
+        assertEq(_debt(Rank.Reserve) + _debt(Rank.Junior), 0);
     }
 }

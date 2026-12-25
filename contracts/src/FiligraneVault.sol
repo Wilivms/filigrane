@@ -196,8 +196,9 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         Defaults.reportOverdue(_s, rank);
     }
 
-    function confirmOverdue(Rank rank) external inState(State.Open) {
-        Defaults.confirmOverdue(_s, rank);
+    /// @notice Second proof of a missed due date. The borrower can also ask, to clear an alarm it has paid.
+    function confirmOverdue(Rank rank, address lender) external inState(State.Open) {
+        Defaults.confirmOverdue(_s, rank, lender);
     }
 
     function inviteBidder(address bidder) external inState(State.ForSale) {
@@ -410,8 +411,14 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         );
     }
 
+    /// @notice Is this bidder invited to the current round?
     function isInvited(address bidder) external view returns (bool) {
-        return _s.invited[bidder];
+        return _s.saleRound > 0 && _s.invitedIn[bidder] == _s.saleRound;
+    }
+
+    /// @notice Bidders each lender can invite to each round.
+    function invitesPerLender() external view returns (uint256) {
+        return Sale.invitesPerLender(_s);
     }
 
     function bidders(uint32 round) external view returns (address[] memory) {

@@ -163,7 +163,7 @@ contract ModelTest is VaultTest {
         Loan storage l = loans[who];
         bool repaid = l.claim == 0;
         bool covered = _ok(held, outside, cure, seniorDebt);
-        if (_expect(7, _release(who), covered, repaid)) {
+        if (_expect(7, _release(who), covered || !repaid, repaid)) {
             wallet[who] += l.reserve;
             reserveCash -= l.reserve;
             l.reserve = 0;

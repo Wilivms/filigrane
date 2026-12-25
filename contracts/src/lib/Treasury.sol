@@ -28,7 +28,14 @@ library Treasury {
         returns (uint256)
     {
         require(i < ASSETS, IVaultErrors.InvalidAsset());
+        _requireNoOverdue(s);
         return _withdraw(s, i, FHE.fromExternal(amount, proof));
+    }
+
+    /// @dev Once a missed due date is proven, nothing leaves before the unpaid lender: a junior claim is not in the
+    ///      coverage test, so nothing else would keep the collateral for it.
+    function _requireNoOverdue(VaultState storage s) private view {
+        require(s.overdueAlarms == 0, IVaultErrors.AlarmActive());
     }
 
     function _withdraw(VaultState storage s, uint8 i, euint64 asked) private returns (uint256) {
@@ -63,6 +70,7 @@ library Treasury {
         external
         returns (uint256)
     {
+        _requireNoOverdue(s);
         euint64 asked = FHE.fromExternal(amount, proof);
         euint64 held = s.cureCash;
         euint64 zero = FHE.asEuint64(0);

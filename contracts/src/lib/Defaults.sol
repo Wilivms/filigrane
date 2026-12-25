@@ -7,7 +7,7 @@ import {IVaultEvents} from "../interfaces/IVaultEvents.sol";
 import {Book} from "./Book.sol";
 import {Risk} from "./Risk.sol";
 import {Sale} from "./Sale.sol";
-import {Position, Rank, ShortfallReport, State, VaultState} from "../VaultTypes.sol";
+import {Position, Rank, ShortfallReport, State, VaultState, VotePhase} from "../VaultTypes.sol";
 
 /// @title From a problem to a default: a first public proof, a grace period, then a second public proof.
 /// @dev Two causes: a shortfall (senior claims not covered, reserve and cure cash included) and a missed due date.
@@ -54,9 +54,11 @@ library Defaults {
         }
     }
 
-    /// @notice After the grace period, a senior lender asks for the second proof. The vault freezes until it comes.
+    /// @notice After the grace period, the second proof. The vault freezes until it comes.
+    /// @dev Senior lenders ask for it to open the sale. The borrower asks for it to clear an alarm it has cured.
     function confirmShortfall(VaultState storage s) external {
-        require(s.positions[Rank.Senior][msg.sender].admitted, IVaultErrors.NotLender());
+        bool allowed = msg.sender == s.borrower || s.positions[Rank.Senior][msg.sender].admitted;
+        require(allowed, IVaultErrors.NotLender());
         require(_alarmLive(s), IVaultErrors.NoAlarm());
         uint256 from = uint256(s.alarmAt) + s.delays.grace;
         require(block.timestamp >= from, IVaultErrors.TooEarly(from));
@@ -73,7 +75,7 @@ library Defaults {
 
     /// @notice A lender whose due date has passed asks for a public yes or no: is my claim unpaid?
     function reportOverdue(VaultState storage s, Rank rank) external {
-        Position storage p = _due(s, rank);
+        Position storage p = _due(s, rank, msg.sender);
         require(p.overdueSince == 0, IVaultErrors.AlarmActive());
         p.overdueReportedAt = uint40(block.timestamp);
         p.overdueCheck = FHE.makePubliclyDecryptable(FHE.gt(p.claim, 0));
@@ -89,21 +91,24 @@ library Defaults {
         p.overdueReportedAt = 0;
         if (unpaid) {
             p.overdueSince = uint40(block.timestamp);
+            s.overdueAlarms++;
             emit IVaultEvents.OverdueAlarm(rank, lender, p.overdueSince + s.delays.grace);
         }
     }
 
-    function confirmOverdue(VaultState storage s, Rank rank) external {
-        Position storage p = _due(s, rank);
+    /// @notice After the grace period, the second proof. The lender asks for it, or the borrower to clear a paid alarm.
+    function confirmOverdue(VaultState storage s, Rank rank, address lender) external {
+        require(msg.sender == lender || msg.sender == s.borrower, IVaultErrors.NotAllowed());
+        Position storage p = _due(s, rank, lender);
         require(p.overdueSince != 0, IVaultErrors.NoAlarm());
         uint256 from = uint256(p.overdueSince) + s.delays.grace;
         require(block.timestamp >= from, IVaultErrors.TooEarly(from));
-        (s.confirmingLender, s.confirmingRank) = (msg.sender, rank);
+        (s.confirmingLender, s.confirmingRank) = (lender, rank);
         _freeze(s, FHE.gt(p.claim, 0));
     }
 
-    function _due(VaultState storage s, Rank rank) private view returns (Position storage p) {
-        p = s.positions[rank][msg.sender];
+    function _due(VaultState storage s, Rank rank, address lender) private view returns (Position storage p) {
+        p = s.positions[rank][lender];
         require(p.admitted, IVaultErrors.NotLender());
         require(p.due != 0 && block.timestamp >= p.due, IVaultErrors.NotDue());
     }
@@ -111,7 +116,10 @@ library Defaults {
     // ---------------------------------------------------------------- verdict
 
     /// @dev Frozen while the proof is awaited: the answer must still be true when it arrives.
+    ///      Not while the fees of an exception are being credited: some lenders of a rank would keep theirs and the
+    ///      others would not. Anyone can finish the credits, so this delays nothing.
     function _freeze(VaultState storage s, ebool inDefault) private {
+        require(s.exception.phase != VotePhase.Crediting, IVaultErrors.ExceptionInProgress());
         s.verdict = FHE.makePubliclyDecryptable(inDefault);
         s.confirmingSince = uint40(block.timestamp);
         Book.setState(s, State.Confirming);
@@ -130,7 +138,7 @@ library Defaults {
             s.alarmAt = 0;
             emit IVaultEvents.ShortfallCleared();
         } else {
-            s.positions[s.confirmingRank][lender].overdueSince = 0;
+            Book.clearOverdue(s, s.positions[s.confirmingRank][lender]);
             emit IVaultEvents.OverdueCleared(s.confirmingRank, lender);
         }
         Book.setState(s, State.Open);

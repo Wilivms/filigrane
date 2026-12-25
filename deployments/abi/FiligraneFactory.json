@@ -1,0 +1,265 @@
+[
+  {
+    "type": "constructor",
+    "inputs": [
+      {
+        "name": "cash_",
+        "type": "address",
+        "internalType": "contract IERC7984"
+      },
+      {
+        "name": "assets_",
+        "type": "tuple[3]",
+        "internalType": "struct AssetConfig[3]",
+        "components": [
+          {
+            "name": "token",
+            "type": "address",
+            "internalType": "contract IERC7984"
+          },
+          {
+            "name": "feed",
+            "type": "address",
+            "internalType": "contract IPriceFeed"
+          },
+          {
+            "name": "maxAge",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "tiers",
+            "type": "uint64[3]",
+            "internalType": "uint64[3]"
+          },
+          {
+            "name": "ltv",
+            "type": "uint8[3]",
+            "internalType": "uint8[3]"
+          },
+          {
+            "name": "floor",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
+      },
+      {
+        "name": "delays_",
+        "type": "tuple",
+        "internalType": "struct Delays",
+        "components": [
+          {
+            "name": "vote",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "voteCooldown",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "grace",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "alarmWindow",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "bidding",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "proofWindow",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "assets",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple[3]",
+        "internalType": "struct AssetConfig[3]",
+        "components": [
+          {
+            "name": "token",
+            "type": "address",
+            "internalType": "contract IERC7984"
+          },
+          {
+            "name": "feed",
+            "type": "address",
+            "internalType": "contract IPriceFeed"
+          },
+          {
+            "name": "maxAge",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "tiers",
+            "type": "uint64[3]",
+            "internalType": "uint64[3]"
+          },
+          {
+            "name": "ltv",
+            "type": "uint8[3]",
+            "internalType": "uint8[3]"
+          },
+          {
+            "name": "floor",
+            "type": "uint64",
+            "internalType": "uint64"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "cash",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract IERC7984"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "createVault",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "vault",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "delays",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct Delays",
+        "components": [
+          {
+            "name": "vote",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "voteCooldown",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "grace",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "alarmWindow",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "bidding",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "proofWindow",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "vaultOf",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "vaults",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address[]",
+        "internalType": "address[]"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "event",
+    "name": "VaultCreated",
+    "inputs": [
+      {
+        "name": "borrower",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "vault",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "error",
+    "name": "VaultExists",
+    "inputs": [
+      {
+        "name": "vault",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  }
+]

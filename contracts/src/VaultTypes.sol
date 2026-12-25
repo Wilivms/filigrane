@@ -9,8 +9,8 @@ import {IPriceFeed} from "./interfaces/IPriceFeed.sol";
 uint256 constant ASSETS = 3;
 /// @dev Most lenders per rank, so that every loop stays under the HCU limits.
 uint256 constant MAX_LENDERS = 8;
-/// @dev Most bidders each senior lender can invite: 8 x 2 = 16 bids at most.
-uint256 constant MAX_INVITES = 2;
+/// @dev Most bids in a sale round, so that the tally stays under the HCU limits. Each lender can invite an equal part.
+uint256 constant MAX_BIDS = 16;
 /// @dev Fewest senior lenders with a live loan for an exception to pass.
 uint256 constant MIN_VOTERS = 4;
 /// @dev Largest exception, in points of the coverage threshold.
@@ -172,6 +172,7 @@ struct VaultState {
     address confirmingLender; // zero when a shortfall is being confirmed
     Rank confirmingRank;
     uint32 loanCount;
+    uint32 overdueAlarms; // proven missed due dates not cleared yet: withdrawals wait
     Delays delays;
     Asset[ASSETS] assets;
     // Encrypted books
@@ -203,8 +204,8 @@ struct VaultState {
     euint64 proceeds;
     uint64[3] owed;
     uint64[3] paid;
-    mapping(address => bool) invited;
-    mapping(address => uint8) invitesUsed;
+    mapping(address => uint32) invitedIn; // last round the bidder was invited to
+    mapping(uint32 => mapping(address => uint8)) invitesUsed;
     mapping(uint32 => address[]) bidders;
     mapping(uint32 => mapping(address => Bid)) bids;
     mapping(Rank => mapping(address => bool)) collected;

@@ -52,6 +52,12 @@ library Book {
         s.weight[i] = FHE.allowThis(weight);
     }
 
+    /// @dev Drops the overdue notice of a position, proven or not.
+    function clearOverdue(VaultState storage s, Position storage p) internal {
+        if (p.overdueSince != 0) s.overdueAlarms--;
+        (p.overdueSince, p.overdueReportedAt, p.overdueCheck) = (0, 0, ebool.wrap(0));
+    }
+
     function setState(VaultState storage s, State state) internal {
         s.state = state;
         emit IVaultEvents.StateChanged(state);

@@ -1,0 +1,659 @@
+{
+  "chainId": 31337,
+  "vaults": {
+    "default": "0xb3531Fc867A483E8c2DfbECF9673a89eBe982cF6",
+    "overdue": "0xFA0a624DF13f86ACa52b0381D9327b8D08305d0d"
+  },
+  "transactions": [
+    {
+      "chapter": "Setup",
+      "step": "gas for fund",
+      "by": "operator",
+      "hash": "0x5cb459af5fff74ad81d7136b6aa2a9c07a3880c49611691e67e451debd100b60"
+    },
+    {
+      "chapter": "Setup",
+      "step": "real Chainlink price",
+      "by": "operator",
+      "hash": "0xe95a2b928f616c85a343c7abeba5af497cd27b39641c6956c151a67d96c14a81"
+    },
+    {
+      "chapter": "Setup",
+      "step": "real Chainlink price",
+      "by": "operator",
+      "hash": "0x202b3bfc55d0384e9d6d4f705a471deb770b3ee01245fb946bca89f7e86b6d09"
+    },
+    {
+      "chapter": "Setup",
+      "step": "real Chainlink price",
+      "by": "operator",
+      "hash": "0xdba1eeac93996145a7a52f727a82e1293b6f8ffae6d78a70363d7e8e0fc5f6ad"
+    },
+    {
+      "chapter": "Setup",
+      "step": "create a vault",
+      "by": "fund",
+      "hash": "0x25c388091a9e209e4a21009a511163c147f4f834dc2b040a9808ce75981558a1",
+      "result": "0xb3531Fc867A483E8c2DfbECF9673a89eBe982cF6"
+    },
+    {
+      "chapter": "Encrypted deposit",
+      "step": "get test collateral",
+      "by": "fund",
+      "hash": "0x433b6b545b8f5b73b7177680ebfa868a2f0db37b9eefb88a9ae51598f57ab479"
+    },
+    {
+      "chapter": "Encrypted deposit",
+      "step": "let the vault move the token",
+      "by": "fund",
+      "hash": "0x9b471a067f1ed804326cbe78d870a4e17b16f4ac9641087cee67d5bb4956fa02"
+    },
+    {
+      "chapter": "Encrypted deposit",
+      "step": "deposit asset 0",
+      "by": "fund",
+      "hash": "0x17513455b63fea9643b0a8e94cd2224ebbf6de6b7fea7a41897446e9c9a64e87",
+      "result": "done, moved 400000000"
+    },
+    {
+      "chapter": "Encrypted deposit",
+      "step": "get test collateral",
+      "by": "fund",
+      "hash": "0x0cc5f3870f8ed8b23d1e45ba957a598f45305f1432bed39010c269be0f545f50"
+    },
+    {
+      "chapter": "Encrypted deposit",
+      "step": "let the vault move the token",
+      "by": "fund",
+      "hash": "0x5d7012057479ffaad6aca74e657afd605df45a9c4c1b9d7800276318877c76a7"
+    },
+    {
+      "chapter": "Encrypted deposit",
+      "step": "deposit asset 1",
+      "by": "fund",
+      "hash": "0xa0e6a5e6d7ab49eae749d85bc1e4089bbc797abf62ded7b2e55a227d27eec5a4",
+      "result": "done, moved 100000000"
+    },
+    {
+      "chapter": "Encrypted deposit",
+      "step": "get test collateral",
+      "by": "fund",
+      "hash": "0x3588e7703b13ad0409b2535b0510a34742830e5a71378205382439ca6cbc1e6f"
+    },
+    {
+      "chapter": "Encrypted deposit",
+      "step": "let the vault move the token",
+      "by": "fund",
+      "hash": "0x1c145f9af70e303a636a9101b05fbec330e6e630c99739a7b50e23176234b0a5"
+    },
+    {
+      "chapter": "Encrypted deposit",
+      "step": "deposit asset 2",
+      "by": "fund",
+      "hash": "0x73bc40ad3ca228f1b49b5a2c3ca3be364303e97f336aafda1f4182a10dbe658b",
+      "result": "done, moved 300000000"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "get cash",
+      "by": "senior 1",
+      "hash": "0xaae56a430dadc8befa667f7d57bd880f575da308cf64c2403bf10256ccb685b1"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "let the vault move the token",
+      "by": "senior 1",
+      "hash": "0x671b81f652d815c9646a2c38ecc179a7cd3aa5093c8802ce51319093e44b1058"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "propose terms to senior 1",
+      "by": "fund",
+      "hash": "0x97ec9c530fec4995be646a038de36cd6a1eb861c9575304a7975fea25c41eba2"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "lend",
+      "by": "senior 1",
+      "hash": "0x5ad63f61245a28cf9c05b9494ced5ccb717e95396ca0cdf578bfb610ab53724b",
+      "result": "done, moved 47000000000"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "get cash",
+      "by": "senior 2",
+      "hash": "0x70c4e701c3f51a54f4032939cb8fc5053a4ccd719db1868ffcfceb885bb219eb"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "let the vault move the token",
+      "by": "senior 2",
+      "hash": "0x938827a1f39a8d11cf133297d0833b073a6cd829a390a2922dbd32fdb8150b1d"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "propose terms to senior 2",
+      "by": "fund",
+      "hash": "0xca3bcbf2271746ab00a9223f6dd51033bdf8272788b3b4cf778f7c4f69c32f9c"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "lend",
+      "by": "senior 2",
+      "hash": "0x06ef16b084a1143b51ab9c37fcce69ce8934be3fb83b2e0377378812372e443c",
+      "result": "done, moved 47000000000"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "get cash",
+      "by": "senior 3",
+      "hash": "0x6fce74666de9926d429d7d5cdbbdcba9b115a9577d686aa118cb3f5b53be546e"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "let the vault move the token",
+      "by": "senior 3",
+      "hash": "0x6a177f49dcccd4dceb44928c71f03ece394638fb09bc18ffa834073d4f4ccbc1"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "propose terms to senior 3",
+      "by": "fund",
+      "hash": "0xe4e30b2df1432753038b2d6a5123d56df169f149d47e1781b63c4489e4e95152"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "lend",
+      "by": "senior 3",
+      "hash": "0x5179d31fc73d9a539505cb0a7159d8c2af2224c8df8157a44d878f1e33191f3e",
+      "result": "done, moved 47000000000"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "get cash",
+      "by": "senior 4",
+      "hash": "0x2335ae53df2467b33d091cbc26d5544b66fb3b2a7a7ceca939dd8a693ec67058"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "let the vault move the token",
+      "by": "senior 4",
+      "hash": "0xbe06b1670a34c7ce446ae3a0e6b19fc6d0a41c99af0a6088eca36cd367485645"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "propose terms to senior 4",
+      "by": "fund",
+      "hash": "0x0141532c8d7ad1e66a96fa9695fb91395430329f11341c372e45e09c9d8aeea3"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "lend",
+      "by": "senior 4",
+      "hash": "0x73a1f9a0bde09f1d5ae8e34d87ca1e826f11e7abfc25c6b15089463c84d1a54b",
+      "result": "done, moved 47000000000"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "get cash",
+      "by": "senior 5",
+      "hash": "0x5b2ab3a3a5b8ed4ed6014be1642e215dd101cf2030669684799087324c33dda5"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "let the vault move the token",
+      "by": "senior 5",
+      "hash": "0xac7ee22921d5dbd728ec35dc5463c6fbf5fa59e0d339ddb5001938189fe2c924"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "propose terms to senior 5",
+      "by": "fund",
+      "hash": "0xee7892281d36a7d453eb6694005180ec53e534bab7f2d34b28d32b0524f6f3da"
+    },
+    {
+      "chapter": "Five rival lenders",
+      "step": "lend",
+      "by": "senior 5",
+      "hash": "0xb4c870d019b99130bdaf901200081c3d86189a9a6a5f4da50962a00d2e18164d",
+      "result": "done, moved 47000000000"
+    },
+    {
+      "chapter": "Outside debt, registered with a reserve",
+      "step": "get cash",
+      "by": "outside lender",
+      "hash": "0xf4be801c478abbc4280dca5af4ee0493d8fd5d15151dd7c8cf070fa02f63fe3e"
+    },
+    {
+      "chapter": "Outside debt, registered with a reserve",
+      "step": "let the vault move the token",
+      "by": "outside lender",
+      "hash": "0x692b6a970c376f4b2427ee987814d1069751bfabf8e866a741b444a923f2c86a"
+    },
+    {
+      "chapter": "Outside debt, registered with a reserve",
+      "step": "propose terms to outside lender",
+      "by": "fund",
+      "hash": "0xa07da060efe8e41deceab132dde391cd23bf7bb80676c8456a600e400c35357a"
+    },
+    {
+      "chapter": "Outside debt, registered with a reserve",
+      "step": "register an outside loan",
+      "by": "outside lender",
+      "hash": "0x1ab892d942244971b218d4841b673e573a47d0b431214ef791c25b9a3871e7bc",
+      "result": "done, moved 78208000000"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "propose terms to senior 1",
+      "by": "fund",
+      "hash": "0xa3fb8c12f38454fc5c02693efde29e5c48cc244914292467814bc4872a3958fe"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "lend above the limit",
+      "by": "senior 1",
+      "hash": "0x6658d2219474d3502334d33b26980aef4b83ea19a5140128398d96e5843a1d14",
+      "result": "refused: coverage, moved 0"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "ask for 5 points",
+      "by": "fund",
+      "hash": "0x7e5298b17c0c5d1ac184ed6ac47949a761d22cc325bcf5ccbbf86a85c67260db"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "secret vote",
+      "by": "senior 1",
+      "hash": "0x148ec07f7a6f7bfb04f5a86570d88117db1e20f760b415dcc525254976433cfb"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "secret vote",
+      "by": "senior 2",
+      "hash": "0x151a3da091f369a136715a4abf65d8b185cc452b2c511bedc2aa194bac97eeb4"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "secret vote",
+      "by": "senior 3",
+      "hash": "0xe7765a7c4323dc30aecbc9e17dd0fa571c4a3501e8fa63ff9974387fae908f0b"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "secret vote",
+      "by": "senior 4",
+      "hash": "0x091cf5c82341551f1e941fbc0c17e16e3c284969997b1de40623b4b2f851269d"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "secret vote",
+      "by": "senior 5",
+      "hash": "0xa1106e724226a21a5c2b0422d4efaa1b1a10949fa32356da2b664446dfe7dc05"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "tallyVote",
+      "by": "anyone",
+      "hash": "0x265f3c0b7c6a223ae11c617c5d00b9837ffd36838990cdda152a723b0ac0fdb0"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "resolveVote",
+      "by": "anyone",
+      "hash": "0x86ef46359f022a3c6d11d78f133ae407dbd9dcc08022575dfe0dd00ced66e547"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "creditFees",
+      "by": "anyone",
+      "hash": "0xde27dc1d05af9a4d1f54331ba9d9490b0d9eb21e78fb4ed5d5ec23def8d91c02"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "creditFees",
+      "by": "anyone",
+      "hash": "0x49a80b8dcffe64e7d84545cd727b6782cb95d875ee71b7e4b1ebda4b6ee3f269"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "propose terms to senior 1",
+      "by": "fund",
+      "hash": "0x542423459c6849684244abb2b9507788078925e86d07057f76e9a58af509e487"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "same loan, now accepted",
+      "by": "senior 1",
+      "hash": "0xef46ad38d44c3cf9fd4cc47dc570272afdfb4e029388eb6405f4b309a4822d6f",
+      "result": "done, moved 144760000000"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "let the vault move the token",
+      "by": "fund",
+      "hash": "0x2a2c783691648a8af7fe855ce4be7c407582d8f455dbb9014d0b996832a51c29"
+    },
+    {
+      "chapter": "A loan too many, then a secret vote",
+      "step": "repay it",
+      "by": "fund",
+      "hash": "0xc0c91392db940cf3ab8390e2d3e7107e8dd0d127b6efdcd895fe17eb75ccce5f",
+      "result": "done, moved 147655200000"
+    },
+    {
+      "chapter": "A fall held by the reserve",
+      "step": "prices fall by 40.9%",
+      "by": "operator",
+      "hash": "0xcd6b32f451c51f0fdf17c6b3d1714cf1b3fe93e7517d59b95f623810c8fb0487"
+    },
+    {
+      "chapter": "A fall held by the reserve",
+      "step": "prices fall by 40.9%",
+      "by": "operator",
+      "hash": "0xd1083ccfa7bada7c7506b45d18d7b01bc8f7dd3e0067d6b94ef6a5da8eaee8be"
+    },
+    {
+      "chapter": "A fall held by the reserve",
+      "step": "prices fall by 40.9%",
+      "by": "operator",
+      "hash": "0x5d52a57c69b553d17e114bcef6edff52824b16324f3c302850f15f9e98fa2b50"
+    },
+    {
+      "chapter": "A fall held by the reserve",
+      "step": "withdraw during the fall",
+      "by": "fund",
+      "hash": "0x40f2ecb57e8aecef30ffc266be7ebb6edcd4f08dc73fafea5af5d180aa2ee107",
+      "result": "refused: coverage, moved 0"
+    },
+    {
+      "chapter": "A fall held by the reserve",
+      "step": "private coverage check",
+      "by": "senior 2",
+      "hash": "0xb90f9a1e9e9f34f8c449272378455272e9462d1628b2b812bd18ad0e6f9d5595"
+    },
+    {
+      "chapter": "A fall held by the reserve",
+      "step": "report a shortfall",
+      "by": "senior 2",
+      "hash": "0x668d73707dd49adb7924109bbd672e9fef6927b3cda3d99f0cc61cdc541871fa"
+    },
+    {
+      "chapter": "A deeper fall, then the default",
+      "step": "prices fall by 50.1%",
+      "by": "operator",
+      "hash": "0x4b4c998958b15223a888e4fddd4aa975a3be7cc08a2ece03a0a17777d4b07ef8"
+    },
+    {
+      "chapter": "A deeper fall, then the default",
+      "step": "prices fall by 50.1%",
+      "by": "operator",
+      "hash": "0x1b450946ee3b989c4540d26cc9c789098dc1314bcbd204b48240ed48f30366aa"
+    },
+    {
+      "chapter": "A deeper fall, then the default",
+      "step": "prices fall by 50.1%",
+      "by": "operator",
+      "hash": "0xeb52ffc0c9ac22f7f8f56223880d221cadb2a7ff708c51c00a8bae92ca52bda4"
+    },
+    {
+      "chapter": "A deeper fall, then the default",
+      "step": "report a shortfall",
+      "by": "senior 3",
+      "hash": "0xc0e6b892fa5a5168ef674f980e53008f4bc26e64ec2df921ee4b8af9ed31f88c"
+    },
+    {
+      "chapter": "A deeper fall, then the default",
+      "step": "proveShortfall",
+      "by": "anyone",
+      "hash": "0xb0d613d39df3ed59cd3b4b2d21dcd5e882cb088208b741ebe35fc208167716d4"
+    },
+    {
+      "chapter": "A deeper fall, then the default",
+      "step": "confirm after the grace period",
+      "by": "senior 3",
+      "hash": "0x0a33c87d633557da62e1bf0a1821ada840ebbfce5f85e899cee2598b44ede9ea"
+    },
+    {
+      "chapter": "A deeper fall, then the default",
+      "step": "resolveVerdict",
+      "by": "anyone",
+      "hash": "0xe1ed0049505081df6116b623a92a2184053d0f5ec5e9d2e523bec5d21339b598"
+    },
+    {
+      "chapter": "Sealed-bid sale",
+      "step": "invite bidder 1",
+      "by": "senior 2",
+      "hash": "0x54f1c614de232cdb2dcc4f20d1cdee2296d0c7f4557b387199ca05958f3fcc79"
+    },
+    {
+      "chapter": "Sealed-bid sale",
+      "step": "get cash",
+      "by": "bidder 1",
+      "hash": "0x28f2fdb1eea4e710f5f0a6c16941c95e7f0d18fa816b16572c14b40f111b9b73"
+    },
+    {
+      "chapter": "Sealed-bid sale",
+      "step": "let the vault move the token",
+      "by": "bidder 1",
+      "hash": "0xda991c6c26f85240b4425d73bfecdbd045535e6e513eb8ba97838f7bf0dc57f2"
+    },
+    {
+      "chapter": "Sealed-bid sale",
+      "step": "sealed bid",
+      "by": "bidder 1",
+      "hash": "0xb1e91563137fdf63f40ce44f8724ca9b1589423299df783d7649d80265e5366f",
+      "result": "done, moved 233771520000"
+    },
+    {
+      "chapter": "Sealed-bid sale",
+      "step": "invite bidder 2",
+      "by": "senior 3",
+      "hash": "0x42b72adf4f2c7e36e4aa788035ec8d33232e200ec91972e81d1b85d38bd0f9bf"
+    },
+    {
+      "chapter": "Sealed-bid sale",
+      "step": "get cash",
+      "by": "bidder 2",
+      "hash": "0x135b91c6a9c681277f93b8183cfa40c5934ea421349b88162726eaab399d70f4"
+    },
+    {
+      "chapter": "Sealed-bid sale",
+      "step": "let the vault move the token",
+      "by": "bidder 2",
+      "hash": "0xcec1836d585eafbb4ee3ecef291119f6b5ac1d903a18a142a650486bec5078c0"
+    },
+    {
+      "chapter": "Sealed-bid sale",
+      "step": "sealed bid",
+      "by": "bidder 2",
+      "hash": "0x0a67f9d4cece41230973d6db929ec3006ca3d8603f6f1b21e694a212df34ef1e",
+      "result": "done, moved 219160800000"
+    },
+    {
+      "chapter": "Sealed-bid sale",
+      "step": "tallyBids",
+      "by": "anyone",
+      "hash": "0x6e3fad6568e43ca6932ad9c9298ee33ae3c2762cb9bb0f4e8e470e2677f5b808"
+    },
+    {
+      "chapter": "Sealed-bid sale",
+      "step": "settleSale",
+      "by": "anyone",
+      "hash": "0x096963e5753c6960ad70b6a8fedf2c300ae04782b6fd5d68ac50bbb9e02f1378"
+    },
+    {
+      "chapter": "Payout by rank",
+      "step": "collect as senior",
+      "by": "senior 1",
+      "hash": "0x2a5b9a8eeaf0b2f6857ba911bee37e0db64b8df109f46d8477e8235298fe4945"
+    },
+    {
+      "chapter": "Payout by rank",
+      "step": "collect as senior",
+      "by": "senior 2",
+      "hash": "0xb9b7a4b4af4678ccbb4a4825ebc33df9f3e21db9ef9ac0aa64475cbdc5407570"
+    },
+    {
+      "chapter": "Payout by rank",
+      "step": "collect as senior",
+      "by": "senior 3",
+      "hash": "0xc274316ca7458a228dbeab72794d20e8eb467131e93f1eaf46cf7b776bbe7432"
+    },
+    {
+      "chapter": "Payout by rank",
+      "step": "collect as senior",
+      "by": "senior 4",
+      "hash": "0x3440d912ab464bfb4e3f66167d701c6b1314006019c795e6421537fd9d992c56"
+    },
+    {
+      "chapter": "Payout by rank",
+      "step": "collect as senior",
+      "by": "senior 5",
+      "hash": "0x8043efa622258f9b22ff35f55bd4795255c90f411dc52c2f4b314c788f1af3fa"
+    },
+    {
+      "chapter": "Payout by rank",
+      "step": "collect as reserve",
+      "by": "outside lender",
+      "hash": "0xa2ebe8a8ed97241a8eb1806b11794b5afe36c44f3bb8551ef53f04d2504a5504"
+    },
+    {
+      "chapter": "Payout by rank",
+      "step": "settleBid",
+      "by": "anyone",
+      "hash": "0x28718034e16457b643f2e0631b411e5472fb62afd58784c5ed0ceb9b3a83d1eb"
+    },
+    {
+      "chapter": "Payout by rank",
+      "step": "settleBid",
+      "by": "anyone",
+      "hash": "0x67238fddce73ef9de727f867977c2771b96f445f120a3733fbcc6a6b2bcf1c87"
+    },
+    {
+      "chapter": "Payout by rank",
+      "step": "real Chainlink price",
+      "by": "operator",
+      "hash": "0x39a8e31823783765ca14333c6a8da5b4906e21c43321f3c15ac4806e55e76d33"
+    },
+    {
+      "chapter": "Payout by rank",
+      "step": "real Chainlink price",
+      "by": "operator",
+      "hash": "0xde9cc66b760cfcfe0fe7d541da962ba26e8528530204d0aa1b408578654baa65"
+    },
+    {
+      "chapter": "Payout by rank",
+      "step": "real Chainlink price",
+      "by": "operator",
+      "hash": "0x0d35a70439d89a4d2f881cef6241c0c271f4d1d29f530993ea33ef75d555ec79"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "gas for second fund",
+      "by": "operator",
+      "hash": "0x26ef22daa28e557627fea61aac2b987691ca1c60672174542b7d8683299f00a0"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "create a vault",
+      "by": "second fund",
+      "hash": "0x1944f920871767782514695aa6d46af5d454981d2dc63da8631513cc091218e0",
+      "result": "0xFA0a624DF13f86ACa52b0381D9327b8D08305d0d"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "get test collateral",
+      "by": "second fund",
+      "hash": "0xa1d95e8370697c5decd13566cbadc8cf188e300a6f6a97320824d906984c8717"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "let the vault move the token",
+      "by": "second fund",
+      "hash": "0xb7c9e882c1d46f2df8753c65786845186f4bf0bc37a8230454925455bad05731"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "deposit asset 0",
+      "by": "second fund",
+      "hash": "0xff0ed6ffe34595d732fe0eafa41148776a50410e6a869ff308cc9208371f42a7",
+      "result": "done, moved 100000000"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "get cash",
+      "by": "senior 1",
+      "hash": "0x098480b012f639504398b4aa85ca2ee4aecb310b64879f9b9e0dbf74708f3dc5"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "let the vault move the token",
+      "by": "senior 1",
+      "hash": "0xe33ed08dc8164ae6ba67d383ff1662f50b92d632dd19d741192b4f187d01ebbd"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "propose terms to senior 1",
+      "by": "second fund",
+      "hash": "0xb8f9dcbac1f3bf9aab27bd195f38b81200d9f3b83e303ecd788ba18a47661f3e"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "lend",
+      "by": "senior 1",
+      "hash": "0xb0d3b396cda70478f6b2d4b5aba05137b3ca0ed9974baf60bf177f604818de9d",
+      "result": "done, moved 10000000000"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "report the missed due date",
+      "by": "senior 1",
+      "hash": "0x8be69ce42018df5746affd7aca24ac2ead53b2871e53ed44d96139f61456187e"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "proveOverdue",
+      "by": "anyone",
+      "hash": "0x8a952cd937ffa40f0d74e52eade1d61dc650a44b3d37d2aea370cc6c6b6e5c6f"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "let the vault move the token",
+      "by": "second fund",
+      "hash": "0x3b853fe2ef8cb7806188e935793bef1855ad982c5f0e04f7f195c04d6afabe2f"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "repay during the grace period",
+      "by": "second fund",
+      "hash": "0x1adfd03f4c94b0a8acca289aeae58f816bc5058e8072261f189e85b4bb43adba",
+      "result": "done, moved 10000000000"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "ask for the second proof",
+      "by": "senior 1",
+      "hash": "0x162327174b94e5a90ea5bc4a76ba631208759c88afe26f6ca09f26be9839d044"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "resolveVerdict",
+      "by": "anyone",
+      "hash": "0x0bb02c4609f54895ed973a479e52dfed55480a66f1f9203028b864e5471cb909"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "ask to close the empty position",
+      "by": "second fund",
+      "hash": "0xff3de259a2102ee153ad0ef19a420316c48b59592f362b73635d225de2389b6e"
+    },
+    {
+      "chapter": "Missed due date, paid during the grace period",
+      "step": "closePosition",
+      "by": "anyone",
+      "hash": "0x94141ae518d61b3e3d61a18f30d6f1310f127fc28d3e21eb857e08b5214e530e"
+    }
+  ]
+}

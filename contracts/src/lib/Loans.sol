@@ -167,6 +167,7 @@ library Loans {
         returns (uint256)
     {
         (Position storage p, euint64 bps, uint8 i) = _accept(s, termsId, Rank.Junior);
+        delete s.offers[msg.sender]; // it was priced for a smaller position
         Registration memory r;
         r.asked = FHE.fromExternal(amount, proof);
         r.amount = _capped(r.asked);
@@ -215,6 +216,7 @@ library Loans {
     function _checkRegistration(VaultState storage s, Registration memory r, uint8 i) private {
         uint128[ASSETS] memory price = Risk.prices(s, StalePolicy.CountZero);
         require(price[i] > 0, IVaultErrors.StalePrice(i));
+        require(price[i] >= Risk.MIN_UNIT_PRICE, IVaultErrors.PriceTooLow(i));
         Asset storage a = s.assets[i];
         r.units = Risk.toUnits(r.amount, price[i], a.tiers[2]);
         r.outside = FHE.add(s.outside[i], r.units);
@@ -247,6 +249,8 @@ library Loans {
 
     /// @notice Once an outside loan is repaid: its outside position stops counting, and its reserve goes back to the
     ///         lender if senior claims are covered without it. Anyone can call it.
+    /// @dev While the loan is not repaid, the outcome says only that. Otherwise the lender could compare this coverage
+    ///      test, without the reserve, with `checkCoverage`, and deduce the senior total from its own reserve.
     function release(VaultState storage s, address lender) external returns (uint256) {
         Position storage p = s.positions[Rank.Junior][lender];
         require(p.admitted, IVaultErrors.NotLender());
@@ -259,7 +263,7 @@ library Loans {
         Book.setDebt(s, Rank.Reserve, FHE.sub(s.debt[uint256(Rank.Reserve)], moved));
 
         _clearOutside(s, p, repaid);
-        return Book.record(s, Kind.Release, lender, s.borrower, moved, covered, repaid);
+        return Book.record(s, Kind.Release, lender, s.borrower, moved, FHE.or(covered, FHE.not(repaid)), repaid);
     }
 
     function _clearOutside(VaultState storage s, Position storage p, ebool repaid) private {
@@ -291,9 +295,10 @@ library Loans {
         Book.verify(ebool.unwrap(p.closeCheck), empty, proof);
         require(empty, IVaultErrors.NotEmpty());
         p.closeCheck = ebool.wrap(0);
-        p.overdueCheck = ebool.wrap(0);
         p.admitted = false;
-        (p.due, p.overdueSince, p.overdueReportedAt) = (0, 0, 0);
+        p.due = 0;
+        Book.clearOverdue(s, p);
+        if (rank == Rank.Junior) delete s.offers[lender];
         address[] storage list = s.lenders[rank];
         for (uint256 i; i < list.length; i++) {
             if (list[i] == lender) {

@@ -71,7 +71,7 @@ contract PricesTest is VaultTest {
         vm.warp(due);
         assertTrue(_reportOverdue(Rank.Senior, L2));
         vm.warp(block.timestamp + 1 days);
-        _send("confirmOverdue", L2, abi.encodeCall(vault.confirmOverdue, (Rank.Senior)));
+        _send("confirmOverdue", L2, abi.encodeCall(vault.confirmOverdue, (Rank.Senior, L2)));
         assertTrue(_verdict());
         _sell(250 * M, 245 * M); // minimum from the last known price
         assertEq(uint256(vault.state()), uint256(State.Settled));

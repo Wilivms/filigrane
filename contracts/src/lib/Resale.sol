@@ -55,6 +55,10 @@ library Resale {
         bool same = to.due == 0 || (to.due == from.due && to.asset == from.asset);
         require(same, IVaultErrors.DifferentTerms(to.due, to.asset));
         (to.due, to.asset) = (from.due, from.asset);
+        // An overdue notice given for another claim says nothing about this one: the grace period starts again.
+        Book.clearOverdue(s, to);
+        // The buyer's own offer was priced for a smaller position.
+        delete s.offers[msg.sender];
     }
 
     function _swap(

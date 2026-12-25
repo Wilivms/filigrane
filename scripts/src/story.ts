@@ -1,0 +1,353 @@
+/**
+ * Runs the whole life of a vault with real transactions and checks every result: loans, an outside debt, a refusal,
+ * an exception, a fall held by the reserve, then a default, a sealed-bid sale and the payout by rank.
+ * A second vault shows a missed due date that is paid during the grace period.
+ *
+ *   npm run story              on BSC testnet, with the addresses of deployments/97.json
+ *   CHAIN_ID=31337 npm run story   on a local node
+ *
+ * Every transaction is written to deployments/story-<chain>.json. Amounts are fractions of the borrowing capacity at
+ * the live prices, so the story does not depend on the day it runs.
+ */
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { parseEther, type Address, type Hex, type TransactionReceipt } from "viem";
+import { abi, Actor, chainId, client, decryptPublic, deployment, events, now, sleep, vaultAbi, view, waitUntil, type Handle } from "./chain.js";
+import { crankVault, Rank, State, type Position } from "./crank.js";
+import { path } from "./paths.js";
+
+const local = chainId === 31337;
+const factory = deployment.factories.demo;
+const cash: Address = factory.cash;
+const assets: { token: Address; ltv: number[] }[] = factory.assets;
+const factoryAbi = abi("FiligraneFactory");
+const assetAbi = abi("TestAsset");
+const wrapperAbi = abi("ERC7984ERC20Wrapper");
+const shockAbi = abi("ShockFeed");
+const erc20Abi = [
+  { type: "function", name: "mint", stateMutability: "nonpayable", inputs: [{ type: "address" }, { type: "uint256" }], outputs: [] },
+  { type: "function", name: "approve", stateMutability: "nonpayable", inputs: [{ type: "address" }, { type: "uint256" }], outputs: [{ type: "bool" }] },
+] as const;
+
+const DONE = 1n;
+const NOT_COVERED = 2n;
+const PRICE_UNIT = 10n ** 9n;
+const BPS = 10_000n;
+const part = (value: bigint, bps: number) => (value * BigInt(bps)) / BPS;
+
+// ---------------------------------------------------------------- the record
+
+const log: { chapter: string; step: string; by: string; hash: Hex; result?: string }[] = [];
+const vaults: Record<string, Address> = {};
+let chapter = "";
+
+function note(step: string, by: string, hash: Hex, result?: string) {
+  log.push({ chapter, step, by, hash, ...(result ? { result } : {}) });
+  writeFileSync(path(`deployments/story-${chainId}.json`), JSON.stringify({ chainId, vaults, transactions: log }, null, 2) + "\n");
+  console.log(`  ${step} (${by})${result ? ` -> ${result}` : ""}  ${hash}`);
+}
+
+function begin(title: string) {
+  chapter = title;
+  console.log(`\n${title}`);
+}
+
+// ---------------------------------------------------------------- actors
+
+const operator = new Actor("operator", 0);
+const seniors = [2, 3, 4, 5, 6].map((i) => new Actor(`senior ${i - 1}`, i));
+const outsider = new Actor("outside lender", 7);
+const bidders = [new Actor("bidder 1", 8), new Actor("bidder 2", 9)] as const;
+
+/** A borrower has one vault for life, so each run uses the first accounts that have none. */
+async function freshBorrower(name: string, used: Address[]) {
+  for (let i = 100; ; i++) {
+    const actor = new Actor(name, i);
+    if (used.includes(actor.address)) continue;
+    if (BigInt(await view<Address>(factory.address, factoryAbi, "vaultOf", [actor.address])) === 0n) return actor;
+  }
+}
+
+async function giveGas(actor: Actor) {
+  const wanted = parseEther(local ? "1" : "0.004");
+  const balance = await client.getBalance({ address: actor.address });
+  if (balance >= wanted / 2n) return;
+  const hash = await operator.wallet.sendTransaction({ to: actor.address, value: wanted - balance });
+  await client.waitForTransactionReceipt({ hash });
+  note(`gas for ${actor.name}`, operator.name, hash);
+}
+
+async function giveCash(actor: Actor, amount: bigint) {
+  if (local) {
+    const r = await actor.send(cash, assetAbi, "mint", [actor.address, amount]);
+    return note("get cash", actor.name, r.transactionHash);
+  }
+  const underlying = await view<Address>(cash, wrapperAbi, "underlying");
+  await actor.send(underlying, erc20Abi as never, "mint", [actor.address, amount]);
+  await actor.send(underlying, erc20Abi as never, "approve", [cash, amount]);
+  const r = await actor.send(cash, wrapperAbi, "wrap", [actor.address, amount]);
+  note("wrap test dollars into cUSDC", actor.name, r.transactionHash);
+}
+
+async function approve(actor: Actor, token: Address, vault: Address) {
+  const r = await actor.send(token, assetAbi, "setOperator", [vault, (await now()) + 7 * 86_400]);
+  note("let the vault move the token", actor.name, r.transactionHash);
+}
+
+const balance = async (actor: Actor, token: Address) => {
+  const handle = await view<Handle>(token, assetAbi, "confidentialBalanceOf", [actor.address]);
+  return BigInt(handle) === 0n ? 0n : (await actor.read(token, handle))[0]!;
+};
+
+// ---------------------------------------------------------------- one vault
+
+class Vault {
+  constructor(
+    readonly address: Address,
+    readonly borrower: Actor,
+  ) {}
+
+  static async create(name: string, borrower: Actor) {
+    const r = await borrower.send(factory.address, factoryAbi, "createVault");
+    const address = events(r, factory.address, factoryAbi)[0]!.args.vault as Address;
+    vaults[name] = address;
+    note("create a vault", borrower.name, r.transactionHash, address);
+    return new Vault(address, borrower);
+  }
+
+  get = <T>(name: string, args: unknown[] = []) => view<T>(this.address, vaultAbi, name, args);
+  state = () => this.get<State>("state");
+
+  async send(actor: Actor, step: string, name: string, args: unknown[] = []) {
+    const r = await actor.send(this.address, vaultAbi, name, args);
+    note(step, actor.name, r.transactionHash);
+    return r;
+  }
+
+  /** An encrypted operation. Its real outcome is decrypted by the actor, then compared with what the story expects. */
+  async operate(actor: Actor, step: string, name: string, args: unknown[], amount: bigint, expected: bigint) {
+    const encrypted = await actor.encrypt(this.address, amount);
+    const r = await actor.send(this.address, vaultAbi, name, [...args, ...encrypted]);
+    const { moved, outcome } = await this.outcome(actor, r);
+    const label = outcome === DONE ? "done" : outcome === NOT_COVERED ? "refused: coverage" : "refused: amount";
+    note(step, actor.name, r.transactionHash, `${label}, moved ${moved}`);
+    assert.equal(outcome, expected, step);
+    assert.equal(moved, expected === DONE ? amount : 0n, step);
+  }
+
+  private async outcome(actor: Actor, receipt: TransactionReceipt) {
+    const recorded = events(receipt, this.address, vaultAbi).find((e) => e.name === "OperationRecorded")!;
+    const [moved, outcome] = await actor.read(this.address, recorded.args.amount, recorded.args.outcome);
+    return { moved: moved!, outcome: outcome! };
+  }
+
+  async propose(rank: Rank, lender: Actor, due: number, interestBps: bigint) {
+    const encrypted = await this.borrower.encrypt(this.address, interestBps);
+    const r = await this.send(this.borrower, `propose terms to ${lender.name}`, "proposeTerms", [rank, lender.address, 0, due, ...encrypted]);
+    return events(r, this.address, vaultAbi).find((e) => e.name === "TermsProposed")!.args.termsId as bigint;
+  }
+
+  /** Runs the public steps until `done` is true. Anyone could send these transactions. */
+  async crankUntil(done: () => Promise<boolean>) {
+    for (let n = 0; !(await done()); n++) {
+      assert(n < 100, "the vault does not move any more");
+      const steps = await crankVault(operator, this.address);
+      for (const step of steps) note(step.name, "anyone", step.hash);
+      if (steps.length === 0) await sleep(local ? 50 : 3_000);
+    }
+  }
+
+  async claim(rank: Rank, lender: Actor) {
+    const p = await this.get<Position>("position", [rank, lender.address]);
+    return (await lender.read(this.address, p.claim))[0]!;
+  }
+
+  async price(i: number) {
+    const [price, fresh] = await this.get<[bigint, boolean]>("priceOf", [i]);
+    assert(fresh, `the price of asset ${i} is stale`);
+    return price;
+  }
+}
+
+async function setShock(bps: number, title: string) {
+  for (const feed of deployment.shockFeeds) {
+    const r = await operator.send(feed.address, shockAbi, "setShock", [bps]);
+    note(title, operator.name, r.transactionHash);
+  }
+}
+
+// ---------------------------------------------------------------- chapter 1
+
+async function default_() {
+  begin("Setup");
+  const fund = await freshBorrower("fund", []);
+  for (const actor of [fund, ...seniors, outsider, ...bidders]) await giveGas(actor);
+  await setShock(10_000, "real Chainlink price");
+  const vault = await Vault.create("default", fund);
+
+  // Everything stays inside the first tier, so the borrowing capacity is a plain sum the script can follow.
+  const held = [4n * 10n ** 8n, 100n * 10n ** 6n, 300n * 10n ** 6n];
+  const value = async (percent: (i: number) => number) => {
+    let sum = 0n;
+    for (let i = 0; i < 3; i++) sum += (held[i]! * (await vault.price(i)) * BigInt(percent(i))) / 100n / PRICE_UNIT;
+    return sum;
+  };
+  const capacity = await value((i) => assets[i]!.ltv[0]!);
+  const market = () => value(() => 100);
+
+  begin("Encrypted deposit");
+  for (let i = 0; i < 3; i++) {
+    const token = assets[i]!.token;
+    const minted = await fund.send(token, assetAbi, "mint", [fund.address, held[i]!]);
+    note("get test collateral", fund.name, minted.transactionHash);
+    await approve(fund, token, vault.address);
+    await vault.operate(fund, `deposit asset ${i}`, "deposit", [i], held[i]!, DONE);
+  }
+
+  begin("Five rival lenders");
+  const due = (await now()) + 30 * 86_400;
+  const loan = part(capacity, 1_250);
+  const extra = part(capacity, 3_850);
+  for (const lender of seniors) {
+    await giveCash(lender, lender === seniors[0] ? loan + extra : loan);
+    await approve(lender, cash, vault.address);
+    const terms = await vault.propose(Rank.Senior, lender, due, 200n);
+    await vault.operate(lender, "lend", "lend", [terms], loan, DONE);
+  }
+
+  begin("Outside debt, registered with a reserve");
+  const outsideLoan = part(capacity, 2_080);
+  await giveCash(outsider, outsideLoan);
+  await approve(outsider, cash, vault.address);
+  const outsideTerms = await vault.propose(Rank.Junior, outsider, due, 300n);
+  await vault.operate(outsider, "register an outside loan", "register", [outsideTerms], outsideLoan, DONE);
+
+  begin("A loan too many, then a secret vote");
+  const [first] = seniors as [Actor];
+  let terms = await vault.propose(Rank.Senior, first, due, 200n);
+  await vault.operate(first, "lend above the limit", "lend", [terms], extra, NOT_COVERED);
+  const fee = await fund.encrypt(vault.address, 100n);
+  await vault.send(fund, "ask for 5 points", "requestException", [5, (await now()) + 7 * 86_400, ...fee]);
+  for (const [i, lender] of seniors.entries()) {
+    await vault.send(lender, "secret vote", "voteOnException", await lender.encrypt(vault.address, BigInt(60 + 10 * i)));
+  }
+  await vault.crankUntil(async () => (await vault.get<bigint>("coverageThreshold")) === 95n);
+
+  terms = await vault.propose(Rank.Senior, first, due, 200n);
+  await vault.operate(first, "same loan, now accepted", "lend", [terms], extra, DONE);
+  await approve(fund, cash, vault.address);
+  const extraClaim = extra + part(extra, 200);
+  await vault.operate(fund, "repay it", "repay", [Rank.Senior, first.address], extraClaim, DONE);
+
+  begin("A fall held by the reserve");
+  const books = await vault.get<[Handle[], Handle[], Handle[], Handle]>("books");
+  const [senior, reserve] = (await fund.read(vault.address, ...books[2]!)) as [bigint, bigint, bigint];
+  // Between these two prices, the collateral alone is short but the reserve makes up for it.
+  const live = await value((i) => assets[i]!.ltv[0]!);
+  const needed = (senior * 95n) / 100n;
+  const held_ = Number(((needed - reserve / 2n) * BPS) / live);
+  await setShock(held_, `prices fall by ${(100 - held_ / 100).toFixed(1)}%`);
+  await vault.operate(fund, "withdraw during the fall", "withdraw", [0], 1_000_000n, NOT_COVERED);
+  await vault.send(seniors[1]!, "private coverage check", "checkCoverage");
+  assert.equal((await seniors[1]!.read(vault.address, await vault.get<Handle>("coverage")))[0], 1n, "the reserve holds");
+  const reported = await vault.send(seniors[1]!, "report a shortfall", "reportShortfall");
+  const short = events(reported, vault.address, vaultAbi).find((e) => e.name === "ShortfallReported")!.args.short as Handle;
+  assert.equal((await decryptPublic(operator, short)).values[0], false, "public answer: no shortfall");
+  assert.equal(await vault.state(), State.Open);
+
+  begin("A deeper fall, then the default");
+  const deep = Number((senior * 7_750n) / live);
+  await setShock(deep, `prices fall by ${(100 - deep / 100).toFixed(1)}%`);
+  await vault.send(seniors[2]!, "report a shortfall", "reportShortfall");
+  await vault.crankUntil(async () => (await vault.get<[number]>("alarm"))[0] !== 0);
+  const [alarmAt] = await vault.get<[number]>("alarm");
+  await waitUntil(alarmAt + factory.delays.grace + 1);
+  await vault.send(seniors[2]!, "confirm after the grace period", "confirmShortfall");
+  await vault.crankUntil(async () => (await vault.state()) === State.ForSale);
+
+  begin("Sealed-bid sale");
+  const worth = await market();
+  const bids = [part(worth, 9_600), part(worth, 9_000)] as const;
+  for (const [i, bidder] of bidders.entries()) {
+    await vault.send(seniors[i + 1]!, `invite ${bidder.name}`, "inviteBidder", [bidder.address]);
+    const [collateral] = await vault.get<[Handle[]]>("books");
+    assert.deepEqual(await bidder.read(vault.address, ...collateral), held, "the bidder reads the collateral");
+    await giveCash(bidder, bids[i]!);
+    await approve(bidder, cash, vault.address);
+    await vault.operate(bidder, "sealed bid", "bid", [], bids[i]!, DONE);
+  }
+  const [, endsAt] = await vault.get<[number, number]>("sale");
+  await waitUntil(endsAt + 1);
+  await vault.crankUntil(async () => (await vault.state()) === State.Settled);
+
+  begin("Payout by rank");
+  const result = await vault.get<[number, number, number, bigint, Handle, bigint[], bigint[], bigint]>("sale");
+  const [owed, paid] = [result[5], result[6]];
+  console.log("  owed  senior, reserve, junior:", owed.join(", "));
+  console.log("  paid  senior, reserve, junior:", paid.join(", "));
+  assert.equal(paid[0]! + paid[1]! + paid[2]! + result[7], bids[0] + reserve, "every unit is shared");
+  assert.equal(paid[0], owed[0], "senior lenders are paid in full");
+  assert(paid[1]! > 0n && paid[1]! < owed[1]!, "the reserve takes the first loss");
+  assert.equal(paid[2], 0n, "the junior claim comes last");
+  for (const lender of seniors) {
+    const claim = await vault.claim(Rank.Senior, lender);
+    await collect(vault, lender, Rank.Senior, claim);
+  }
+  await collect(vault, outsider, Rank.Reserve, paid[1]!);
+
+  const settled = () => vault.get<{ settled: boolean }>("bidOf", [1, bidders[1].address]);
+  const won = () => vault.get<{ settled: boolean }>("bidOf", [1, bidders[0].address]);
+  await vault.crankUntil(async () => (await settled()).settled && (await won()).settled);
+  assert((await balance(bidders[1], cash)) >= bids[1], "the losing bid is refunded");
+  for (let i = 0; i < 3; i++) {
+    assert((await balance(bidders[0], assets[i]!.token)) >= held[i]!, "the winner has the collateral");
+  }
+  await setShock(10_000, "real Chainlink price");
+}
+
+async function collect(vault: Vault, lender: Actor, rank: Rank, expected: bigint) {
+  const before = await balance(lender, cash);
+  await vault.send(lender, `collect as ${Rank[rank]!.toLowerCase()}`, "collect", [rank]);
+  assert.equal((await balance(lender, cash)) - before, expected, `payout of ${lender.name}`);
+}
+
+// ---------------------------------------------------------------- chapter 2
+
+async function overdue() {
+  begin("Missed due date, paid during the grace period");
+  const [lender] = seniors as [Actor];
+  const fund = await freshBorrower("second fund", []);
+  await giveGas(fund);
+  await giveGas(lender);
+  const vault = await Vault.create("overdue", fund);
+  const deposit = 10n ** 8n;
+  const minted = await fund.send(assets[0]!.token, assetAbi, "mint", [fund.address, deposit]);
+  note("get test collateral", fund.name, minted.transactionHash);
+  await approve(fund, assets[0]!.token, vault.address);
+  await vault.operate(fund, "deposit asset 0", "deposit", [0], deposit, DONE);
+
+  const loan = 10_000n * 10n ** 6n;
+  await giveCash(lender, loan);
+  await approve(lender, cash, vault.address);
+  const due = (await now()) + 240;
+  const terms = await vault.propose(Rank.Senior, lender, due, 0n);
+  await vault.operate(lender, "lend", "lend", [terms], loan, DONE);
+  await waitUntil(due + 1);
+  await vault.send(lender, "report the missed due date", "reportOverdue", [Rank.Senior]);
+  const position = () => vault.get<Position>("position", [Rank.Senior, lender.address]);
+  await vault.crankUntil(async () => (await position()).overdueSince !== 0);
+  await approve(fund, cash, vault.address);
+  await vault.operate(fund, "repay during the grace period", "repay", [Rank.Senior, lender.address], loan, DONE);
+  await waitUntil((await position()).overdueSince + factory.delays.grace + 1);
+  await vault.send(lender, "ask for the second proof", "confirmOverdue", [Rank.Senior, lender.address]);
+  await vault.crankUntil(async () => (await vault.state()) === State.Open);
+  assert.equal((await position()).overdueSince, 0, "the alarm is cleared");
+
+  await vault.send(fund, "ask to close the empty position", "requestClose", [Rank.Senior, lender.address]);
+  await vault.crankUntil(async () => !(await position()).admitted);
+}
+
+await default_();
+await overdue();
+console.log(`\nEvery check passed: ${log.length} transactions.`);
+process.exit(0);

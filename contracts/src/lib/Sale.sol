@@ -6,7 +6,7 @@ import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {IVaultEvents} from "../interfaces/IVaultEvents.sol";
 import {Book} from "./Book.sol";
 import {Risk, StalePolicy} from "./Risk.sol";
-import {ASSETS, MAX_INVITES, Bid, Kind, Rank, State, VaultState} from "../VaultTypes.sol";
+import {ASSETS, MAX_BIDS, Bid, Kind, Rank, State, VaultState} from "../VaultTypes.sol";
 
 /// @title Sealed-bid sale of the whole collateral, then payout by rank.
 library Sale {
@@ -24,43 +24,57 @@ library Sale {
     }
 
     function _nextRound(VaultState storage s) private {
-        if (s.discount < 16) s.discount++;
+        if (s.discount < 3 || (s.discount < 16 && _anyFeedStopped(s))) s.discount++;
         _startRound(s);
     }
 
     /// @notice Lowest accepted bid, in basis points of the market value: 80, 60, 40, then 20%.
     /// @dev With live prices it stays at 20%. If a feed has stopped, its price may be far too high, so the minimum
-    ///      keeps halving: a dead feed cannot block the sale forever.
+    ///      keeps halving after each round that ends that way: a dead feed cannot block the sale forever.
     function minimumBidBps(VaultState storage s) public view returns (uint256) {
         uint256 d = s.discount;
         if (d <= 3) return 8000 - 2000 * d;
+        return _anyFeedStopped(s) ? 2000 >> (d - 3) : 2000;
+    }
+
+    function _anyFeedStopped(VaultState storage s) private view returns (bool) {
         for (uint256 i; i < ASSETS; i++) {
             (, bool fresh) = Risk.read(s.assets[i]);
-            if (!fresh) return 2000 >> (d - 3);
+            if (!fresh) return true;
         }
-        return 2000;
+        return false;
     }
 
     // ---------------------------------------------------------------- bids
 
-    /// @notice A senior lender invites up to two bidders, who can then read the collateral.
+    /// @notice Any lender invites bidders to the current round. They can then read the collateral.
+    /// @dev Both ranks can invite: the junior lenders lose first if the sale has no honest bidder. The seats are shared
+    ///      equally and come back at each round, so friends of the borrower can neither fill them nor waste them.
     function invite(VaultState storage s, address bidder) external {
-        require(s.positions[Rank.Senior][msg.sender].admitted, IVaultErrors.NotLender());
+        bool lender = s.positions[Rank.Senior][msg.sender].admitted || s.positions[Rank.Junior][msg.sender].admitted;
+        require(lender, IVaultErrors.NotLender());
         require(bidder != address(0) && bidder != address(this), IVaultErrors.InvalidAddress());
-        require(!s.invited[bidder], IVaultErrors.AlreadyInvited());
-        require(s.invitesUsed[msg.sender] < MAX_INVITES, IVaultErrors.NoInviteLeft());
-        s.invitesUsed[msg.sender]++;
-        s.invited[bidder] = true;
+        uint32 round = s.saleRound;
+        require(s.invitedIn[bidder] != round, IVaultErrors.AlreadyInvited());
+        require(s.invitesUsed[round][msg.sender] < invitesPerLender(s), IVaultErrors.NoInviteLeft());
+        s.invitesUsed[round][msg.sender]++;
+        s.invitedIn[bidder] = round;
         for (uint256 i; i < ASSETS; i++) {
             FHE.allow(s.collateral[i], bidder);
         }
         emit IVaultEvents.BidderInvited(msg.sender, bidder);
     }
 
+    /// @dev Between 1, with 8 lenders in each rank, and MAX_BIDS. The lists cannot change during a sale.
+    function invitesPerLender(VaultState storage s) public view returns (uint256) {
+        uint256 count = s.lenders[Rank.Senior].length + s.lenders[Rank.Junior].length;
+        return count == 0 ? 0 : MAX_BIDS / count;
+    }
+
     /// @notice One sealed bid per round, for all the collateral. The cash is taken now; a bid below the minimum takes
     ///         nothing, and only its bidder knows.
     function bid(VaultState storage s, externalEuint64 amount, bytes calldata proof) external returns (uint256) {
-        require(s.invited[msg.sender], IVaultErrors.NotInvited());
+        require(s.invitedIn[msg.sender] == s.saleRound, IVaultErrors.NotInvited());
         require(block.timestamp < s.saleEnds, IVaultErrors.TooLate());
         Bid storage b = s.bids[s.saleRound][msg.sender];
         require(!b.placed, IVaultErrors.AlreadyBid());

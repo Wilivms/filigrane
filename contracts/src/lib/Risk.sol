@@ -19,6 +19,8 @@ enum StalePolicy {
 library Risk {
     /// @dev Price unit: cash units per asset unit, times 1e9.
     uint256 internal constant PRICE_UNIT = 1e9;
+    /// @dev Below this price, `toUnits` could no longer keep its promise. About 0.015 per million units of cash.
+    uint256 internal constant MIN_UNIT_PRICE = (PRICE_UNIT >> 16) + 1;
     uint256 private constant MAX_PRICE = 1 << 60;
     uint64 private constant MAX_TIER = 1e15;
 
@@ -75,7 +77,7 @@ library Risk {
 
     /// @notice Turns cash into asset units at a public price. The error is below 1/32768, and never understates.
     /// @dev One multiplication and one shift: a division would exceed the depth limit of a registration.
-    ///      `cash` is at most MAX_LOAN, under 2**47, and the factor at most 2**16, so the product fits.
+    ///      Needs a price of at least MIN_UNIT_PRICE. `cash` is at most MAX_LOAN, under 2**47, and the factor at most 2**16, so the product fits.
     function toUnits(euint64 cash, uint128 price, uint64 cap) internal returns (euint64 units) {
         uint256 shift = Math.min(Math.log2((uint256(price) << 16) / PRICE_UNIT), 47);
         uint256 factor = Math.min(Math.ceilDiv(PRICE_UNIT << shift, price), 1 << 16);

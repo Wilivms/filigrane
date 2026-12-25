@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {euint64} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, euint64} from "@fhevm/solidity/lib/FHE.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {Book} from "./Book.sol";
@@ -38,7 +38,8 @@ library Setup {
             Book.setOutside(s, i, none, outsideWeight, weight);
         }
         for (uint256 r; r < 3; r++) {
-            Book.setDebt(s, Rank(r), Book.zero());
+            // Three zeros with three different handles: the proof of a sale lists them together.
+            Book.setDebt(s, Rank(r), FHE.sub(FHE.asEuint64(uint64(r)), uint64(r)));
         }
         s.cureCash = Book.share(Book.zero(), borrower);
     }

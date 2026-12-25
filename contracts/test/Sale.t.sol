@@ -117,6 +117,7 @@ contract SaleTest is VaultTest {
         _settleBid(1, B1);
         assertEq(_cashOf(B1), 1000 * M);
         _fails(IVaultErrors.NothingToCollect.selector, B1, abi.encodeCall(vault.settleBid, (1, B1)));
+        _invite(L1, B1); // an invitation is for one round
         _bid(B1, 120 * M);
         _tallyBids();
         _settle();

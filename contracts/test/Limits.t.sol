@@ -54,7 +54,7 @@ contract LimitsTest is VaultTest {
         for (uint256 i; i < 16; i++) {
             address b = address(uint160(0x9000 + i));
             _fund(b, 1000 * M);
-            _invite(_senior(i / 2), b);
+            _invite(i < 8 ? _senior(i) : _junior(i - 8), b);
             assertEq(_outcome(_bid(b, uint64(75 + i) * M)), DONE);
         }
         _tallyBids();
@@ -104,7 +104,7 @@ contract LimitsTest is VaultTest {
             vm.warp(due);
             assertTrue(_reportOverdue(Rank.Senior, L1));
             vm.warp(block.timestamp + 1 days);
-            _send("confirmOverdue", L1, abi.encodeCall(vault.confirmOverdue, (Rank.Senior)));
+            _send("confirmOverdue", L1, abi.encodeCall(vault.confirmOverdue, (Rank.Senior, L1)));
             assertTrue(_verdict());
             vm.revertToState(snapshot);
         }

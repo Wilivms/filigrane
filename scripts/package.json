@@ -1,0 +1,24 @@
+{
+  "name": "filigrane-scripts",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "keys": "tsx src/keys.ts",
+    "export": "tsx src/export.ts",
+    "crank": "tsx src/crank.ts",
+    "story": "tsx src/story.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@zama-fhe/sdk": "3.10.0",
+    "viem": "2.58.15"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2"
+  }
+}

@@ -20,6 +20,7 @@ interface IVaultErrors {
     error TermsUnavailable();
     error DifferentTerms(uint40 openDue, uint8 openAsset);
     error StalePrice(uint256 asset);
+    error PriceTooLow(uint256 asset);
     error ExceptionInProgress();
     error NoVoteInProgress();
     error InvalidPoints();
