@@ -83,8 +83,18 @@
             "name": "proofWindow",
             "type": "uint32",
             "internalType": "uint32"
+          },
+          {
+            "name": "declaration",
+            "type": "uint32",
+            "internalType": "uint32"
           }
         ]
+      },
+      {
+        "name": "declaring",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "nonpayable"
@@ -95,6 +105,19 @@
     "inputs": [],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "acceptsDeclarations",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -137,29 +160,6 @@
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "alarm",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "alarmAt",
-        "type": "uint40",
-        "internalType": "uint40"
-      },
-      {
-        "name": "verdict",
-        "type": "bytes32",
-        "internalType": "ebool"
-      },
-      {
-        "name": "frozenSince",
-        "type": "uint40",
-        "internalType": "uint40"
-      }
-    ],
-    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -500,11 +500,6 @@
         "name": "rank",
         "type": "uint8",
         "internalType": "enum Rank"
-      },
-      {
-        "name": "lender",
-        "type": "address",
-        "internalType": "address"
       }
     ],
     "outputs": [],
@@ -552,6 +547,65 @@
   },
   {
     "type": "function",
+    "name": "declarationOf",
+    "inputs": [
+      {
+        "name": "lender",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct Declaration",
+        "components": [
+          {
+            "name": "until",
+            "type": "uint40",
+            "internalType": "uint40"
+          },
+          {
+            "name": "debt",
+            "type": "bytes32",
+            "internalType": "euint64"
+          },
+          {
+            "name": "maximum",
+            "type": "bytes32",
+            "internalType": "euint64"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "declareDebt",
+    "inputs": [
+      {
+        "name": "debt",
+        "type": "bytes32",
+        "internalType": "externalEuint64"
+      },
+      {
+        "name": "maximum",
+        "type": "bytes32",
+        "internalType": "externalEuint64"
+      },
+      {
+        "name": "proof",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "delays",
     "inputs": [],
     "outputs": [
@@ -587,6 +641,11 @@
           },
           {
             "name": "proofWindow",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "declaration",
             "type": "uint32",
             "internalType": "uint32"
           }
@@ -842,6 +901,29 @@
   },
   {
     "type": "function",
+    "name": "lot",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "inPart",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "sold",
+        "type": "bytes32",
+        "internalType": "ebool"
+      },
+      {
+        "name": "quantities",
+        "type": "bytes32[3]",
+        "internalType": "euint64[3]"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "offerOf",
     "inputs": [
       {
@@ -1000,16 +1082,6 @@
             "internalType": "uint40"
           },
           {
-            "name": "overdueSince",
-            "type": "uint40",
-            "internalType": "uint40"
-          },
-          {
-            "name": "overdueReportedAt",
-            "type": "uint40",
-            "internalType": "uint40"
-          },
-          {
             "name": "claim",
             "type": "bytes32",
             "internalType": "euint64"
@@ -1023,11 +1095,6 @@
             "name": "outside",
             "type": "bytes32",
             "internalType": "euint64"
-          },
-          {
-            "name": "overdueCheck",
-            "type": "bytes32",
-            "internalType": "ebool"
           },
           {
             "name": "closeCheck",
@@ -1109,54 +1176,22 @@
   },
   {
     "type": "function",
-    "name": "proveOverdue",
+    "name": "refusedAt",
     "inputs": [
-      {
-        "name": "rank",
-        "type": "uint8",
-        "internalType": "enum Rank"
-      },
       {
         "name": "lender",
         "type": "address",
         "internalType": "address"
-      },
-      {
-        "name": "unpaid",
-        "type": "bool",
-        "internalType": "bool"
-      },
-      {
-        "name": "proof",
-        "type": "bytes",
-        "internalType": "bytes"
       }
     ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "proveShortfall",
-    "inputs": [
+    "outputs": [
       {
-        "name": "reporter",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "short",
-        "type": "bool",
-        "internalType": "bool"
-      },
-      {
-        "name": "proof",
-        "type": "bytes",
-        "internalType": "bytes"
+        "name": "",
+        "type": "uint40",
+        "internalType": "uint40"
       }
     ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -1208,6 +1243,19 @@
   },
   {
     "type": "function",
+    "name": "removeDeclaration",
+    "inputs": [
+      {
+        "name": "lender",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "repay",
     "inputs": [
       {
@@ -1238,26 +1286,6 @@
         "internalType": "uint256"
       }
     ],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "reportOverdue",
-    "inputs": [
-      {
-        "name": "rank",
-        "type": "uint8",
-        "internalType": "enum Rank"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "reportShortfall",
-    "inputs": [],
-    "outputs": [],
     "stateMutability": "nonpayable"
   },
   {
@@ -1312,6 +1340,11 @@
     "inputs": [
       {
         "name": "inDefault",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "inPart",
         "type": "bool",
         "internalType": "bool"
       },
@@ -1417,6 +1450,24 @@
   },
   {
     "type": "function",
+    "name": "settlePartialSale",
+    "inputs": [
+      {
+        "name": "sold",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "proof",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "settleSale",
     "inputs": [
       {
@@ -1440,31 +1491,19 @@
   },
   {
     "type": "function",
-    "name": "shortfallReport",
+    "name": "soldInPart",
     "inputs": [
       {
-        "name": "reporter",
-        "type": "address",
-        "internalType": "address"
+        "name": "round",
+        "type": "uint32",
+        "internalType": "uint32"
       }
     ],
     "outputs": [
       {
         "name": "",
-        "type": "tuple",
-        "internalType": "struct ShortfallReport",
-        "components": [
-          {
-            "name": "at",
-            "type": "uint40",
-            "internalType": "uint40"
-          },
-          {
-            "name": "short",
-            "type": "bytes32",
-            "internalType": "ebool"
-          }
-        ]
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "view"
@@ -1569,6 +1608,39 @@
   },
   {
     "type": "function",
+    "name": "verdict",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "inDefault",
+        "type": "bytes32",
+        "internalType": "ebool"
+      },
+      {
+        "name": "inPart",
+        "type": "bytes32",
+        "internalType": "ebool"
+      },
+      {
+        "name": "frozenSince",
+        "type": "uint40",
+        "internalType": "uint40"
+      },
+      {
+        "name": "lender",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "rank",
+        "type": "uint8",
+        "internalType": "enum Rank"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "voteOnException",
     "inputs": [
       {
@@ -1584,6 +1656,36 @@
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "watches",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "list",
+        "type": "tuple[4]",
+        "internalType": "struct Watch[4]",
+        "components": [
+          {
+            "name": "at",
+            "type": "uint40",
+            "internalType": "uint40"
+          },
+          {
+            "name": "short",
+            "type": "bytes32",
+            "internalType": "ebool"
+          }
+        ]
+      },
+      {
+        "name": "last",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -1735,6 +1837,44 @@
         "type": "bytes32",
         "indexed": false,
         "internalType": "ebool"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "DebtDeclared",
+    "inputs": [
+      {
+        "name": "lender",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "until",
+        "type": "uint40",
+        "indexed": false,
+        "internalType": "uint40"
+      },
+      {
+        "name": "debt",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "euint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "DeclarationRemoved",
+    "inputs": [
+      {
+        "name": "lender",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
       }
     ],
     "anonymous": false
@@ -1903,38 +2043,13 @@
   },
   {
     "type": "event",
-    "name": "OverdueAlarm",
+    "name": "PartialSaleSettled",
     "inputs": [
       {
-        "name": "rank",
-        "type": "uint8",
+        "name": "round",
+        "type": "uint32",
         "indexed": true,
-        "internalType": "enum Rank"
-      },
-      {
-        "name": "lender",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "confirmFrom",
-        "type": "uint40",
-        "indexed": false,
-        "internalType": "uint40"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "OverdueCleared",
-    "inputs": [
-      {
-        "name": "rank",
-        "type": "uint8",
-        "indexed": true,
-        "internalType": "enum Rank"
+        "internalType": "uint32"
       },
       {
         "name": "lender",
@@ -1947,22 +2062,16 @@
   },
   {
     "type": "event",
-    "name": "OverdueReported",
+    "name": "PartialSaleTallied",
     "inputs": [
       {
-        "name": "rank",
-        "type": "uint8",
+        "name": "round",
+        "type": "uint32",
         "indexed": true,
-        "internalType": "enum Rank"
+        "internalType": "uint32"
       },
       {
-        "name": "lender",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "unpaid",
+        "name": "sold",
         "type": "bytes32",
         "indexed": false,
         "internalType": "ebool"
@@ -2060,6 +2169,12 @@
         "type": "uint40",
         "indexed": false,
         "internalType": "uint40"
+      },
+      {
+        "name": "inPart",
+        "type": "bool",
+        "indexed": false,
+        "internalType": "bool"
       }
     ],
     "anonymous": false
@@ -2097,50 +2212,6 @@
         "type": "uint64",
         "indexed": false,
         "internalType": "uint64"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "ShortfallAlarm",
-    "inputs": [
-      {
-        "name": "confirmFrom",
-        "type": "uint40",
-        "indexed": false,
-        "internalType": "uint40"
-      },
-      {
-        "name": "confirmUntil",
-        "type": "uint40",
-        "indexed": false,
-        "internalType": "uint40"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "ShortfallCleared",
-    "inputs": [],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "ShortfallReported",
-    "inputs": [
-      {
-        "name": "reporter",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "short",
-        "type": "bytes32",
-        "indexed": false,
-        "internalType": "ebool"
       }
     ],
     "anonymous": false
@@ -2229,10 +2300,35 @@
   },
   {
     "type": "event",
+    "name": "VerdictRefused",
+    "inputs": [
+      {
+        "name": "lender",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "VerdictRequested",
     "inputs": [
       {
+        "name": "lender",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
         "name": "inDefault",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "ebool"
+      },
+      {
+        "name": "inPart",
         "type": "bytes32",
         "indexed": false,
         "internalType": "ebool"
@@ -2277,11 +2373,6 @@
       }
     ],
     "anonymous": false
-  },
-  {
-    "type": "error",
-    "name": "AlarmActive",
-    "inputs": []
   },
   {
     "type": "error",
@@ -2356,6 +2447,11 @@
   },
   {
     "type": "error",
+    "name": "LoanOverdue",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "NoAlarm",
     "inputs": []
   },
@@ -2372,6 +2468,11 @@
   {
     "type": "error",
     "name": "NoVoteInProgress",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotAccepted",
     "inputs": []
   },
   {

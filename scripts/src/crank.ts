@@ -36,12 +36,9 @@ export interface Position {
   admitted: boolean;
   asset: number;
   due: number;
-  overdueSince: number;
-  overdueReportedAt: number;
   claim: Handle;
   reserve: Handle;
   outside: Handle;
-  overdueCheck: Handle;
   closeCheck: Handle;
 }
 
@@ -64,6 +61,13 @@ export interface Step {
 
 /** Values that never change, or that only change with the number of operations. */
 const delaysOf = new Map<Address, Record<string, number>>();
+const declaring = new Map<Address, boolean>();
+/** Last sale round whose bids are all paid back or delivered. */
+const paidRounds = new Map<Address, number>();
+/** When a routine check was last tried, so that a stopped price feed does not cost an estimate at each pass. */
+const triedAt = new Map<Address, number>();
+/** Shortest time between two routine checks of a vault, in seconds. */
+const ROUTINE = 3_600;
 const releases = new Map<Address, { count: number; waiting: Set<Address> }>();
 
 export interface Visit {
@@ -73,10 +77,12 @@ export interface Visit {
   spare?: number;
   /** For a vault made by a visitor: what may be spent on it. */
   budget?: Budget;
+  /** Keep a private answer from time to time. Sent whatever the state of the vault, so that a check means nothing. */
+  routine?: boolean;
 }
 
 /** Runs every step available on one vault. Returns what it did. */
-export async function crankVault(actor: Actor, vault: Address, { time: known, spare = 0, budget }: Visit = {}): Promise<Step[]> {
+export async function crankVault(actor: Actor, vault: Address, { time: known, spare = 0, budget, routine = true }: Visit = {}): Promise<Step[]> {
   const done: Step[] = [];
   if (finished.has(vault)) return done;
   const get = <T>(name: string, args: unknown[] = []) => view<T>(vault, vaultAbi, name, args);
@@ -106,11 +112,11 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
   const proofWindow = delays.proofWindow!;
 
   if (state === State.Confirming) {
-    const [, verdict, since] = await get<[number, Handle, number]>("alarm");
+    const [inDefault, inPart, since] = await get<[Handle, Handle, number]>("verdict");
     if (time > since + proofWindow) await act("unfreeze");
     else {
-      const { yes, proof } = await answer(verdict);
-      await act("resolveVerdict", [yes, proof]);
+      const { values, proof } = await decryptPublic(actor, inDefault, inPart);
+      await act("resolveVerdict", [...values, proof]);
     }
     return done;
   }
@@ -123,6 +129,9 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
       await act("tallyBids");
     } else if (time > talliedAt + proofWindow) {
       await act("restartSale");
+    } else if ((await get<[boolean, Handle]>("lot"))[0]) {
+      const { yes, proof } = await answer((await get<[boolean, Handle]>("lot"))[1]);
+      await act("settlePartialSale", [yes, proof]);
     } else {
       const [, , debt] = await get<[Handle[], Handle[], Handle[], Handle]>("books");
       const { values, proof } = await decryptPublic(actor, proceeds, ...debt);
@@ -130,10 +139,11 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
     }
     return done;
   }
-  if (state === State.Settled) {
+  /** Refunds, and the collateral of the winners. */
+  const payBidders = async () => {
     // A sale that waited weeks for a bid has thousands of rounds, so they are read together, once.
     const [lastRound] = await get<[number]>("sale");
-    for (let first = 1; first <= lastRound; first += 200) {
+    for (let first = (paidRounds.get(vault) ?? 0) + 1; first <= lastRound; first += 200) {
       const rounds = Array.from({ length: Math.min(200, lastRound - first + 1) }, (_, i) => first + i);
       const lists = await Promise.all(rounds.map((round) => get<Address[]>("bidders", [round])));
       for (const [i, round] of rounds.entries()) {
@@ -143,11 +153,16 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
         }
       }
     }
+    paidRounds.set(vault, lastRound);
+  };
+  if (state === State.Settled) {
+    await payBidders();
     finished.add(vault);
     return done;
   }
 
   // ---- open vault
+  await payBidders(); // after a partial sale
   const exception = await get<{ phase: Phase; voteEnds: number; votesCast: number; talliedAt: number; consent: Handle }>(
     "exception",
   );
@@ -167,39 +182,25 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
     await act("creditFees");
   }
 
-  const [alarmAt] = await get<[number]>("alarm");
-  if (alarmAt === 0 || time > alarmAt + delays.grace! + delays.alarmWindow!) {
-    const reports = await Promise.all(
-      senior.map((lender) => get<{ at: number; short: Handle }>("shortfallReport", [lender])),
-    );
-    for (const [i, lender] of senior.entries()) {
-      const report = reports[i]!;
-      if (report.at === 0 || time > report.at + proofWindow || settledHandles.has(report.short)) continue;
-      const { yes, proof } = await answer(report.short);
-      settledHandles.add(report.short);
-      if (yes) {
-        await act("proveShortfall", [lender, yes, proof]);
-        break;
-      }
-    }
-  }
-
   for (const [rank, list] of [[Rank.Senior, senior], [Rank.Junior, junior]] as const) {
     const positions = await Promise.all(list.map((lender) => get<Position>("position", [rank, lender])));
     for (const [i, lender] of list.entries()) {
       const p = positions[i]!;
-      const pending = p.overdueSince === 0 && p.overdueReportedAt !== 0 && time <= p.overdueReportedAt + proofWindow;
-      if (pending && !settledHandles.has(p.overdueCheck)) {
-        const { yes, proof } = await answer(p.overdueCheck);
-        settledHandles.add(p.overdueCheck);
-        if (yes) await act("proveOverdue", [rank, lender, yes, proof]);
-      }
       const voting = rank === Rank.Senior && exception.phase !== Phase.None;
       if (p.closeCheck !== ZERO_HANDLE && !voting && !settledHandles.has(p.closeCheck)) {
         const { yes, proof } = await answer(p.closeCheck);
         settledHandles.add(p.closeCheck);
         if (yes) await act("closePosition", [rank, lender, yes, proof]);
       }
+    }
+  }
+
+  if (!declaring.has(vault)) declaring.set(vault, await get<boolean>("acceptsDeclarations"));
+  if (declaring.get(vault)) {
+    const lenders = [...new Set([...senior, ...junior])];
+    const list = await Promise.all(lenders.map((lender) => get<{ until: number }>("declarationOf", [lender])));
+    for (const [i, lender] of lenders.entries()) {
+      if (list[i]!.until !== 0 && time >= list[i]!.until) await act("removeDeclaration", [lender]);
     }
   }
 
@@ -218,6 +219,15 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
     releases.set(vault, { count, waiting });
   }
   for (const lender of releases.get(vault)!.waiting) await act("releaseReserve", [lender]);
+
+  // Last, because it fails while a price feed is stopped. A visitor's vault left alone for a day is not checked any more.
+  if (!routine || senior.length === 0 || time < (triedAt.get(vault) ?? 0) + ROUTINE / 6) return done;
+  const alive = async () => count > 0 && (await get<{ timestamp: number }>("operation", [count - 1])).timestamp + 86_400 > time;
+  const [list, newest] = await get<[{ at: number }[], number]>("watches");
+  if (time > list[newest]!.at + Math.max(ROUTINE, delays.grace! / 3) && (!budget || (await alive()))) {
+    triedAt.set(vault, time);
+    await act("checkCoverage");
+  }
   return done;
 }
 
