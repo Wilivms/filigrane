@@ -1,0 +1,9 @@
+contracts/cache/
+contracts/out/
+contracts/dependencies/
+contracts/broadcast/
+node_modules/
+.env
+.env.*
+!.env.example
+.DS_Store

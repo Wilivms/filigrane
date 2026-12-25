@@ -1,0 +1,6 @@
+{
+  "permissions": {
+    "ask": ["Bash(forge script:*)", "Bash(forge create:*)", "Bash(cast send:*)"],
+    "deny": ["Read(./.env)", "Read(./.env.*)"]
+  }
+}
