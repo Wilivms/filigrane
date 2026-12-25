@@ -47,8 +47,7 @@ contract LimitsTest is VaultTest {
         _offer(_junior(4), _junior(1), 9 * M);
         assertEq(_outcome(_buy(_junior(1), _junior(4), 9 * M, 9 * M)), DONE);
 
-        vm.warp(due);
-        assertTrue(_reportOverdue(Rank.Senior, _senior(0)));
+        vm.warp(due); // the exception has ended
         _setPrice(30);
         assertTrue(_declareShortfall());
         for (uint256 i; i < 16; i++) {
@@ -68,8 +67,63 @@ contract LimitsTest is VaultTest {
         }
         assertEq(_cashOf(address(uint160(0x900F))), 910 * M); // the best bid, 90
         assertLe(_cashOf(address(vault)), 20);
-        console2.log("highest HCU  ", peakTxName, peakTx);
-        console2.log("highest depth", peakDepthName, peakDepth);
+        _printCosts();
+    }
+
+    /// The heaviest case of the rules on missed payments: sixteen lenders with a declaration, seven second-rank claims
+    /// past their date, then a partial sale with every seat of the bidders taken.
+    function test_limits_with_late_claims_declarations_and_a_partial_sale() public {
+        uint40 later = due + 60 days;
+        for (uint256 i; i < 8; i++) {
+            if (i > 3) _fund(_senior(i), 1000 * M);
+            if (i > 2) _fund(_junior(i), 1000 * M);
+            _lendAt(_senior(i), 5 * M, 200, i == 0 ? due : later);
+            _registerAt(_junior(i), uint8(i % 3), 5 * M, 200, i == 7 ? later : due);
+            _declare(_senior(i), M, 1000 * M);
+            _declare(_junior(i), M, 1000 * M);
+        }
+        _addCash(3 * M);
+        vm.warp(due - 1 days);
+        for (uint256 i; i < 8; i++) {
+            _declare(_senior(i), 2 * M, 1000 * M);
+            _declare(_junior(i), 2 * M, 1000 * M);
+        }
+        vm.warp(due);
+        assertEq(_outcome(_lendAt(_senior(7), 5 * M, 200, later)), DONE);
+        assertEq(_outcome(_registerAt(_junior(7), 1, 5 * M, 200, later)), DONE);
+        assertEq(_outcome(_withdraw(1, 5 * M)), DONE);
+        assertEq(_outcome(_withdrawCash(1 * M)), DONE);
+        for (uint256 i; i < WATCHES + 2; i++) {
+            vm.warp(block.timestamp + 8 hours);
+            _holds();
+        }
+        assertFalse(_confirmShortfall(_senior(3)));
+
+        address late = _junior(0);
+        assertTrue(_declareOverdue(Rank.Junior, late));
+        assertTrue(_inPart());
+        assertEq(vault.invitesPerLender(), 1);
+        for (uint256 i; i < 17; i++) {
+            address b = address(uint160(0x9000 + i));
+            _fund(b, 1000 * M);
+            _invite(i < 8 ? _senior(i) : i < 16 ? _junior(i - 8) : FUND, b);
+            assertEq(_outcome(_bid(b, uint64(40 + i) * M)), DONE);
+        }
+        _tallyBids();
+        assertTrue(_settlePart());
+        assertEq(_claim(Rank.Junior, late), 0);
+        for (uint256 i; i < 17; i++) {
+            _settleBid(1, address(uint160(0x9000 + i)));
+        }
+        assertEq(_cashOf(address(uint160(0x9010))), 944 * M);
+        _printCosts();
+    }
+
+    /// @dev Highest cost of each function in this test, for the table of docs/SPEC.md.
+    function _printCosts() internal view {
+        for (uint256 i; i < names.length; i++) {
+            console2.log(names[i], costs[names[i]][0], costs[names[i]][1]);
+        }
     }
 
     function test_ninth_lender_is_refused() public {
@@ -101,11 +155,18 @@ contract LimitsTest is VaultTest {
             assertEq(uint256(vault.state()), uint256(State.Settled));
             vm.revertToState(middle);
             // Ending 2: the due date is missed.
-            vm.warp(due);
-            assertTrue(_reportOverdue(Rank.Senior, L1));
-            vm.warp(block.timestamp + 1 days);
-            _send("confirmOverdue", L1, abi.encodeCall(vault.confirmOverdue, (Rank.Senior, L1)));
-            assertTrue(_verdict());
+            assertTrue(_declareOverdue(Rank.Senior, L2));
+            assertTrue(_inPart());
+            _invite(L1, B1);
+            assertEq(_outcome(_bid(B1, 65 * M)), DONE);
+            _tallyBids();
+            assertTrue(_settlePart());
+            assertEq(uint256(vault.state()), uint256(State.Open));
+            // Ending 3: nobody wants a part, so everything is sold.
+            assertTrue(_declareOverdue(Rank.Senior, L1));
+            _toFullSale();
+            _sell(200 * M, 190 * M);
+            assertEq(uint256(vault.state()), uint256(State.Settled));
             vm.revertToState(snapshot);
         }
     }

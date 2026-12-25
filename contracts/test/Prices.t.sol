@@ -23,7 +23,7 @@ contract PricesTest is VaultTest {
         a[1].token = new TestAsset("ETH", "ETH", 6);
         a[1].feed = new MockFeed(18, 1_564.5e18);
         FiligraneFactory f = new FiligraneFactory(cash, a, _delays());
-        FiligraneVault v = FiligraneVault(f.createVault());
+        FiligraneVault v = FiligraneVault(f.createVault(false));
         (price,) = v.priceOf(0);
         assertEq(price, 494_599_422_114);
         (price,) = v.priceOf(1);
@@ -58,8 +58,12 @@ contract PricesTest is VaultTest {
         _twoLoans();
         _setPrice(45);
         _stop(1);
-        _fails(IVaultErrors.StalePrice.selector, L1, abi.encodeCall(vault.reportShortfall, ()));
-        _fails(IVaultErrors.StalePrice.selector, L1, abi.encodeCall(vault.checkCoverage, ()));
+        bytes memory check = abi.encodeCall(vault.checkCoverage, ());
+        _fails(IVaultErrors.StalePrice.selector, L1, check);
+        feeds[1].freeze(0); // it answers again
+        _send("checkCoverage", L1, check);
+        _stop(1); // and stops for as long as the grace period
+        _fails(IVaultErrors.StalePrice.selector, L1, abi.encodeCall(vault.confirmShortfall, ()));
     }
 
     function test_repayment_and_due_dates_work_without_prices() public {
@@ -68,11 +72,8 @@ contract PricesTest is VaultTest {
             feeds[i].setBroken(true);
         }
         assertEq(_outcome(_repay(Rank.Senior, L1, ALL)), DONE);
-        vm.warp(due);
-        assertTrue(_reportOverdue(Rank.Senior, L2));
-        vm.warp(block.timestamp + 1 days);
-        _send("confirmOverdue", L2, abi.encodeCall(vault.confirmOverdue, (Rank.Senior, L2)));
-        assertTrue(_verdict());
+        assertTrue(_declareOverdue(Rank.Senior, L2));
+        assertFalse(_inPart()); // without prices, nobody can tell that a part is enough
         _sell(250 * M, 245 * M); // minimum from the last known price
         assertEq(uint256(vault.state()), uint256(State.Settled));
     }
@@ -146,16 +147,16 @@ contract PricesTest is VaultTest {
     function _expectBadConfig(AssetConfig[3] memory a, Delays memory d) internal {
         FiligraneFactory f = new FiligraneFactory(cash, a, d);
         vm.expectRevert(IVaultErrors.InvalidConfig.selector);
-        f.createVault();
+        f.createVault(false);
     }
 
     function test_one_vault_per_borrower() public {
         assertEq(factory.vaultOf(FUND), address(vault));
         vm.prank(FUND);
         vm.expectRevert(abi.encodeWithSelector(FiligraneFactory.VaultExists.selector, address(vault)));
-        factory.createVault();
+        factory.createVault(false);
         vm.prank(OUTSIDER);
-        address other = factory.createVault();
+        address other = factory.createVault(false);
         assertEq(FiligraneVault(other).borrower(), OUTSIDER);
         assertEq(factory.vaults().length, 2);
     }

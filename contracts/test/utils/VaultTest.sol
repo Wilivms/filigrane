@@ -52,6 +52,8 @@ abstract contract VaultTest is TestFhevm {
     uint256 internal peakDepth;
     string internal peakTxName;
     string internal peakDepthName;
+    string[] internal names;
+    mapping(string => uint256[2]) internal costs;
 
     function setUp() public virtual override {
         super.setUp();
@@ -63,7 +65,7 @@ abstract contract VaultTest is TestFhevm {
         }
         factory = new FiligraneFactory(cash, _assets(), _delays());
         vm.prank(FUND);
-        vault = FiligraneVault(factory.createVault());
+        vault = FiligraneVault(factory.createVault(true));
         due = uint40(block.timestamp + 90 days);
         address[10] memory people = [FUND, L1, L2, L3, L4, X1, X2, X3, B1, B2];
         for (uint256 i; i < people.length; i++) {
@@ -82,7 +84,7 @@ abstract contract VaultTest is TestFhevm {
     }
 
     function _delays() internal view virtual returns (Delays memory) {
-        return Delays(1 days, 30 days, 1 days, 2 days, 6 hours, 1 hours);
+        return Delays(1 days, 30 days, 1 days, 2 days, 6 hours, 1 hours, 30 days);
     }
 
     // ---------------------------------------------------------------- transactions
@@ -114,6 +116,9 @@ abstract contract VaultTest is TestFhevm {
         (uint256 total, uint256 depth) = (lastHCU().transaction, lastHCU().maxHandle);
         assertLt(total, HCU_TX, name);
         assertLt(depth, HCU_DEPTH, name);
+        if (total > 0 && costs[name][0] == 0) names.push(name);
+        if (total > costs[name][0]) costs[name][0] = total;
+        if (depth > costs[name][1]) costs[name][1] = depth;
         if (total > peakTx) (peakTx, peakTxName) = (total, name);
         if (depth > peakDepth) (peakDepth, peakDepthName) = (depth, name);
     }
@@ -245,33 +250,63 @@ abstract contract VaultTest is TestFhevm {
 
     // ---------------------------------------------------------------- default and sale
 
-    function _report() internal returns (bool short) {
-        _send("reportShortfall", L1, abi.encodeCall(vault.reportShortfall, ()));
-        bytes memory proof;
-        (short, proof) = decryptPublicWithSignatures(vault.shortfallReport(L1).short);
-        _send("proveShortfall", OUTSIDER, abi.encodeCall(vault.proveShortfall, (L1, short, proof)));
+    /// @dev Brings the proof of both answers.
+    function _verdict() internal returns (bool inDefault) {
+        (ebool a, ebool b,,,) = vault.verdict();
+        bytes32[] memory h = new bytes32[](2);
+        (h[0], h[1]) = (ebool.unwrap(a), ebool.unwrap(b));
+        (, bytes memory proof) = decryptPublicWithSignatures(h);
+        inDefault = plaintextOf(a);
+        _send("resolveVerdict", OUTSIDER, abi.encodeCall(vault.resolveVerdict, (inDefault, plaintextOf(b), proof)));
     }
 
-    function _verdict() internal returns (bool inDefault) {
-        (, ebool verdict,) = vault.alarm();
-        bytes memory proof;
-        (inDefault, proof) = decryptPublicWithSignatures(verdict);
-        _send("resolveVerdict", OUTSIDER, abi.encodeCall(vault.resolveVerdict, (inDefault, proof)));
+    function _confirmShortfall(address who) internal returns (bool) {
+        _send("confirmShortfall", who, abi.encodeCall(vault.confirmShortfall, ()));
+        return _verdict();
     }
 
     /// @dev Full shortfall flow. Returns true if the vault ends up for sale.
     function _declareShortfall() internal returns (bool) {
-        if (!_report()) return false;
+        _holds();
         vm.warp(block.timestamp + vault.delays().grace);
-        _send("confirmShortfall", L1, abi.encodeCall(vault.confirmShortfall, ()));
+        return _confirmShortfall(L1);
+    }
+
+    function _confirmOverdue(Rank r, address who) internal returns (bool) {
+        _send("confirmOverdue", who, abi.encodeCall(vault.confirmOverdue, (r)));
         return _verdict();
     }
 
-    function _reportOverdue(Rank r, address who) internal returns (bool unpaid) {
-        _send("reportOverdue", who, abi.encodeCall(vault.reportOverdue, (r)));
-        bytes memory proof;
-        (unpaid, proof) = decryptPublicWithSignatures(vault.position(r, who).overdueCheck);
-        _send("proveOverdue", OUTSIDER, abi.encodeCall(vault.proveOverdue, (r, who, unpaid, proof)));
+    /// @dev From the due date of this position to the verdict.
+    function _declareOverdue(Rank r, address who) internal returns (bool) {
+        uint256 from = uint256(vault.position(r, who).due) + vault.delays().grace;
+        if (block.timestamp < from) vm.warp(from);
+        return _confirmOverdue(r, who);
+    }
+
+    /// @dev Lets every round of a partial sale end without a bid.
+    function _toFullSale() internal {
+        while (_inPart()) _tallyBids();
+    }
+
+    function _inPart() internal view returns (bool inPart) {
+        (inPart,,) = vault.lot();
+    }
+
+    function _lot(uint8 i) internal returns (uint64) {
+        (,, euint64[3] memory lot) = vault.lot();
+        return _clear(lot[i]);
+    }
+
+    function _declareData(address who, uint64 debt, uint64 maximum) internal returns (bytes memory) {
+        TypedValue[] memory v = new TypedValue[](2);
+        (v[0], v[1]) = (tvUint64(debt), tvUint64(maximum));
+        EncryptedInput memory e = encryptValues(v, address(vault), who);
+        return abi.encodeCall(vault.declareDebt, (e.externalEuint64At(0), e.externalEuint64At(1), e.inputProof()));
+    }
+
+    function _declare(address who, uint64 debt, uint64 maximum) internal {
+        _send("declareDebt", who, _declareData(who, debt, maximum));
     }
 
     function _bid(address who, uint64 x) internal returns (uint256) {
@@ -300,6 +335,13 @@ abstract contract VaultTest is TestFhevm {
         (, bytes memory proof) = decryptPublicWithSignatures(h);
         uint64[3] memory owed = [plaintextOf(debt[0]), plaintextOf(debt[1]), plaintextOf(debt[2])];
         _send("settleSale", OUTSIDER, abi.encodeCall(vault.settleSale, (plaintextOf(proceeds), owed, proof)));
+    }
+
+    function _settlePart() internal returns (bool sold) {
+        (, ebool h,) = vault.lot();
+        bytes memory proof;
+        (sold, proof) = decryptPublicWithSignatures(h);
+        _send("settlePartialSale", OUTSIDER, abi.encodeCall(vault.settlePartialSale, (sold, proof)));
     }
 
     /// @dev One round with two bidders, up to the settlement.
@@ -377,7 +419,7 @@ abstract contract VaultTest is TestFhevm {
         return plaintextOf(vault.coverage());
     }
 
-    function _id(bytes memory out) private pure returns (uint256) {
+    function _id(bytes memory out) internal pure returns (uint256) {
         return abi.decode(out, (uint256));
     }
 

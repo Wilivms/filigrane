@@ -3,10 +3,12 @@ pragma solidity ^0.8.27;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {console2} from "forge-std/console2.sol";
+import {IVaultErrors} from "../src/interfaces/IVaultErrors.sol";
 import "./utils/VaultTest.sol";
 
 /// @dev A plain-number copy of the vault, written from docs/SPEC.md and not from the contracts. Random sequences run on
-///      both, and every balance is compared after each step.
+///      both, and every balance is compared after each step: loans, resales, withdrawals, votes, declarations of outside
+///      debt, silent checks, missed payments, partial sales and full sales, while time passes.
 contract ModelTest is VaultTest {
     struct Loan {
         uint256 claim;
@@ -14,9 +16,21 @@ contract ModelTest is VaultTest {
         uint256 outside;
         bool open;
         uint8 asset;
+        uint256 due;
     }
 
-    address[2] internal S = [L1, L2];
+    struct Promise {
+        uint256 debt;
+        uint256 maximum;
+        uint256 until;
+    }
+
+    struct Check {
+        uint256 at;
+        bool short;
+    }
+
+    address[4] internal S = [L1, L2, L3, L4];
     address[3] internal J = [X1, X2, X3];
     uint256[3] internal held;
     uint256[3] internal outside;
@@ -25,10 +39,40 @@ contract ModelTest is VaultTest {
     uint256 internal seniorDebt;
     uint256 internal juniorDebt;
     uint256 internal reserveCash;
+    uint256 internal points;
+    uint256 internal pointsUntil;
+    uint256 internal nextVote;
+    Check[4] internal checks;
+    uint256 internal lastCheck;
     mapping(address => Loan) internal loans;
+    mapping(address => Promise) internal promises;
+    mapping(address => uint256) internal refusals;
     mapping(address => uint256) internal wallet;
-    uint256[13] internal accepted;
-    uint256[13] internal refused;
+
+    uint256 internal constant OPS = 19;
+    string[19] internal NAMES = [
+        "lend",
+        "",
+        "register",
+        "",
+        "withdraw",
+        "repay senior",
+        "repay junior",
+        "release",
+        "deposit",
+        "add cash",
+        "withdraw cash",
+        "resale",
+        "check",
+        "time",
+        "vote",
+        "declaration under the maximum",
+        "shortfall",
+        "missed payment",
+        "partial sale"
+    ];
+    uint256[19] internal accepted;
+    uint256[19] internal refused;
 
     // ---------------------------------------------------------------- the model
 
@@ -44,8 +88,46 @@ contract ModelTest is VaultTest {
         }
     }
 
+    function _market() internal view returns (uint256) {
+        return (held[0] + held[1] + held[2]) * price; // cash x 100
+    }
+
+    function _threshold() internal view returns (uint256) {
+        return block.timestamp < pointsUntil ? 100 - points : 100;
+    }
+
     function _ok(uint256[3] memory h, uint256[3] memory o, uint256 cash_, uint256 debt_) internal view returns (bool) {
-        return _value(h, o) + cash_ * 10_000 >= debt_ * 10_000;
+        return _value(h, o) + cash_ * 10_000 >= debt_ * 100 * _threshold();
+    }
+
+    function _late(address who) internal view returns (bool) {
+        return loans[who].open && block.timestamp >= loans[who].due;
+    }
+
+    /// @dev Senior claims, and junior claims past their date.
+    function _toCover() internal view returns (uint256 debt) {
+        debt = seniorDebt;
+        for (uint256 k; k < 3; k++) {
+            if (_late(J[k])) debt += loans[J[k]].claim;
+        }
+    }
+
+    /// @dev Expired declarations count until somebody removes them.
+    function _declared() internal view returns (uint256 total) {
+        for (uint256 k; k < 7; k++) {
+            total += promises[_lender(k)].debt;
+        }
+    }
+
+    function _within(address who, uint256 newDebt) internal returns (bool ok) {
+        Promise memory p = promises[who];
+        if (block.timestamp >= p.until) return true;
+        ok = seniorDebt + juniorDebt + _declared() + newDebt <= p.maximum;
+        ok ? accepted[15]++ : refused[15]++;
+    }
+
+    function _lender(uint256 k) internal view returns (address) {
+        return k < 4 ? S[k] : J[k - 4];
     }
 
     /// @dev Outside units bought with this cash. The contract rounds up by less than 1/32768.
@@ -64,60 +146,91 @@ contract ModelTest is VaultTest {
     // ---------------------------------------------------------------- random sequences
 
     function _start() internal {
-        address[6] memory all = [FUND, L1, L2, X1, X2, X3];
-        for (uint256 i; i < 6; i++) {
+        address[10] memory all = [FUND, L1, L2, L3, L4, X1, X2, X3, B1, B2];
+        for (uint256 i; i < 10; i++) {
             wallet[all[i]] = 1000 * M;
         }
         held = [uint256(100 * M), 100 * M, 100 * M];
+        for (uint256 i; i < 4; i++) {
+            _doLend(0, S[i], uint64(3 + i) * M, 100, 40);
+        }
     }
 
     function _reset() internal {
         setUp();
-        for (uint256 i; i < 5; i++) {
-            delete loans[i < 2 ? S[i] : J[i - 2]];
+        for (uint256 i; i < 7; i++) {
+            delete loans[_lender(i)];
+            delete promises[_lender(i)];
+            delete refusals[_lender(i)];
         }
         delete outside;
+        delete checks;
         (price, cure, seniorDebt, juniorDebt, reserveCash) = (100, 0, 0, 0, 0);
+        (points, pointsUntil, nextVote, lastCheck) = (0, 0, 0, 0);
     }
 
     function _step(uint256 g) internal {
-        uint256 op = g % 13;
-        uint64 x = uint64((g >> 16) % (170 * M)) + 1;
+        uint256 op = g % 24;
+        uint64 x = uint64((g >> 16) % (120 * M)) + 1;
         uint8 i = uint8((g >> 90) % 3);
         uint64 bps = uint64((g >> 60) % 2100);
-        address s = S[(g >> 100) % 2];
+        address s = S[(g >> 100) % 4];
         address j = J[(g >> 110) % 3];
-        if (op < 2) _doLend(op, s, x, bps);
-        else if (op < 4) _doRegister(op, j, i, x, bps);
+        uint256 life = 5 + (g >> 140) % 40;
+        if (op < 2) _doLend(op, s, x, bps, life);
+        else if (op < 4) _doRegister(op, j, i, x, bps, life);
         else if (op == 4) _doWithdraw(i, x);
-        else if (op == 5) _doRepaySenior(s, x / 2);
+        else if (op == 5) _doRepaySenior(s, (g >> 200) % 2 == 0 ? ALL : x / 2);
         else if (op == 6) _doRepayJunior(j, (g >> 200) % 2 == 0 ? ALL : x);
         else if (op == 7) _doRelease(j);
         else if (op == 8) _doDeposit(i, x / 5);
         else if (op == 9) _doAddCash(x / 4);
         else if (op == 10) _doWithdrawCash(x / 4);
         else if (op == 11) _doResale(j, J[((g >> 110) % 3 + 1 + (g >> 120) % 2) % 3], x / 3);
-        else _doPrice(15 + (g >> 130) % 110);
+        else if (op == 12) _doPrice(40 + (g >> 130) % 85);
+        else if (op < 15) _doTime(1 days + (g >> 130) % 25 days);
+        else if (op == 15) _doVote(g >> 16);
+        else if (op < 18) _doDeclare(_lender((g >> 100) % 7), x / 8, uint64((g >> 60) % (500 * M)));
+        else if (op < 20) _doShortfall(s, g >> 16);
+        else _doMissedPayment(g >> 16);
     }
 
-    function _doLend(uint256 op, address who, uint64 x, uint64 bps) internal {
+    /// @dev Due date of a new loan of this lender. Closes an empty position whose date has passed. False if it cannot borrow.
+    function _dateFor(Rank r, address who, uint256 life) internal returns (bool, uint40) {
+        Loan storage l = loans[who];
+        if (l.open && block.timestamp >= l.due) {
+            if (l.claim + l.reserve + l.outside > 0) return (false, 0);
+            _close(r, who);
+            delete loans[who];
+            delete promises[who];
+        }
+        if (!l.open) l.due = block.timestamp + life * 1 days;
+        l.open = true;
+        return (true, uint40(l.due));
+    }
+
+    function _doLend(uint256 op, address who, uint64 x, uint64 bps, uint256 life) internal {
+        (bool can, uint40 date) = _dateFor(Rank.Senior, who, life);
+        if (!can) return;
         uint256 interest = uint256(x) * Math.min(bps, 2000) / 10_000;
-        bool covered = _ok(held, outside, cure, seniorDebt + x + interest);
-        if (!_expect(op, _lendAt(who, x, bps, due), covered, x <= wallet[who])) return;
+        bool covered = _ok(held, outside, cure, _toCover() + x + interest) && _within(who, x + interest);
+        if (!_expect(op, _lendAt(who, x, bps, date), covered, x <= wallet[who])) return;
         loans[who].claim += x + interest;
         seniorDebt += x + interest;
         wallet[who] -= x;
         wallet[FUND] += x;
     }
 
-    function _doRegister(uint256 op, address who, uint8 i, uint64 x, uint64 bps) internal {
+    function _doRegister(uint256 op, address who, uint8 i, uint64 x, uint64 bps, uint256 life) internal {
         Loan storage l = loans[who];
-        if (l.open) i = l.asset; // one asset per position
-        (l.open, l.asset) = (true, i);
+        (bool can, uint40 date) = _dateFor(Rank.Junior, who, life);
+        if (!can) return;
+        if (_keepsAsset(who)) i = l.asset;
+        l.asset = i;
         uint256[3] memory o = outside;
         o[i] += _units(x);
-        uint256 id = _registerAt(who, i, x, bps, due);
-        if (!_expect(op, id, _ok(held, o, cure, seniorDebt), x <= wallet[who])) return;
+        bool covered = _ok(held, o, cure, _toCover()) && _within(who, x);
+        if (!_expect(op, _registerAt(who, i, x, bps, date), covered, x <= wallet[who])) return;
         uint256 kept = x / 5;
         uint256 claim = (x - kept) + (x - kept) * Math.min(bps, 2000) / 10_000;
         l.outside += o[i] - outside[i];
@@ -130,10 +243,15 @@ contract ModelTest is VaultTest {
         wallet[FUND] += x - kept;
     }
 
+    /// @dev One asset per open position.
+    function _keepsAsset(address who) internal view returns (bool) {
+        return vault.position(Rank.Junior, who).due != 0;
+    }
+
     function _doWithdraw(uint8 i, uint64 x) internal {
         uint256[3] memory h = held;
         if (x <= h[i]) h[i] -= x;
-        if (_expect(4, _withdraw(i, x), _ok(h, outside, cure, seniorDebt), x <= held[i])) held = h;
+        if (_expect(4, _withdraw(i, x), _ok(h, outside, cure, _toCover()), x <= held[i])) held = h;
     }
 
     function _doRepaySenior(address who, uint64 x) internal {
@@ -175,7 +293,7 @@ contract ModelTest is VaultTest {
     }
 
     function _doDeposit(uint8 i, uint64 x) internal {
-        bool available = x <= 1000 * M - held[i];
+        bool available = x <= _clear(tokens[i].confidentialBalanceOf(FUND));
         if (_expect(8, _deposit(i, x), true, available)) held[i] += x;
     }
 
@@ -187,7 +305,7 @@ contract ModelTest is VaultTest {
 
     function _doWithdrawCash(uint64 x) internal {
         uint256 left = x <= cure ? cure - x : cure;
-        if (!_expect(10, _withdrawCash(x), _ok(held, outside, left, seniorDebt), x <= cure)) return;
+        if (!_expect(10, _withdrawCash(x), _ok(held, outside, left, _toCover()), x <= cure)) return;
         cure -= x;
         wallet[FUND] += x;
     }
@@ -195,12 +313,11 @@ contract ModelTest is VaultTest {
     function _doResale(address seller, address buyer, uint64 cost) internal {
         Loan storage a = loans[seller];
         Loan storage b = loans[buyer];
-        if (seller == buyer || !vault.position(Rank.Junior, seller).admitted) return;
-        if (!a.open || (b.open && b.asset != a.asset)) return;
+        if (seller == buyer || !a.open || (b.open && (b.asset != a.asset || b.due != a.due))) return;
         _offer(seller, buyer, cost);
         uint64 least = uint64(cost) * 9 / 10;
         bool fair = a.claim + a.reserve >= least;
-        (b.open, b.asset) = (true, a.asset);
+        (b.open, b.asset, b.due) = (true, a.asset, a.due);
         if (!_expect(11, _buy(buyer, seller, cost, least), fair, cost <= wallet[buyer])) return;
         wallet[buyer] -= cost;
         wallet[seller] += cost;
@@ -208,16 +325,220 @@ contract ModelTest is VaultTest {
         (a.claim, a.reserve, a.outside) = (0, 0, 0);
     }
 
+    // ---------------------------------------------------------------- time, checks, votes, declarations
+
+    function _short() internal view returns (bool) {
+        return !_ok(held, outside, cure + reserveCash, seniorDebt);
+    }
+
+    /// @dev One private check, and the answers it keeps.
+    function _check() internal {
+        bool short = _short();
+        assertEq(_holds(), !short, "coverage");
+        short ? refused[12]++ : accepted[12]++;
+        for (uint256 k; k < 4; k++) {
+            if (block.timestamp <= checks[k].at + 3 days) checks[k].short = checks[k].short && short;
+        }
+        if (block.timestamp < checks[lastCheck].at + 8 hours) return;
+        lastCheck = (lastCheck + 1) % 4;
+        checks[lastCheck] = Check(block.timestamp, short);
+    }
+
     function _doPrice(uint256 p) internal {
         price = p;
         _setPrice(int256(p));
-        bool holds = _ok(held, outside, cure + reserveCash, seniorDebt);
-        assertEq(_holds(), holds, "coverage");
-        holds ? accepted[12]++ : refused[12]++;
+        _check();
+    }
+
+    /// @dev Moves the clock, with a routine check at a random moment.
+    function _doTime(uint256 seconds_) internal {
+        vm.warp(block.timestamp + seconds_);
+        _check();
+        accepted[13]++;
+        for (uint256 k; k < 7; k++) {
+            address who = _lender(k);
+            uint256 until = promises[who].until;
+            if (until == 0 || block.timestamp < until || k % 2 == 0) continue; // some stay a little longer
+            _send("removeDeclaration", OUTSIDER, abi.encodeCall(vault.removeDeclaration, (who)));
+            delete promises[who];
+        }
+    }
+
+    function _doVote(uint256 g) internal {
+        if (block.timestamp < nextVote || vault.lenders(Rank.Senior).length < 4) return;
+        for (uint256 k; k < 3; k++) {
+            if (_late(J[k])) return;
+        }
+        uint8 asked = uint8(1 + g % 10);
+        uint64 fee = uint64((g >> 8) % 1200);
+        uint256 paid = Math.min(fee, uint256(asked) * 100);
+        uint256 until = block.timestamp + 60 days;
+        _request(asked, fee);
+        bool yes = true;
+        for (uint256 k; k < 4; k++) {
+            uint64 least = uint64((g >> (20 + 20 * k)) % 300);
+            bool silent = (g >> (100 + 8 * k)) % 16 == 0;
+            if (!silent) _vote(S[k], least);
+            if (loans[S[k]].claim == 0 || silent || paid < least) yes = false;
+        }
+        assertEq(_endVote(), yes, "vote");
+        nextVote = block.timestamp + 30 days;
+        yes ? accepted[14]++ : refused[14]++;
+        if (!yes) return;
+        (points, pointsUntil) = (asked, until);
+        for (uint256 k; k < 4; k++) {
+            uint256 more = loans[S[k]].claim * paid / 10_000;
+            loans[S[k]].claim += more;
+            seniorDebt += more;
+        }
+    }
+
+    function _doDeclare(address who, uint64 debt, uint64 maximum) internal {
+        if (!loans[who].open) return;
+        _declare(who, debt, maximum);
+        promises[who] = Promise(debt, maximum, block.timestamp + 30 days);
+    }
+
+    // ---------------------------------------------------------------- defaults
+
+    /// @dev A full sale ends the life of the vault, so it is checked to the last payout and then undone.
+    function _doShortfall(address who, uint256 g) internal {
+        if (!loans[who].open || block.timestamp < refusals[who] + 1 days) return;
+        bool found;
+        bool verdict;
+        for (uint256 k; k < 4 && !found; k++) {
+            Check memory c = checks[(lastCheck + 4 - k) % 4];
+            if (c.at == 0 || block.timestamp > c.at + 3 days || block.timestamp < c.at + 1 days) continue;
+            (found, verdict) = (true, c.short && _short());
+        }
+        if (!found) {
+            _fails(IVaultErrors.NoAlarm.selector, who, abi.encodeCall(vault.confirmShortfall, ()));
+            return;
+        }
+        uint256 snapshot = vm.snapshotState();
+        assertEq(_confirmShortfall(who), verdict, "shortfall");
+        if (verdict) {
+            assertFalse(_inPart());
+            _fullSale(g);
+            vm.revertToState(snapshot);
+            accepted[16]++;
+        } else {
+            refusals[who] = block.timestamp;
+            refused[16]++;
+        }
+    }
+
+    function _doMissedPayment(uint256 g) internal {
+        for (uint256 n; n < 7; n++) {
+            uint256 k = (g + n) % 7;
+            address who = _lender(k);
+            if (!loans[who].open || block.timestamp < loans[who].due + 1 days) continue;
+            if (block.timestamp < refusals[who] + 1 days) continue;
+            _missed(k < 4 ? Rank.Senior : Rank.Junior, who, g);
+            return;
+        }
+    }
+
+    /// @dev Is the vault covered for everyone else once 1/2**k of the collateral has become `cash_` (x 80,000)?
+    function _othersCovered(uint256 k, uint256 cash_, uint256 claim) internal view returns (bool) {
+        uint256 have = _value(held, outside) * 8;
+        have = have - (have >> k) + cure * 80_000 + cash_;
+        return have >= (_toCover() - claim) * 800 * _threshold() + claim * 80_000;
+    }
+
+    function _missed(Rank r, address who, uint256 g) internal {
+        uint256 claim = loans[who].claim;
+        uint256 k = 3;
+        while (k > 0 && claim * 10_000 << k > _market() * 80) k--;
+        bool part = claim > 0 && k > 0 && _othersCovered(k, _market() * 640 >> k, claim);
+        uint256 snapshot = vm.snapshotState();
+        assertEq(_confirmOverdue(r, who), claim > 0, "missed payment");
+        if (claim == 0) {
+            refusals[who] = block.timestamp;
+            refused[17]++;
+            return;
+        }
+        assertEq(_inPart(), part, "part or all");
+        if (part && _partialSale(r, who, k, g)) {
+            accepted[18]++;
+            return;
+        }
+        if (!part) _fullSale(g);
+        vm.revertToState(snapshot);
+        part ? refused[18]++ : accepted[17]++;
+    }
+
+    /// @dev One round. Undone by the caller if nothing was sold.
+    function _partialSale(Rank r, address who, uint256 k, uint256 g) internal returns (bool sold) {
+        uint256[3] memory lot;
+        uint256 market;
+        for (uint256 i; i < 3; i++) {
+            lot[i] = held[i] >> k;
+            assertEq(_lot(uint8(i)), lot[i], "lot");
+            market += lot[i] * price;
+        }
+        uint256 claim = loans[who].claim;
+        uint256 best;
+        address winner;
+        for (uint256 n; n < 2; n++) {
+            address b = n == 0 ? B1 : B2;
+            uint64 x = uint64(market * (60 + (g >> (20 * n)) % 60) / 10_000);
+            _invite(n == 0 ? who : FUND, b);
+            bool enough = uint256(x) * 10_000 >= market * 80 && x >= claim;
+            uint8 expected = !enough ? NOT_COVERED : x <= wallet[b] ? DONE : UNAVAILABLE;
+            assertEq(_outcome(_bid(b, x)), expected, "bid for a part");
+            if (expected == DONE && x > best) (best, winner) = (x, b);
+        }
+        if ((g >> 60) % 2 == 0) {
+            price = price * (30 + (g >> 70) % 80) / 100 + 1; // it moves during the sale
+            _setPrice(int256(price));
+        }
+        vm.warp(block.timestamp + 6 hours); // another claim may fall due, or an exception end
+        sold = best > 0 && _othersCovered(k, best * 80_000, claim);
+        _tallyBids();
+        uint32 round = _round();
+        assertEq(_settlePart(), sold, "sold");
+        _settleBid(round, B1);
+        _settleBid(round, B2);
+        if (!sold) {
+            assertEq(_cashOf(B1) + _cashOf(B2), wallet[B1] + wallet[B2], "bids come back");
+            return false;
+        }
+        wallet[winner] -= best;
+        wallet[who] += claim;
+        loans[who].claim = 0;
+        if (r == Rank.Senior) seniorDebt -= claim;
+        else juniorDebt -= claim;
+        cure += best - claim;
+        for (uint256 i; i < 3; i++) {
+            held[i] -= lot[i];
+        }
+        delete checks;
+        assertEq(_cashOf(B1), wallet[B1], "bidder");
+        assertEq(_cashOf(B2), wallet[B2], "bidder");
+    }
+
+    /// @dev One round of a full sale, then every payout.
+    function _fullSale(uint256 g) internal {
+        uint256 market = _market();
+        uint256 best;
+        for (uint256 k; k < 2; k++) {
+            address b = k == 0 ? B1 : B2;
+            uint64 x = uint64((g >> (64 * k)) % (market / 80 + 2));
+            _invite(L1, b);
+            bool enough = uint256(x) * 10_000 >= market * 80;
+            assertEq(_outcome(_bid(b, x)), enough ? x <= wallet[b] ? DONE : UNAVAILABLE : NOT_COVERED, "minimum bid");
+            if (enough && x <= wallet[b]) best = Math.max(best, x);
+        }
+        _tallyBids();
+        _settle();
+        if (best > 0) return _checkPayout(best);
+        assertEq(uint256(vault.state()), uint256(State.ForSale), "new round");
+        assertEq(_cashOf(B1) + _cashOf(B2), wallet[B1] + wallet[B2]);
     }
 
     function _compare() internal {
-        for (uint256 k; k < 2; k++) {
+        for (uint256 k; k < 4; k++) {
             assertEq(_claim(Rank.Senior, S[k]), loans[S[k]].claim, "senior claim");
             assertEq(_cashOf(S[k]), wallet[S[k]], "senior cash");
         }
@@ -243,7 +564,7 @@ contract ModelTest is VaultTest {
     /// forge-config: default.fuzz.runs = 128
     function testFuzz_random_life_matches_the_model(uint256 seed) public {
         _start();
-        for (uint256 n; n < 16; n++) {
+        for (uint256 n; n < 24; n++) {
             seed = uint256(keccak256(abi.encode(seed)));
             _step(seed);
             _compare();
@@ -254,41 +575,19 @@ contract ModelTest is VaultTest {
     /// forge-config: default.fuzz.runs = 128
     function testFuzz_random_default_matches_the_model(uint256 seed) public {
         _start();
-        _doLend(0, L1, 60 * M, 500);
-        _doRegister(2, X1, 0, 40 * M, 700);
+        _doRegister(2, X1, 0, 40 * M, 700, 40);
         for (uint256 n; n < 7; n++) {
             seed = uint256(keccak256(abi.encode(seed)));
             _step(seed);
         }
-        _doLend(1, L2, 5 * M, 0);
         _compare();
-        if (seniorDebt == 0) return;
         _doPrice(1 + seed % 60);
-        bool short = !_ok(held, outside, cure + reserveCash, seniorDebt);
-        assertEq(_declareShortfall(), short, "default only when short");
-        if (!short) return;
-
-        uint256 market;
-        for (uint256 i; i < 3; i++) {
-            market += held[i] * price;
+        vm.warp(block.timestamp + 3 days);
+        _check();
+        vm.warp(block.timestamp + 1 days);
+        for (uint256 k; k < 4; k++) {
+            _doShortfall(S[k], seed >> 8);
         }
-        uint64[2] memory offers = [uint64((seed >> 8) % (market / 80 + 2)), uint64((seed >> 72) % (market / 80 + 2))];
-        uint256 best;
-        for (uint256 k; k < 2; k++) {
-            address b = k == 0 ? B1 : B2;
-            _invite(L1, b);
-            bool enough = uint256(offers[k]) * 10_000 >= market * 80;
-            assertEq(_outcome(_bid(b, offers[k])), enough ? DONE : NOT_COVERED, "minimum bid");
-            if (enough) best = Math.max(best, offers[k]);
-        }
-        _tallyBids();
-        _settle();
-        if (best == 0) {
-            assertEq(uint256(vault.state()), uint256(State.ForSale), "new round");
-            assertEq(_cashOf(B1) + _cashOf(B2), 2000 * M);
-            return;
-        }
-        _checkPayout(best);
     }
 
     function _checkPayout(uint256 best) internal {
@@ -299,11 +598,12 @@ contract ModelTest is VaultTest {
             paid[r] = Math.min(left, owed[r]);
             left -= paid[r];
         }
-        _settleBid(1, B1);
-        _settleBid(1, B2);
-        assertEq(_cashOf(B1) + _cashOf(B2), 2000 * M - best, "only the best bid is paid");
-        for (uint256 k; k < 2; k++) {
+        _settleBid(_round(), B1);
+        _settleBid(_round(), B2);
+        assertEq(_cashOf(B1) + _cashOf(B2), wallet[B1] + wallet[B2] - best, "only the best bid is paid");
+        for (uint256 k; k < 4; k++) {
             if (!vault.position(Rank.Senior, S[k]).admitted) continue;
+            if (paid[0] == 0) continue;
             _collect(Rank.Senior, S[k]);
             wallet[S[k]] += loans[S[k]].claim * paid[0] / owed[0];
             assertEq(_cashOf(S[k]), wallet[S[k]], "senior payout");
@@ -326,26 +626,55 @@ contract ModelTest is VaultTest {
         assertLe(_cashOf(address(vault)), 8, "only rounding dust stays");
     }
 
-    /// The fuzz test means little if it never reaches a branch: thirteen fixed lives, each with a crash, must accept and refuse each kind.
+    /// @dev A hard fall in the middle of the life, then a recovery with new loans.
+    function _crash(uint256 life) internal {
+        _doTime(1 days);
+        vm.warp(block.timestamp + 8 hours); // so that the next answer is kept
+        _doPrice(5 + life * 3);
+        _doRepayJunior(J[life % 3], ALL);
+        _doRepaySenior(S[life % 4], ALL);
+        _doRelease(J[life % 3]);
+        vm.warp(block.timestamp + 1 days);
+        _doShortfall(S[(life + 1) % 4], life);
+        _doPrice(100);
+        _doDeposit(uint8(life % 3), 50 * M);
+        for (uint256 k; k < 7; k++) {
+            _doDeclare(_lender(k), M, uint64(100 + 60 * life) * M);
+        }
+        _doRegister(2, J[life % 3], 0, 10 * M, 0, 30);
+        _doLend(0, S[life % 4], 10 * M, 0, 30);
+        _doResale(J[life % 3], J[(life + 1) % 3], 5 * M);
+    }
+
+    /// The fuzz test means little if it never reaches a branch: a few long lives must reach both answers of each rule.
     function test_the_model_reaches_both_answers() public {
-        uint256 seed = 2024;
-        for (uint256 life; life < 13; life++) {
+        uint256 seed = 1;
+        for (uint256 life; life < 8; life++) {
             if (life > 0) _reset();
             _start();
-            for (uint256 n; n < 20; n++) {
-                if (n == 10) _doPrice(20 + life * 4); // every life goes through a crash
+            for (uint256 n; n < 34; n++) {
+                if (n == 17) _crash(life);
                 seed = uint256(keccak256(abi.encode(seed)));
                 _step(seed);
+            }
+            _doTime(45 days);
+            _doPrice(25 + life * 12);
+            for (uint256 k; k < 3; k++) {
+                _doMissedPayment(seed >> (8 * k));
             }
             _compare();
         }
         // Two numbers each for lending and registering, one for every other operation.
-        for (uint256 op; op < 13; op += op < 4 ? 2 : 1) {
+        for (uint256 op; op < OPS; op += op < 4 ? 2 : 1) {
             uint256 yes = accepted[op] + (op < 4 ? accepted[op + 1] : 0);
             uint256 no = refused[op] + (op < 4 ? refused[op + 1] : 0);
-            console2.log(op, yes, no);
-            assertGt(yes, 0, vm.toString(op));
-            if (op != 8 && op != 9) assertGt(no, 0, vm.toString(op)); // cash and collateral are rarely lacking
+            console2.log(NAMES[op], yes, no);
+        }
+        for (uint256 op; op < OPS; op += op < 4 ? 2 : 1) {
+            uint256 yes = accepted[op] + (op < 4 ? accepted[op + 1] : 0);
+            uint256 no = refused[op] + (op < 4 ? refused[op + 1] : 0);
+            assertGt(yes, 0, NAMES[op]);
+            if (op != 8 && op != 9 && op != 13) assertGt(no, 0, NAMES[op]); // cash and collateral are rarely lacking
         }
     }
 }

@@ -95,16 +95,77 @@ contract PrivacyTest is VaultTest {
         }
     }
 
-    function test_coverage_is_read_by_lenders_and_the_borrower() public {
+    /// A junior lender is not told: it could use it to sell its position before the others know.
+    function test_coverage_is_read_by_senior_lenders_and_the_borrower() public {
         _holds();
         bytes32 h = ebool.unwrap(vault.coverage());
         assertFalse(_acl().isAllowedForDecryption(h));
-        address[5] memory yes = [FUND, L1, L2, X1, X2];
-        for (uint256 i; i < 5; i++) {
-            assertTrue(_acl().persistAllowed(h, yes[i]));
+        for (uint256 i; i < people.length; i++) {
+            bool expected = people[i] == FUND || people[i] == L1 || people[i] == L2;
+            assertEq(_acl().persistAllowed(h, people[i]), expected);
         }
-        assertFalse(_acl().persistAllowed(h, B1));
-        assertFalse(_acl().persistAllowed(h, OUTSIDER));
+    }
+
+    /// What outsiders see of a check is the same when the vault is short and when it is not: events, gas, public data.
+    function test_a_check_looks_the_same_whatever_the_answer() public {
+        _holds();
+        vm.warp(block.timestamp + 8 hours);
+        uint256[2] memory gas;
+        bytes32[2] memory logs;
+        uint256 snapshot = vm.snapshotState();
+        for (uint256 i; i < 2; i++) {
+            _setPrice(i == 0 ? int256(101) : int256(30));
+            vm.recordLogs();
+            vm.prank(OUTSIDER);
+            uint256 before = gasleft();
+            vault.checkCoverage();
+            gas[i] = before - gasleft();
+            Vm.Log[] memory l = vm.getRecordedLogs();
+            for (uint256 k; k < l.length; k++) {
+                if (l[k].emitter != address(vault)) continue;
+                logs[i] = keccak256(abi.encode(logs[i], l[k].topics.length, l[k].topics[0], l[k].data.length));
+            }
+            assertEq(plaintextOf(vault.coverage()), i == 0);
+            (Watch[WATCHES] memory w,) = vault.watches();
+            for (uint256 k; k < WATCHES; k++) {
+                if (w[k].at != 0) _onlyReaders(ebool.unwrap(w[k].short), [address(0), address(0)], "watch");
+            }
+            vm.revertToState(snapshot);
+        }
+        assertEq(gas[0], gas[1]);
+        assertEq(logs[0], logs[1]);
+    }
+
+    function test_a_declaration_is_read_by_its_lender_and_the_borrower() public {
+        _declare(L1, 30 * M, 200 * M);
+        Declaration memory d = vault.declarationOf(L1);
+        _onlyReaders(euint64.unwrap(d.debt), [L1, FUND], "debt");
+        _onlyReaders(euint64.unwrap(d.maximum), [L1, address(0)], "maximum"); // not even the borrower
+    }
+
+    /// Two public bits before a partial sale, one after. Nothing else, and only its bidders see the lot.
+    function test_what_a_partial_sale_reveals() public {
+        assertTrue(_declareOverdue(Rank.Senior, L2));
+        assertTrue(_inPart());
+        _invite(L1, B1);
+        (,, euint64[3] memory lot) = vault.lot();
+        (euint64[3] memory held,, euint64[3] memory debt,) = vault.books();
+        for (uint256 i; i < 3; i++) {
+            _onlyReaders(euint64.unwrap(lot[i]), [FUND, B1], "lot");
+            _onlyReaders(euint64.unwrap(held[i]), [FUND, address(0)], "collateral");
+        }
+        _invite(L1, B2);
+        _bid(B1, 90 * M);
+        _bid(B2, 80 * M);
+        _tallyBids();
+        (,,,, euint64 best,,,) = vault.sale();
+        _onlyReaders(euint64.unwrap(best), [address(0), address(0)], "best bid");
+        assertTrue(_settlePart());
+        (,, debt,) = vault.books();
+        for (uint256 i; i < 3; i++) {
+            _onlyReaders(euint64.unwrap(debt[i]), [FUND, address(0)], "debt");
+        }
+        _onlyReaders(euint64.unwrap(vault.position(Rank.Senior, L2).claim), [L2, FUND], "claim");
     }
 
     function test_votes_stay_secret_until_the_result() public {
