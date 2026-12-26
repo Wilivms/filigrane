@@ -10,7 +10,7 @@
 | an open, covered vault with first-rank loans, used by the Attack page | five loans, renewed one after the other five days before their due date, so four remain at any time. If prices fall, the fund adds collateral |
 | a recent private check of coverage | the crank sends `checkCoverage` to every open vault about once an hour, so that a check means nothing by itself |
 | the views of Lender A, Lender B and the fund | the server renews the read-only access of the three viewer keys before it ends |
-| test gas for passkey accounts | the account of `app/api/gas.js` is refilled to 0.012 tBNB, within the limit of the day |
+| test gas for passkey accounts | the account of `app/api/gas.js` holds up to 0.044 tBNB, enough for 20 stories of the Play page. Under half of it, the server refills it, within the limit of the day |
 
 On the site, everyone sees that a vote is in progress and how many votes are in. Only the lenders of that vault can vote.
 
