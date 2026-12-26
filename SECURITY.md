@@ -82,7 +82,7 @@ Each one has a test in `contracts/test/`. Do not reopen them while refactoring.
 - Who calls `checkCoverage`, and when, is public. The routine checks of the server make one more check mean little, but a lender that checks outside that rhythm is seen.
 - Friends of the fund among the lenders still weaken the anonymity of a refusal to an exception.
 - Any lender can invite itself as a bidder and then read the collateral, at default only.
-- Minting or wrapping tokens is public. Someone who wraps $50K and lends at once has told everyone. The demo and the story always wrap or mint the same round sums. The site wraps $200K, or $1M when more is needed. `npm run scan` looks for the amounts of the recorded story in every byte of its transactions and events.
+- Minting or wrapping tokens is public. Someone who wraps $50K and lends at once has told everyone. The demo and the story always wrap or mint the same round sums. The site wraps $200K, $1M, $10M or $100M, always more than the visitor needs, and stops there ([test](app/test/round.test.ts)). `npm run scan` looks for the amounts of the recorded story in every byte of its transactions and events.
 - Closing a position just after its first loan tells everyone that the loan was refused.
 
 **Private connection**

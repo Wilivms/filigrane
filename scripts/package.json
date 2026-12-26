@@ -15,6 +15,7 @@
     "fees": "tsx src/fees.ts",
     "viewers": "tsx src/viewer-keys.ts",
     "scan": "tsx src/scan-plaintext.ts",
+    "costs": "tsx src/costs.ts",
     "preflight": "tsx src/preflight.ts",
     "test": "tsx --test test/*.test.ts",
     "test:viewers": "tsx src/test-viewers.ts",
