@@ -54,7 +54,7 @@ const rpcUrl = local ? "http://127.0.0.1:8545" : "https://bsc-testnet-rpc.public
 /** A block takes half a second. viem asks every four seconds by default, which a visitor waits for at each transaction. */
 const pollingInterval = local ? 200 : net.on ? 4_000 : 500;
 /** The public node spreads requests over several machines: after three more blocks, none of them answers with an older state. */
-const mined = async (hash: Hex) => { const receipt = await client.waitForTransactionReceipt({ hash, confirmations: local ? 1 : 3 }); minedAt = Date.now(); return receipt; };
+const mined = async (hash: Hex, confirmations = local ? 1 : 3) => { const receipt = await client.waitForTransactionReceipt({ hash, confirmations }); minedAt = Date.now(); return receipt; };
 let minedAt = 0;
 /** Some machines are later than that. Just after a transaction, an answer that ignores it is asked again. Nothing was sent when `late` matches. */
 async function steady<T>(act: () => Promise<T>, late: RegExp): Promise<T> {
@@ -91,6 +91,9 @@ interface Session {
   refused: Set<string>;
   /** Some amounts this account may read did not come out, for a technical reason. */
   failed?: boolean;
+  /** Transactions leave one after the other, without waiting until the one before is mined. */
+  line?: Promise<unknown>;
+  sent?: { nonce: number; at: number };
 }
 let session: Session | null = null;
 let keys: { lender: Session; fund: Session; helpers: Session[] } | null = null;
@@ -119,7 +122,7 @@ function use(next: Session | null) {
   account = next?.address ?? null;
   clear = next?.clear ?? new Map();
   refused = next?.refused ?? new Set();
-  api.own = vaults.find((v) => same(v.borrower, account))?.id ?? null;
+  api.own = vaults.find((v) => same(v.borrower, account))?.id ?? made.get(account ?? "") ?? null;
   db.cash.lender = db.cash.fund = null;
   db.payouts = db.forMe = [];
   db.reading = null;
@@ -217,7 +220,7 @@ async function fill(need: bigint) {
   const answer = await fetch("/api/gas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: s.address, day, nonce }) });
   const { error, hash } = (await answer.json().catch(() => ({}))) as { error?: string; hash?: Hex };
   if (!answer.ok) throw new Error(error ?? "The test gas could not be sent. Try again in a minute, or connect a wallet.");
-  if (hash) await mined(hash); // one machine of the public node may see the gas before the one that gets the next transaction
+  if (hash) await mined(hash, 1); // a machine that does not see the gas yet is asked again
   for (let n = 0; n < 60 && (await client.getBalance({ address: s.address })) < need; n++) await new Promise((r) => setTimeout(r, 500));
 }
 
@@ -227,7 +230,7 @@ async function share(to: Session, amount: bigint) {
   if (lacks <= 0n) return;
   await fuel(lacks + 21_000n * (await gasPrice()));
   const from = session!;
-  await mined(await steady(() => from.wallet.sendTransaction({ to: to.address, value: lacks, gas: 21_000n, account: from.signer, chain } as never), /insufficient funds|exceeds the balance|nonce too low|lower than the current nonce/i));
+  await mined(await inLine(from, () => submit(from, (nonce) => from.wallet.sendTransaction({ to: to.address, value: lacks, gas: 21_000n, account: from.signer, chain, ...nonce } as never))));
 }
 let price: { at: number; value: Promise<bigint> } | null = null;
 /** The price of gas, asked at most every 30 seconds. */
@@ -288,6 +291,8 @@ const amount = (handle: string) => dollars(value(handle));
 interface Vault { id: Address; borrower: Address; state: (typeof VAULT_STATES)[number]; raw: any }
 const db: any = { loans: [], offers: [], ops: [], assets: ["BTC", "ETH", "BNB"], cash: { lender: null, fund: null }, exc: null, sale: null, past: null, reading: null, forMe: [], payouts: [], votes: [], parts: [], vaults: 0, operations: 0, books: null, nap: { vote: null, sale: null }, delays: {} };
 let vaults: Vault[] = [];
+/** Vaults opened by this page, known before the next reading of the chain. */
+const made = new Map<string, Address>();
 let decimals: number[] = [];
 let rules: { tiers: bigint[]; ltv: number[]; floor: bigint }[] = [];
 
@@ -387,7 +392,7 @@ async function arrange(at: Session | null) {
 
   const own = vaults.find((v) => same(v.borrower, account));
   const open = vaults.filter((v) => v.state === "open").sort((a, b) => b.raw.positions.length - a.raw.positions.length);
-  api.own = own?.id ?? null;
+  api.own = own?.id ?? made.get(account ?? "") ?? null;
   api.featured = (open.find((v) => same(v.id, config.demo?.open)) ?? open[0] ?? vaults.at(-1))?.id ?? null;
   if (!viewing?.role) db.operations = vaults.reduce((n, v) => n + Number(v.raw.opsCount), 0);
   const now = Date.now();
@@ -445,6 +450,7 @@ async function arrange(at: Session | null) {
   }
 }
 let seen = "";
+
 /**
  * The votes and the sale of the demo only exist while somebody visits the site. The page says that somebody is here when it
  * opens, then every three minutes while it is used. "soon": they are opening. "rest": the server reached its limit of the day.
@@ -503,15 +509,33 @@ function books(id: string | null) {
 
 // ---------------------------------------------------------------- writing
 
+function inLine<T>(s: Session, send: () => Promise<T>): Promise<T> {
+  const turn = (s.line ?? Promise.resolve()).then(send, send);
+  s.line = turn.catch(() => {});
+  return turn;
+}
+/** Sends with the next number of the account. Just after a transaction, a machine may not count it yet. A wallet counts by itself. */
+async function submit(s: Session, send: (nonce: { nonce?: number }) => Promise<Hex>) {
+  if (typeof s.signer === "string") return send({});
+  return steady(async () => {
+    const known = await client.getTransactionCount({ address: s.wallet.account!.address, blockTag: "pending" });
+    const nonce = s.sent && Date.now() - s.sent.at < 20_000 ? Math.max(known, s.sent.nonce + 1) : known;
+    const hash = await send({ nonce });
+    s.sent = { nonce, at: Date.now() };
+    return hash;
+  }, /insufficient funds|exceeds the balance|nonce too low|lower than the current nonce/i);
+}
 const LOOKING = "You are only looking. Open a test account to act.";
-async function transact(address: Address, abi: Abi, functionName: string, args: unknown[], s = session!) {
+async function transact(address: Address, abi: Abi, functionName: string, args: unknown[], s = session!, { value = 0n, quick = false } = {}) {
   if (s.reader) throw new Error(LOOKING);
-  const request = { address, abi, functionName, args, account: s.signer } as never;
-  // A lender paid by the account in use has just enough for its loan. The others keep a larger margin.
-  const gas = ((await steady(() => client.estimateContractGas(request), /revert|insufficient funds|exceeds/i)) * (keys && s !== session ? 11n : 13n)) / 10n;
-  if (s === session && typeof s.signer !== "string") await fuel((gas * (await gasPrice()) * 11n) / 10n);
-  const hash = await steady(() => s.wallet.writeContract({ ...(request as object), chain, gas } as never), /insufficient funds|exceeds the balance|nonce too low|lower than the current nonce/i);
-  const receipt = await mined(hash);
+  const request = { address, abi, functionName, args, value, account: s.signer } as never;
+  const hash = await inLine(s, async () => {
+    // A lender paid by the account in use has just enough for its loan. The others keep a larger margin.
+    const gas = ((await steady(() => client.estimateContractGas(request), /revert|insufficient funds|exceeds/i)) * (keys && s !== session && s !== keys.fund ? 11n : 13n)) / 10n;
+    if (s === session && typeof s.signer !== "string") await fuel((gas * (await gasPrice()) * 11n) / 10n + value);
+    return submit(s, (nonce) => s.wallet.writeContract({ ...(request as object), chain, gas, ...nonce } as never));
+  });
+  const receipt = await mined(hash, quick ? 1 : undefined); // the story does not wait for the slowest machines: `steady` asks them again
   if (receipt.status !== "success") throw new Error("The transaction failed onchain. Nothing moved.");
   return receipt;
 }
@@ -695,8 +719,6 @@ async function caughtUp(...list: Session[]) {
   await running?.catch(() => {});
   await refresh();
 }
-/** An operation of the vault in use that is already onchain: a step whose answer was lost must not be done twice. */
-const already = (kind: string, who: Address) => find(api.own)?.raw.operations.find((o: any) => KINDS[o.kind] === kind && same(o.actor, who));
 /** Decrypts the outcome of an operation. Throws if it cannot be read: the visitor can try again. */
 async function outcomeOf(handle: string, contract: Address, s = session!) {
   for (let n = 0; n < 8 && !s.clear.has(handle); n++) { s.refused.delete(handle); await decrypt([{ handle, contract }], s); if (!s.clear.has(handle)) await new Promise((r) => setTimeout(r, 3_000)); }
@@ -715,50 +737,161 @@ async function receiptOf(v: Address, outcome: string) {
 /** One vault, two rival lenders, all played by the visitor. The second lender is the last test account, which a vote uses last. */
 const cast = () => ({ fund: keys!.fund, lenderA: keys!.lender, lenderB: keys!.helpers[3]! });
 type Cast = "fund" | "lenderA" | "lenderB";
+type Rival = "lenderA" | "lenderB";
+const RIVALS: Rival[] = ["lenderA", "lenderB"];
+/** What each account of the story does, in thousands of dollars. */
+const PLAN = { fund: 100, lenderA: 50, lenderB: 40 };
+/** What everyone sees of a transaction, whoever sent it and whatever its amount. */
+export interface Trace { what: string; hash: Hex; gas: number; events: number }
+type Receipt = Awaited<ReturnType<typeof transact>>;
+/**
+ * The parts of the story, by name. A step waits only for the parts it needs, and the parts of the next step are done while the
+ * visitor reads. A part that fails is forgotten and done again the next time, unless the chain shows that it went through.
+ */
+const parts = new Map<string, Promise<any>>();
+let traces: Trace[] = [];
+/** True if transactions of this page may have gone through without an answer: after a failure, or after a reload. */
+let unsure = true;
+function part<T>(name: string, run: () => Promise<T>): Promise<T> {
+  const key = `${keys!.fund.address}${name}`, begun = parts.get(key);
+  if (begun) return begun;
+  const work = run();
+  parts.set(key, work);
+  work.catch(() => { unsure = true; if (parts.get(key) === work) parts.delete(key); });
+  return work;
+}
+const quick = { quick: true };
+const saw = (what: string, receipt: Receipt) => { const trace = { what, hash: receipt.transactionHash, gas: Number(receipt.gasUsed), events: receipt.logs.length }; if (!traces.some((t) => t.hash === trace.hash)) traces = [...traces, trace]; api.story.onsee?.(); return trace; };
+/** The vault of the story, read again when something may have gone through unseen. No amount is decrypted here. */
+let found: any = null;
+async function certain() {
+  if (!unsure) return;
+  await Promise.allSettled(parts.values());
+  const all = Object.values(cast()), count = (address: Address, blockTag: "latest" | "pending") => client.getTransactionCount({ address, blockTag });
+  for (let n = 0; n < 20 && (await Promise.all(all.map(async (s) => (await count(s.address, "latest")) < (await count(s.address, "pending"))))).some(Boolean); n++) await new Promise((r) => setTimeout(r, 1_000));
+  for (const s of all) s.sent = undefined;
+  const vault = await read<Address>(factory.address, factoryAbi, "vaultOf", [cast().fund.address]);
+  found = BigInt(vault) ? (await readVault(vault)).raw : null;
+  if (found) { made.set(cast().fund.address, vault); if (!parts.has(`${cast().fund.address}vault`)) void part("vault", async () => vault); }
+  unsure = false;
+}
+/** An operation already onchain: it must not be done twice. */
+const already = (kind: string, who: Cast) => found?.operations.find((o: any) => KINDS[o.kind] === kind && same(o.actor, cast()[who].address));
+const theVault = () => part("vault", async () => {
+  const receipt = await transact(factory.address, factoryAbi, "createVault", [true], cast().fund, quick);
+  const vault = receipt.logs.filter((l) => same(l.address, factory.address)).map((l) => decodeEventLog({ abi: factoryAbi, data: l.data, topics: l.topics }) as any).find((e) => e.eventName === "VaultCreated").args.vault as Address;
+  made.set(cast().fund.address, vault);
+  if (same(account, cast().fund.address)) api.own = vault;
+  saw("The fund opens a vault", receipt);
+  return vault;
+});
+const MULTICALL = chain.contracts?.multicall3?.address ?? bscTestnet.contracts.multicall3.address;
+/** One public transaction brings all the test money: collateral for the fund, dollars and a little gas for both lenders. Round sums, always the same. */
+const money = () => part("money", async () => {
+  const { fund } = cast(), btc = factory.assets[0]!.token, empty = (token: Address, who: Session) => read<string>(token, assetAbi, "confidentialBalanceOf", [who.address]).then((h) => h === ZERO);
+  if (local && !(await client.getCode({ address: MULTICALL }))) { // every public chain has this contract, a fresh local node has not
+    // @ts-expect-error: viem does not export it
+    const { multicall3Bytecode } = await import("../node_modules/viem/_esm/constants/contracts.js");
+    await (client as any).request({ method: "anvil_setCode", params: [MULTICALL, (await client.call({ data: multicall3Bytecode as Hex })).data] });
+  }
+  const [noBtc, ...rest] = await Promise.all([empty(btc, fund), ...RIVALS.map(async (who) => ({ to: cast()[who].address, poor: await empty(factory.cash, cast()[who]), lacks: LEND_GAS * (local ? 100n : 1n) - (await client.getBalance({ address: cast()[who].address })) }))]);
+  const calls: { target: Address; value: bigint; callData: Hex }[] = [], call = (target: Address, abi: Abi, functionName: string, args: unknown[]) => calls.push({ target, value: 0n, callData: encodeFunctionData({ abi, functionName, args }) });
+  if (noBtc) call(btc, assetAbi, "mint", [fund.address, roundAsset(unitsOf(0, PLAN.fund))]);
+  const poor = rest.filter((r) => r.poor), total = HELPER_CASH * BigInt(poor.length);
+  if (local) for (const { to } of poor) call(factory.cash, assetAbi, "mint", [to, HELPER_CASH]);
+  else if (poor.length) {
+    const underlying = await read<Address>(factory.cash, wrapperAbi, "underlying");
+    call(underlying, erc20Abi, "mint", [MULTICALL, total]);
+    call(underlying, erc20Abi, "approve", [factory.cash, total]);
+    for (const { to } of poor) call(factory.cash, wrapperAbi, "wrap", [to, HELPER_CASH]);
+  }
+  for (const { to, lacks } of rest) if (lacks > 0n) calls.push({ target: to, value: lacks, callData: "0x" });
+  if (calls.length) await transact(MULTICALL, multicall3Abi, "aggregate3Value", [calls.map((c) => ({ ...c, allowFailure: false }))], fund, { ...quick, value: calls.reduce((sum, c) => sum + c.value, 0n) });
+});
+/** Everything the fund encrypts: its collateral, and the interest of the two offers. */
+const sealedByFund = () => part("sealed fund", async () => { const [units, a, b, proof] = await encryptAs(cast().fund, await theVault(), unitsOf(0, PLAN.fund), 200n, 200n); return { units: units!, lenderA: a!, lenderB: b!, proof: proof! }; });
+const operator = (name: string, who: Session, token: Address) => part(name, async () => {
+  const vault = await theVault();
+  await money();
+  if (!(await read<boolean>(token, assetAbi, "isOperator", [who.address, vault]))) await transact(token, assetAbi, "setOperator", [vault, (await chainTime()) + 30 * 86_400], who, quick);
+});
+interface Done { outcome: string; trace: Trace | null }
+/** The result of an operation: found on the chain, or sent now. */
+async function operation(kind: "Deposit" | "Lend", who: Cast, what: string, send: () => Promise<Receipt>): Promise<Done> {
+  const vault = await theVault(), known = already(kind, who);
+  if (!known) { const receipt = await send(); return { outcome: named(receipt.logs, vault, "OperationRecorded").args.outcome, trace: saw(what, receipt) }; }
+  const receipt = await receiptOf(vault, known.outcome).catch(() => null);
+  return { outcome: known.outcome, trace: receipt && saw(what, receipt) };
+}
+const deposited = () => part("deposit", () => operation("Deposit", "fund", "The fund adds collateral", async () => {
+  const [vault, sealed] = await Promise.all([theVault(), sealedByFund(), operator("operator fund", cast().fund, factory.assets[0]!.token)]);
+  return transact(vault, vaultAbi, "deposit", [0, sealed.units, sealed.proof], cast().fund, quick);
+}));
+const offered = (who: Rival) => part(`offer ${who}`, async () => {
+  await deposited();
+  const vault = await theVault(), h = cast()[who], now = await chainTime();
+  const open = found?.terms.find((t: any) => !t.used && t.rank === 0 && t.due > now && same(t.lender, h.address));
+  if (open) return open.n;
+  const sealed = await sealedByFund(), due = found?.positions.find((p: any) => p.rank === 0 && same(p.who, h.address))?.due || now + 60 * 86_400;
+  return named((await transact(vault, vaultAbi, "proposeTerms", [0, h.address, 0, due, sealed[who], sealed.proof], cast().fund, quick)).logs, vault, "TermsProposed").args.termsId;
+});
+/** The loan that is needed first is encrypted first. */
+const sealedBy = (who: Rival) => part(`sealed ${who}`, async () => { const vault = await theVault(); if (who === "lenderB" && !already("Lend", "lenderA")) await sealedBy("lenderA").catch(() => {}); return encryptAs(cast()[who], vault, cashUnits(PLAN[who])); });
+const lent = (who: Rival) => part(`loan ${who}`, () => operation("Lend", who, `Lender ${who.at(-1)} answers an offer`, async () => {
+  const [vault, terms, sealed] = await Promise.all([theVault(), offered(who), sealedBy(who), operator(`operator ${who}`, cast()[who], factory.cash)]);
+  return transact(vault, vaultAbi, "lend", [terms, ...sealed], cast()[who], quick);
+}));
+/** Starts what the next steps need. A failure here is not shown: the step that needs it tries again, and says what went wrong. */
+const prepareLenders = (...who: Rival[]) => { for (const w of who) if (!already("Lend", w)) for (const work of [offered(w), sealedBy(w), operator(`operator ${w}`, cast()[w], factory.cash)]) work.catch(() => {}); };
 const story = {
-  start() { if (!guest || !keys) { guest = true; enter(guestAccounts(), "fund"); } else if (!same(account, keys.fund.address)) use(keys.fund); },
-  /** The fund opens a vault and pledges test BTC. Every part of a step that is already onchain is skipped, so it can be tried again. */
-  async pledge(thousands: number, step: Step) {
+  start() { if (!guest || !keys) { guest = true; traces = []; found = null; unsure = hasGuest(); enter(guestAccounts(), "fund"); } else if (!same(account, keys.fund.address)) use(keys.fund); },
+  plan: PLAN,
+  /** What the public saw of this story, in order. `onsee` is called at each new line. */
+  traces: () => traces, onsee: null as (() => void) | null,
+  /**
+   * Each step ends when its transaction is confirmed. Its answer is encrypted: `answer` reads it, and takes longer.
+   * Every part of a step that is already onchain is skipped, so it can be tried again.
+   */
+  async pledge(step: Step): Promise<Trace | null> {
     story.start();
-    await caughtUp(cast().fund);
-    if (!api.own) {
-      step("Opening the vault");
-      await transact(factory.address, factoryAbi, "createVault", [true]);
-      // The address comes from the contract. A full reading of the page also decrypts the new vault, which can take a while.
-      for (let n = 0; n < 8 && !api.own; n++) { const made = await read<Address>(factory.address, factoryAbi, "vaultOf", [account!]); if (BigInt(made)) api.own = made; else await new Promise((r) => setTimeout(r, 1_000)); }
-      if (!api.own) throw new Error("The vault is open, but this page cannot see it yet. Try again in a moment.");
-    }
-    const done = already("Deposit", session!.address);
-    if (!done) return api.deposit(0, thousands, step);
-    step("Reading the outcome");
-    return outcomeOf(done.outcome, own());
+    await certain();
+    step("Opening the vault");
+    void money().catch(() => {}); // at the same time
+    await theVault();
+    void sealedBy("lenderA").catch(() => {});
+    step("Encrypting the amount");
+    await sealedByFund();
+    step("Confirming onchain");
+    const { trace } = await deposited();
+    prepareLenders("lenderA", "lenderB");
+    return trace;
   },
-  /** One of the lenders answers an offer of the fund. Returns what the chain shows, and the outcome that only two accounts can read. */
-  async lend(who: "lenderA" | "lenderB", thousands: number, step: Step) {
+  async lend(who: Rival, step: Step): Promise<Trace | null> {
     story.start();
-    await caughtUp(cast().fund, cast()[who]);
-    const h = cast()[who], v = own(), done = already("Lend", h.address);
-    let handle = done?.outcome as string | undefined, receipt: Awaited<ReturnType<typeof transact>> | null = null;
-    if (!handle) {
-      const ready = encryptAs(h, v, cashUnits(thousands)); // at the same time as the test dollars
-      ready.catch(() => {});
-      prepare(v, 200n); // the interest of the offer
-      step("Giving the lender test dollars");
-      await supply([h]);
-      step("Encrypting and lending");
-      receipt = await lendAs(h, v, cashUnits(thousands), await until(60), ready);
-      handle = named(receipt.logs, v, "OperationRecorded").args.outcome as string;
+    await certain();
+    if (!already("Lend", who)) { // else its answer was lost, and only that is missing
+      prepareLenders(who);
+      step("The fund sends its offer");
+      await offered(who);
+      step("Encrypting the amount");
+      await Promise.all([sealedBy(who), operator(`operator ${who}`, cast()[who], factory.cash)]);
     }
-    step("Reading the outcome");
-    const out = await outcomeOf(handle, v, h);
-    receipt ??= await receiptOf(v, handle).catch(() => null);
-    await running; await refresh();
-    return { out, seen: receipt && { hash: receipt.transactionHash, gas: Number(receipt.gasUsed), events: receipt.logs.length } };
+    step("Confirming onchain");
+    const { trace } = await lent(who);
+    if (who === "lenderA") prepareLenders("lenderB");
+    else void refresh().catch(() => {}); // the other pages show this vault next
+    return trace;
+  },
+  /** The answer of a step, 0 to 2, really decrypted by the account that may read it. 1: accepted. Throws if it cannot be read. */
+  async answer(n: number) {
+    story.start();
+    await certain();
+    const who = (["fund", ...RIVALS] as Cast[])[n]!, { outcome } = await (n === 0 ? deposited() : lent(who as Rival));
+    return outcomeOf(outcome, await theVault(), cast()[who]);
   },
   /** What one of the three can read in the vault. Amounts in thousands of dollars, null if this account cannot read them. */
   async see(who: Cast) {
-    const s = cast()[who], v = find(api.own)!, claim = (x: Cast) => v.raw.positions.find((p: any) => p.rank === 0 && same(p.who, cast()[x].address))?.claim as string | undefined;
-    const rows = { collateral: v.raw.books[0][0] as string, lenderA: claim("lenderA"), lenderB: claim("lenderB") };
+    const s = cast()[who], v = await current(), rows = { collateral: v.raw.books[0][0] as string, lenderA: claimOf(v, "lenderA"), lenderB: claimOf(v, "lenderB") };
     const may = (k: string) => who === "fund" || k === who, handles = Object.entries(rows).filter(([k, h]) => h && may(k)).map(([, h]) => h!);
     await decrypt(handles.map((handle) => ({ handle, contract: v.id })), s);
     const get = (h?: string) => (!h ? undefined : h === ZERO ? 0n : s.clear.get(h));
@@ -766,12 +899,15 @@ const story = {
     return { collateral: held === undefined ? null : usd(0, held, v.raw.prices[0][0]), lenderA: may("lenderA") ? dollars(get(rows.lenderA)) : null, lenderB: may("lenderB") ? dollars(get(rows.lenderB)) : null };
   },
   /** One lender really asks the network for the loan of the other. */
-  async pry(who: "lenderA" | "lenderB") {
-    const s = cast()[who], other = cast()[who === "lenderA" ? "lenderB" : "lenderA"], v = find(api.own)!, claim = (x: Session) => v.raw.positions.find((p: any) => p.rank === 0 && same(p.who, x.address))?.claim as Hex;
+  async pry(who: Rival) {
+    const s = cast()[who], v = await current(), mine = claimOf(v, who) as Hex, other = claimOf(v, who === "lenderA" ? "lenderB" : "lenderA") as Hex;
     const ask = (h: Hex) => open(s.signer).sdk.decryption.decryptValues([{ encryptedValue: h, contractAddress: v.id }]);
-    return tryRival(async () => (await ask(claim(s)))[claim(s)] as bigint, async () => { await ask(claim(other)); return { said: null }; });
+    return tryRival(async () => (await ask(mine))[mine] as bigint, async () => { await ask(other); return { said: null }; });
   },
 };
+const claimOf = (v: Vault, who: Cast) => v.raw.positions.find((p: any) => p.rank === 0 && same(p.who, cast()[who].address))?.claim as string | undefined;
+/** The vault of the story, as it is now. The lists of the page can be some seconds late. */
+const current = async () => { await certain(); return readVault(await theVault()); };
 /** A loan counted in days ends at midnight UTC. A lender can only sell its loan to one with the same due date, to the second. */
 const midnight = (time: number) => Math.round(time / 86_400) * 86_400;
 const until = async (days: number) => Number((await client.getBlock()).timestamp) + Math.round(days * 86_400);
@@ -794,7 +930,7 @@ const api: any = {
       if (/reject|denied/i.test(e.message)) return "You closed the wallet request. Nothing was sent.";
       return ({ TermsUnavailable: "This offer is no longer available.", DifferentTerms: "This lender already has a loan here with another due date. It has to be the same.", TooEarly: "It is too early to ask again.", NotEnoughLenders: "An exception needs at least four first-rank lenders.", NoAlarm: "No answer is old enough yet. Check the coverage first, then wait.", NotDue: "This loan is not due yet.", NotAccepted: "This fund does not accept declarations.", NothingToProve: "There is nothing left to do here.", AlreadyVoted: "You already voted.", ExceptionInProgress: "Lenders are voting on an exception. New loans wait until it ends.", TooManyLenders: "This rank is full.", TooLate: "The time is over.", StalePrice: "The price feed has stopped. Try again later.", WrongState: "The vault has moved on. Look again in a moment.", NoInviteLeft: "You have used all your invitations for this round.", AlreadyInvited: "This account is already invited.", NothingToCollect: "There is nothing left to collect.", NoOffer: "This position is no longer offered to you.", AlreadyAdmitted: "This account can already hold a loan here." } as Record<string, string>)[reason ?? ""] ?? `${reason ?? e.shortMessage} Nothing moved.`;
     }
-    return (e as Error).message;
+    return (e as Error).message.split("\n")[0];
   },
   async lend(id: string, thousands: number, step: Step) {
     const o = db.offers.find((x: any) => x.id === id);

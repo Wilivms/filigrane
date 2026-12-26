@@ -11,9 +11,9 @@ if (!rpc) throw new Error("This test breaks things on purpose: run it on a local
 
 /**
  * `__lose`: transactions leave, but their answer never comes back, as when a phone loses its network at the wrong moment.
- * It is the number of transactions that still go through normally. `__down` cuts the decryption service (browser.mjs).
+ * It is the number of transactions that still go through normally. `__mute` cuts the decryption of private amounts, and nothing else.
  */
-const CUT = `{const f=window.fetch.bind(window);window.__lose=null;window.fetch=async(i,o)=>{const b=String(o?.body??(i instanceof Request?await i.clone().text():''));const a=await f(i,o);if(/eth_sendRawTransaction/.test(b)&&window.__lose!==null){if(window.__lose>0)window.__lose--;else return new Response('{}',{status:503})}return a}}`;
+const CUT = `{const f=window.fetch.bind(window);window.__lose=null;window.fetch=async(i,o)=>{const b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(window.__mute&&/0xd28e4071/.test(b))return new Response('{}',{status:503});const a=await f(i,o);if(/eth_sendRawTransaction/.test(b)&&window.__lose!==null){if(window.__lose>0)window.__lose--;else return new Response('{}',{status:503})}return a}}`;
 const STEPS = ["Pledge $100K", "Lend $50K", "Try to lend $40K"];
 const told = "(JSON.parse(sessionStorage.getItem('filigrane.story')||'{}').n||0)";
 const mine = "Model.db.loans.filter(l=>l.v===Model.own)";
@@ -33,6 +33,9 @@ async function step(t, n) {
   await t.press(STEPS[n]);
   return t.until(`${told}===${n + 1}`, 120);
 }
+/** The answer of a step, once it is decrypted. 1 is yes. */
+const out = (n) => `(JSON.parse(sessionStorage.getItem('filigrane.story')||'{}').out||[])[${n}]`;
+const answered = (t, n) => t.until(`${out(n)}>0`, 60);
 
 // Lender A is owed its $50K and 2% of interest.
 
@@ -46,8 +49,14 @@ async function story(t) {
   await check("a reload keeps the accounts and the vault", (await run("JSON.stringify([Model.ME,Model.own])")) === who && /0x/.test(await run("Model.own")));
   await check("Lender A lends", step(t, 1));
   await reload(t);
-  await check("Lender B gets its answer", step(t, 2));
-  await reload(t);
+  await run("window.__mute=true"); // the answer is late: the page must not guess it
+  await check("Lender B's loan is onchain", step(t, 2));
+  await check("until the answer comes, the page does not say refused", run("!/The loan was refused|0, refused/.test(document.querySelector('#play').innerText)&&/Accepted or refused/.test(document.querySelector('#play h1').innerText)"));
+  await check("it shows what the public sees of both loans", run("document.querySelectorAll('#play .duel dl').length===2&&/Private/.test(document.querySelector('#play .duel').innerText)"));
+  await reload(t); // __mute is gone
+  await check("Lender B gets its answer, even after a reload", answered(t, 2));
+  await check("it is a refusal, decrypted by Lender B: " + (await run(out(2))), (await run(out(2))) === 2);
+  await check("the two answers before it are yes", (await answered(t, 0)) && (await answered(t, 1)) && (await run(`${out(0)}===1&&${out(1)}===1`)));
   await until(`${mine}.length===2`, 20);
   const amounts = await run(loan);
   await check(`Lender A is accepted and Lender B refused: ${amounts}`, amounts === "100,51,0");
@@ -82,16 +91,23 @@ async function lost(t) {
     await run(mend);
   };
   await again(0, "the answer to the creation of the vault is lost", "window.__lose=0", "window.__lose=null");
-  await again(0, "the answer to the deposit is lost", "window.__lose=2", "window.__lose=null");
-  await again(0, "the outcome of the deposit cannot be read", "window.__down=true", "window.__down=false");
-  await check("then the pledge works", step(t, 0));
-  await check("one deposit", (await run(ops("Deposit"))) === 1);
-  await again(1, "the outcome of the loan cannot be read", "window.__down=true", "window.__down=false");
+  await again(0, "the answer to a later transaction is lost", "window.__lose=1", "window.__lose=null");
+  await run("window.__mute=true");
+  await check("then the pledge works, even if its answer cannot be decrypted", step(t, 0));
+  await check("the page offers to read the answer again", until("document.querySelector('#play [data-hear]')", 90));
+  await run("window.__mute=false;document.querySelector('#play [data-hear]').click()");
+  await check("and the answer comes", answered(t, 0));
+  await check("one deposit", (await until(`${ops("Deposit")}>0`, 20)) && (await run(ops("Deposit"))) === 1);
+  await until(idle, 30);
+  await t.sleep(4000); // the next steps are ready
+  await again(1, "the answer to the loan is lost", "window.__lose=0", "window.__lose=null");
   await reload(t);
   await check("then Lender A lends, even after a reload", step(t, 1));
-  await again(2, "the answer to the offer is lost", "window.__lose=1", "window.__lose=null");
-  await again(2, "the answer to the loan is lost", "window.__lose=1", "window.__lose=null");
-  await check("then Lender B gets its answer", step(t, 2));
+  await reload(t); // nothing is ready any more: the offer and the encryption are found again, or done again
+  await again(2, "the answer to the loan is lost", "window.__lose=0", "window.__lose=null");
+  await check("then Lender B's loan is found", step(t, 2));
+  await check("and its answer is read", (await answered(t, 2)) && (await run(out(2))) === 2);
+  await until(`${mine}.length===2`, 20);
   const amounts = await run(loan);
   await check(`one loan each, the second refused: ${amounts}`, amounts === "100,51,0" && (await run(ops("Lend"))) === 2);
   await check("each lender got one offer", (await run("Model.db.offers.filter(o=>o.v===Model.own).length")) === 0);
@@ -104,6 +120,7 @@ async function vote(t) {
   const { check, run, until } = t;
   await run(CUT);
   for (const n of [0, 1, 2]) await step(t, n);
+  await answered(t, 2);
   await until(`${mine}.length===2`, 20);
   await check("three test lenders are missing", (await run("Model.missing().lenders")) === 3);
   // Test money, then an offer, a right and a loan for each lender: the second loan is lost.
@@ -136,16 +153,23 @@ async function large(t) {
   await check(`created in public: ${minted.map((m) => m / 1_000_000n).join()} dollars`, minted.length === 1 && minted[0] === 10n ** 13n);
 }
 
-/** Zama's network can take 10 to 40 seconds to decrypt. The deposit must not wait for amounts that it does not need. */
+/** Zama's network can take 10 to 40 seconds to decrypt. No step waits for it, and the end is never guessed. */
 async function slow(t) {
-  const { check, run, until, press } = t;
-  await run("{const f=window.fetch.bind(window);window.fetch=async(i,o)=>{const b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(/0xd28e4071/.test(b))await new Promise(r=>setTimeout(r,9e3));return f(i,o)}}");
-  const from = Date.now();
-  await until(idle, 30);
-  await press(STEPS[0]);
-  await until("document.querySelector('#play .tk').innerText.includes('Reading the outcome')", 90);
-  const seconds = (Date.now() - from) / 1000;
-  await check(`the deposit is onchain after ${seconds.toFixed(0)} s, while each decryption takes 9 more`, seconds < 8);
+  const { check, run, until } = t, began = Date.now();
+  await run("{const f=window.fetch.bind(window);window.__asked=0;window.fetch=async(i,o)=>{const b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(/0xd28e4071/.test(b)){window.__asked++;await new Promise(r=>setTimeout(r,9e3))}return f(i,o)}}");
+  for (const n of [0, 1, 2]) {
+    const from = Date.now(), ok = await step(t, n), seconds = (Date.now() - from) / 1000;
+    await check(`${STEPS[n]} is over after ${seconds.toFixed(1)} s, while each decryption takes 9 more`, ok && seconds < 8);
+    await check("the page says that the answer is being decrypted", run("/Decrypting, \\d+\\ss|decrypting the answer/.test(document.querySelector('#play').innerText)"));
+    await check("and shows what the public sees of the transaction", run("/Amount/.test(document.querySelector('#play').innerText)&&/Private/.test(document.querySelector('#play').innerText)&&/\\dM/.test(document.querySelector('#play').innerText)"));
+  }
+  // The page sets its clock on the chain when it is wrong: here it moves by 100 seconds.
+  await run("{const now=Date.now;Date.now=()=>now()+1e5}");
+  await new Promise((r) => setTimeout(r, 1500));
+  const shown = await run("Math.max(...[...document.querySelectorAll('#play [data-since]')].map(q=>Number(/\\d+/.exec(q.textContent))))"), real = (Date.now() - began) / 1000;
+  await check(`the seconds shown are real ones, even when the clock moves: ${shown} for ${real.toFixed(0)}`, shown <= real + 1);
+  await check("no refusal is shown before the answer", run(`${out(2)}===undefined&&!/The loan was refused|0, refused/.test(document.querySelector('#play').innerText)`));
+  await check("the refusal comes from a decryption", (await answered(t, 2)) && (await run("window.__asked")) > 0 && (await until("/The loan was refused/.test(document.querySelector('#play').innerText)", 5)));
 }
 
 /** The public node is made of several machines. Just after a transaction, the one that answers may not know it yet. */
@@ -169,12 +193,12 @@ async function dates(t) {
   await step(t, 0);
   const offer = (to, days, rank = 2) => run(`Model.propose({to:'${to}',rank:${rank},days:${days},rate:2},()=>{}).then(String,e=>'ERROR '+e.message)`);
   const others = ["0x1111111111111111111111111111111111111111", "0x2222222222222222222222222222222222222222", "0x3333333333333333333333333333333333333333"];
-  await offer(others[0], 30);
+  const sent = [await offer(others[0], 30)];
   await t.pass(3);
-  await offer(others[1], 30);
-  await offer(others[2], 4 / 1440);
-  const due = JSON.parse(await run("JSON.stringify(Model.db.offers.filter(o=>o.v===Model.own).sort((a,b)=>a.n-b.n).map(o=>o.due-Date.now()))")).map((ms) => ms / 1000);
-  const same = await run("new Set(Model.db.offers.filter(o=>o.v===Model.own).sort((a,b)=>a.n-b.n).slice(0,2).map(o=>o.due)).size===1");
+  sent.push(await offer(others[1], 30), await offer(others[2], 4 / 1440));
+  await check(`three offers sent just after the first step: ${sent}`, sent.join() === "1,1,1");
+  const due = JSON.parse(await run("JSON.stringify(Model.db.offers.filter(o=>o.v===Model.own&&/^0x(1|2|3)\\1{39}$/.test(o.to)).sort((a,b)=>a.n-b.n).map(o=>o.due-Date.now()))")).map((ms) => ms / 1000);
+  const same = await run("new Set(Model.db.offers.filter(o=>o.v===Model.own&&/^0x(1|2|3)\\1{39}$/.test(o.to)).sort((a,b)=>a.n-b.n).slice(0,2).map(o=>o.due)).size===1");
   await check(`two loans of 30 days end together: ${due.map(Math.round)}`, due.length === 3 && same && Math.abs(due[0] / 86_400 - 30) <= 0.51);
   await check("a loan of 4 minutes still lasts 4 minutes", due[2] > 200 && due[2] < 260);
 }

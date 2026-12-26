@@ -299,6 +299,7 @@ Errors from the tokens (`ERC7984UnauthorizedSpender`: `setOperator` is missing) 
 | `await viewAs(role)` | the whole site as that account, read-only. Every action answers that the visitor is only looking. `viewAs(null)` goes back |
 | `await viewAs(address)` | the same, as an account that gave access to the one in use |
 | `viewing()` | `null`, or `{ role, address, back }`. `back` is true if the visitor has an account to go back to |
+| `db.nap` | why the vote or the sale of the demo is not there: `{ vote, sale }`, each `"soon"` (it is opening), `"rest"` (the server reached its limit of the day) or `null` |
 | `db.reading` | what was decrypted for the account in use: `"all"`, `"some"`, `"none"` (a failure), `"nothing"` (no amount to read), or `null` before the first reading. Write "real amounts" only for `"all"` |
 | `await retry()` | decrypts again what failed |
 | `await shareAccess(address, until, step)` | gives read-only access to what the account in use can read, until a date in milliseconds, at least one hour ahead |
@@ -313,9 +314,11 @@ The vault to show is `Model.featured`. In the view of a role, it is the only one
 |---|---|
 | `enterGuest(seat)` | opens accounts made by the page for this tab. A reload keeps them, `leave()` deletes them |
 | `guest()` | is the visitor using them, or about to after a reload? |
-| `await story.pledge(100, step)` | opens the vault if there is none, and deposits test BTC once. Returns the outcome, 1 if it went through |
-| `await story.lend("lenderA", 50, step)` | an offer, then a loan. Returns `{ out, seen }`: the outcome that only the fund and this lender can read, and what the chain shows (`hash`, `gas`, `events`; `null` if the transaction cannot be found again) |
+| `await story.pledge(step)` | opens the vault if there is none, and deposits $100K of test BTC once. Ends when the transaction is confirmed. Returns what the chain shows of it: `{ what, hash, gas, events }`, or `null` if the transaction cannot be found again |
+| `await story.lend("lenderA", step)` | the same for a loan of $50K. `"lenderB"` tries $40K |
+| `await story.answer(n)` | the answer of step 0, 1 or 2, decrypted by the account that may read it: 1 accepted, 2 refused by the coverage. It takes 15 to 40 seconds more. Nothing else says if a loan was refused: do not guess it |
+| `story.traces()` | what the public saw so far, in order. `story.onsee` is called at each new line |
 | `await story.see(who)` | what `"fund"`, `"lenderA"` or `"lenderB"` reads in the vault |
 | `await story.pry(who)` | one lender asks for the loan of the other. Same answer as `tryAs` |
 
-A step that failed can be called again: it looks at the chain first and only does what is missing. Lender B is the last test account of the visitor, and a vote uses the other three first.
+A step that failed can be called again: it looks at the chain first and only does what is missing. The offer, the test money and the encryption of the next step are prepared while the visitor reads. One public transaction brings all the test money, always the same round sums. Lender B is the last test account of the visitor, and a vote uses the other three first.
