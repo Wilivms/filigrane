@@ -32,6 +32,8 @@ jobs:
             done
           done
       - run: forge test --isolate
+      - name: Slither finds nothing serious (docs/SLITHER.md)
+        run: pipx run --spec slither-analyzer==0.11.6 slither .
   scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -47,6 +49,7 @@ jobs:
           cache-dependency-path: scripts/package-lock.json
       - run: npm ci
       - run: npm run check
+      - run: npm test
   site:
     runs-on: ubuntu-latest
     timeout-minutes: 10
