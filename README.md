@@ -37,7 +37,7 @@ A lender from outside the vault can also register its loan: it gets second rank 
 Open [filigrane-nu.vercel.app](https://filigrane-nu.vercel.app). You need no wallet, no account and no gas.
 
 1. **Look.** On the home page, choose **Lender A**: the Zama network decrypts its loan for you. Press **Try to read it** next to Lender B's loan: the network refuses. **The fund** reads everything.
-2. **Play.** Press **Play the story**. You pledge collateral as the fund, lend as Lender A, then try to lend as its rival, Lender B. These are real transactions on BSC testnet, sent by throwaway accounts made in the page.
+2. **Play.** Press **Play the story**. You pledge collateral as the fund, lend as Lender A, then try to lend as its rival, Lender B. These are real transactions on BSC testnet, sent by throwaway accounts made in the page. It takes about a minute ([measured](docs/COSTS.md#a-visitor)).
 3. **Compare.** Lender B was refused. Switch between **Everyone**, **Lender A**, **Lender B** and **The fund** to see who can tell. Onchain, both loans look alike.
 4. **Attack.** On **Attack**, try to read a loan, take the collateral or force a sale. Every attempt runs against the live contracts.
 
