@@ -37,8 +37,8 @@ export async function page(clock, work, at = "#positions", first = "") {
     const run = async (expression) => { const r = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
     const until = async (code, seconds = 45) => { for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) if (await run(`!!(${code})`).catch(() => false)) return true; return false; };
     const check = async (name, ok) => { ok = await ok; if (!ok) failed++; console.log(`${ok ? "ok  " : "FAIL"} clock ${clock >= 0 ? "+" : ""}${clock} s: ${name}`); return ok; };
-    // The page is loaded a few milliseconds before its buttons are drawn.
-    const press = (label) => until(`(()=>{const b=[...document.querySelectorAll('main button')].find(b=>b.offsetParent&&!b.disabled&&b.textContent.trim().startsWith(${JSON.stringify(label)}));b?.click();return !!b})()`, 5);
+    // Buttons change with what the page has read. One that never comes is a failure: what follows would mean nothing.
+    const press = async (label) => (await until(`(()=>{const b=[...document.querySelectorAll('main button')].find(b=>b.offsetParent&&!b.disabled&&b.textContent.trim().startsWith(${JSON.stringify(label)}));b?.click();return !!b})()`, 5)) || check(`the button "${label}" is there`, false);
     await cdp("Page.enable");
     if (process.env.CPU) await cdp("Emulation.setCPUThrottlingRate", { rate: Number(process.env.CPU) });
     if (process.env.LATENCY) { await cdp("Network.enable"); await cdp("Network.emulateNetworkConditions", { offline: false, latency: Number(process.env.LATENCY), downloadThroughput: 2e5, uploadThroughput: 1e5 }); }
@@ -48,7 +48,9 @@ export async function page(clock, work, at = "#positions", first = "") {
     // contract that plays it on a local node.
     await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `{const now=Date.now.bind(Date);Date.now=()=>now()+${Math.round(clock * 1000 + ahead)};const f=window.fetch.bind(window);window.fetch=async(i,o)=>{if(window.__down){const u=String(i instanceof Request?i.url:i),b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(/user-decrypt/.test(u)||/901f8942346f7ab3a01f6d7613119bca447bb030/i.test(b)&&/eth_call/.test(b))return new Response('{}',{status:503});}return f(i,o)}}${first}` });
     await cdp("Page.navigate", { url: `${base}/${at}` });
+    // The chain is often read before the page is drawn, which also takes the fonts and the pictures of the note.
     if (!(await check("the page reads the chain", until("window.Model?.loaded", 60)))) return;
+    if (!(await check("the page is drawn", until(`document.body.dataset.p===${JSON.stringify(at.slice(1) || "home")}`, 30)))) return;
     await work({ run, until, check, press, cdp, sleep, pass });
     ws.close();
   } catch (error) { failed++; console.log(`FAIL clock ${clock}: ${error.message}`); } finally { const gone = new Promise((r) => chrome.once("exit", r)); chrome.kill(); await gone; rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); }

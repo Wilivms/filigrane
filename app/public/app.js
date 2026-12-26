@@ -232,7 +232,7 @@ let dirty = false; document.querySelector('main').addEventListener('input', () =
 M.onchange = () => { home(); if (page !== 'home' && !busy && !dirty && Date.now() >= held && !tk()?.contains(document.activeElement)) render(); };
 Scene.onresize = () => { Wall.measure(); Wall.size && Wall.size(); shell(); place(); };
 Wall.intro = !P[location.hash.slice(1)];
-Promise.all([Scene.ready, document.fonts.load('600 80px "Bodoni Moda"'), document.fonts.load('600 30px "Hanken Grotesk"')]).then(() => { const n = note(), lamp = Scene.lamp;
+Promise.all([Scene.ready, soon(document.fonts.load('600 80px "Bodoni Moda"')), soon(document.fonts.load('600 30px "Hanken Grotesk"'))]).then(() => { const n = note(), lamp = Scene.lamp;
   home(); route(); addEventListener('hashchange', route); Scene.top = () => inPage() ? scrollY : 0; addEventListener('scroll', () => { if (page === 'home') Scene.wake(); }, { passive: true }); 
   /* returns true while a print or a tear is still running, so the scene knows it has to draw */
   Scene.onframe = dt => { ride(); const run = sweep < 1.3; sweep = Math.min(1.3, sweep + dt * 1.3); n.set('uS', sweep); const e = 1 - Math.exp(-dt * 5); K.cl += (K.l - K.cl) * e; K.cr += (K.r - K.cr) * e; n.set('uInkL', K.cl); n.set('uInkR', K.cr); lamp.rest = n.offT ? .15 : .85;

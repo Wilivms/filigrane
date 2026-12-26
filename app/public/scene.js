@@ -1,5 +1,7 @@
 /* One banknote, simulated as a sheet of paper, travels through every tab.
    World units are CSS pixels at z = 0, so poses are written in screen terms. */
+/* What only makes the page prettier is waited for three seconds at most, and may never come. */
+const soon = p => Promise.race([p.catch(() => { }), new Promise(r => setTimeout(r, 3e3))]);
 const Scene = (() => {
 /* No WebGL, or three.js blocked: a still picture of the note, and every page keeps working. */
 const probe = document.createElement('canvas'); if (!window.THREE || !(probe.getContext('webgl2') || probe.getContext('webgl'))) {
@@ -64,11 +66,14 @@ class Sheet {
     const lift = .055 + p.z / Math.max(p.w, 1) * .9; this.s.forEach((h, i) => { const two = i > 0, c = Math.abs(Math.cos(p.ry)), ct = Math.abs(Math.cos(p.rx)), w = two ? (i > 1 ? 1 - TEAR : TEAR) : 1, cx = two ? (i > 1 ? (TEAR + 1) / 2 - .5 : TEAR / 2 - .5) * AR : 0, m = this.m[i], sg = Math.cos(p.ry) < 0 ? -1 : 1;
       h.material.uniforms.sz.value.set(Math.max(.02, w * AR / 2 * c), .5 * ct); h.material.uniforms.bl.value = .045 + lift * .9; const lx = (cx + m.position.x) * c * sg + lift * .45, ly = m.position.y * ct - lift * 1.15, r = p.rz + m.rotation.z; h.position.set(p.x - W / 2 + (lx * Math.cos(p.rz) - ly * Math.sin(p.rz)) * s, HH / 2 - p.y + (lx * Math.sin(p.rz) + ly * Math.cos(p.rz)) * s, -60); h.rotation.z = r; h.scale.setScalar(s); h.visible = cut === two; }); this.g.visible = p.y > -p.w && p.y < HH + p.w && p.x > -p.w && p.x < W + p.w; }
 }
-const api = { warm: t => R.initTexture(t),  wake: (s = 1.4) => { awake = Math.max(awake, s); },  still, note: null, onframe: null, W: () => W, H: () => HH, ready: null, TEAR };
+const api = { warm: t => R.initTexture(t),  wake: (s = 1.4) => { awake = Math.max(awake, s); },  still, note: null, onframe: null, W: () => W, H: () => HH, ready: null, drawn: 0, TEAR };
 const size = () => { W = document.documentElement.clientWidth; HH = innerHeight; dist = HH / 2 / Math.tan(cam.fov * Math.PI / 360); cam.aspect = W / HH; cam.position.z = dist; cam.near = dist * .2; cam.far = dist * 4; cam.updateProjectionMatrix(); R.setPixelRatio(ratio); R.setSize(W, HH, false); };
 /* Chrome sometimes fails to read an image that is still being preloaded: ask once more, or the page never starts */
-const file = n => fetch(`img/${n}.webp`).then(r => r.blob());
-const load = async n => { const b = await file(n).catch(() => file(n)), im = await createImageBitmap(b, { imageOrientation: 'flipY' }), t = new THREE.Texture(im); t.flipY = false; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = Math.min(4, R.capabilities.getMaxAnisotropy()); t.needsUpdate = true; tex[n] = t; };
+const file = n => fetch(`img/${n}.webp`).then(r => r.ok ? r.blob() : Promise.reject(new Error(n)));
+/* Until its picture is there, the note is plain paper. A picture that is late takes its place later, one that never comes stops nothing. */
+const plain = colour => { const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }), g = c.getContext('2d'); g.fillStyle = colour; g.fillRect(0, 0, 1, 1); return c; };
+const load = async n => { const t = tex[n] = new THREE.Texture(plain(n === 'map' ? '#000' : '#fff')); t.flipY = false; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = Math.min(4, R.capabilities.getMaxAnisotropy()); t.needsUpdate = true;
+  try { const b = await file(n).catch(() => file(n)); t.image = await createImageBitmap(b, { imageOrientation: 'flipY' }); t.dispose(); t.needsUpdate = true; api.drawn++; api.wake(); } catch (e) { } };
 /* pointer: tilts the sheet, and is the lamp when it passes over it */
 const M = { x: 0, y: 0, in: 0, seen: 0 }, ray = new THREE.Raycaster(), flat = new THREE.Plane(), hit = new THREE.Vector3(), lamp = { x: .118, y: .5, b: 0 }; api.lamp = lamp; api.pointer = M;
 addEventListener('pointermove', e => { M.x = e.clientX; M.y = e.clientY; M.seen = 1; awake = Math.max(awake, 1.1); }, { passive: true });
@@ -80,6 +85,6 @@ const frame = now => { requestAnimationFrame(frame); if (document.hidden || awak
   const busy = api.onframe && api.onframe(dt), n = api.note; T += still ? 0 : dt * Math.min(1, awake); for (let i = 0; i < 2; i++) n.step(dt / 2, T);
   sc.updateMatrixWorld(); const uv = M.seen ? uvAt(M.x, M.y + (api.top ? api.top() : 0), n) : null, inside = uv && uv.u > -.03 && uv.u < 1.03 && uv.v > -.05 && uv.v < 1.05, e = Math.min(1, dt * 8); lamp.x += ((inside ? uv.u : .118) - lamp.x) * e; lamp.y += ((inside ? uv.v : .5) - lamp.y) * e; lamp.b += ((inside ? 1 : lamp.rest ?? .85) - lamp.b) * e;
   n.m.forEach(m => { const u = m.material.uniforms; u.uLamp.value.set(lamp.x, lamp.y); u.uBack.value = lamp.b; u.uEye.value.copy(cam.position); }); R.render(sc, cam); awake = busy || moving(n) ? Math.max(awake, .9) : awake - dt; };
-api.ready = (async () => { await Promise.all(['front', 'back', 'map'].map(load)); size(); let ww = innerWidth, wh = innerHeight; addEventListener('resize', () => { if (innerWidth === ww && matchMedia('(pointer:coarse)').matches) return; ww = innerWidth; wh = innerHeight; size(); awake = 1.5; api.onresize && api.onresize(); });
+api.ready = (async () => { await soon(Promise.all(['front', 'back', 'map'].map(load))); size(); let ww = innerWidth, wh = innerHeight; addEventListener('resize', () => { if (innerWidth === ww && matchMedia('(pointer:coarse)').matches) return; ww = innerWidth; wh = innerHeight; size(); awake = 1.5; api.onresize && api.onresize(); });
   api.note = new Sheet([2, 0, 1], geo, { x: W * .5, y: HH * 1.25, w: Math.min(W * .7, 900), rx: -.9, ry: -2.2, rz: .2, z: 0 }); requestAnimationFrame(frame); })();
 return api; })();
