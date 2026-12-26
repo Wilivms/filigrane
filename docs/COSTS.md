@@ -64,7 +64,18 @@ The first loan of a vault has one more event, whatever the answer. On the Play p
 
 ## A visitor
 
-The whole Play story, three steps with throwaway accounts, costs 0.0015 tBNB. The site gives 0.0021 once, so that no step runs out of gas.
+Played three times on [the public site](https://filigrane-nu.vercel.app/#play) by new visitors, once at phone width:
+
+| Step | Time |
+|---|---|
+| Pledge $100K | 31 to 50 s |
+| Lend $50K | 39 to 46 s |
+| Try to lend $40K, refused | 37 to 55 s |
+| the whole story | 113 to 133 s |
+
+The story costs 0.0014 tBNB. The site gives 0.0021 once, so that no step runs out of gas.
+
+In each step, 16 to 27 seconds are the wait for Zama's network, which computes the new amount and then decrypts the answer. An amount that already exists is read in 3 to 5 seconds.
 
 ## Deployment
 

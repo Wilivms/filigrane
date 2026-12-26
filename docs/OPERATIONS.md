@@ -77,6 +77,8 @@ npm run aiven -- power off     # stop
 npm run aiven -- power on      # start
 ```
 
+`deploy` also starts a server that is off. A `power on` just after it is refused, because the server already counts.
+
 The script needs `AIVEN_TOKEN`, `AIVEN_PROJECT` and `AIVEN_ORG_ID`, and the two keys made by `npm run keys`, all in `.env`. It only touches the service `filigrane-keep`. The crank key holds no right. The server also has the test phrase, because the demo fund and its lenders have to sign.
 
 Do not run `npm run keep` elsewhere at the same time: both would send from the same accounts.
