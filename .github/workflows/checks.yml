@@ -50,6 +50,8 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - name: No secret amount is readable in the recorded story
+        run: npm run scan
   site:
     runs-on: ubuntu-latest
     timeout-minutes: 10
