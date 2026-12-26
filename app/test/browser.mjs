@@ -23,8 +23,8 @@ export async function pass(seconds) {
   await ask("evm_mine");
 }
 
-/** `clock`: seconds the page is ahead of the chain. */
-export async function page(clock, work, at = "#positions") {
+/** `clock`: seconds the page is ahead of the chain. `first`: code that runs before the page. */
+export async function page(clock, work, at = "#positions", first = "") {
   const port = next++, profile = mkdtempSync(join(tmpdir(), "filigrane-")), chrome = spawn(path, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=1280,900", "about:blank"], { stdio: "ignore" });
   try {
     let tab;
@@ -43,7 +43,7 @@ export async function page(clock, work, at = "#positions") {
     await cdp("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, hasPrf: true, isUserVerified: true, automaticPresenceSimulation: true } });
     // A wrong clock from the first line of the page, and a switch that cuts the decryption service: Zama's relayer, or the
     // contract that plays it on a local node.
-    await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `{const now=Date.now.bind(Date);Date.now=()=>now()+${Math.round(clock * 1000 + ahead)};const f=window.fetch.bind(window);window.fetch=async(i,o)=>{if(window.__down){const u=String(i instanceof Request?i.url:i),b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(/user-decrypt/.test(u)||/901f8942346f7ab3a01f6d7613119bca447bb030/i.test(b)&&/eth_call/.test(b))return new Response('{}',{status:503});}return f(i,o)}}` });
+    await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `{const now=Date.now.bind(Date);Date.now=()=>now()+${Math.round(clock * 1000 + ahead)};const f=window.fetch.bind(window);window.fetch=async(i,o)=>{if(window.__down){const u=String(i instanceof Request?i.url:i),b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(/user-decrypt/.test(u)||/901f8942346f7ab3a01f6d7613119bca447bb030/i.test(b)&&/eth_call/.test(b))return new Response('{}',{status:503});}return f(i,o)}}${first}` });
     await cdp("Page.navigate", { url: `${base}/${at}` });
     if (!(await check("the page reads the chain", until("window.Model?.loaded", 60)))) return;
     await work({ run, until, check, press, cdp, sleep, pass });

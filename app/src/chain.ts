@@ -286,7 +286,7 @@ const amount = (handle: string) => dollars(value(handle));
 // ---------------------------------------------------------------- reading
 
 interface Vault { id: Address; borrower: Address; state: (typeof VAULT_STATES)[number]; raw: any }
-const db: any = { loans: [], offers: [], ops: [], assets: ["BTC", "ETH", "BNB"], cash: { lender: null, fund: null }, exc: null, sale: null, past: null, reading: null, forMe: [], payouts: [], votes: [], parts: [], vaults: 0, operations: 0, books: null, delays: {} };
+const db: any = { loans: [], offers: [], ops: [], assets: ["BTC", "ETH", "BNB"], cash: { lender: null, fund: null }, exc: null, sale: null, past: null, reading: null, forMe: [], payouts: [], votes: [], parts: [], vaults: 0, operations: 0, books: null, nap: { vote: null, sale: null }, delays: {} };
 let vaults: Vault[] = [];
 let decimals: number[] = [];
 let rules: { tiers: bigint[]; ltv: number[]; floor: bigint }[] = [];
@@ -415,6 +415,7 @@ async function arrange(at: Session | null) {
   /** Votes in progress, for everyone. The vaults of this account come first, then those of the demo. */
   const near = (v: Vault) => (same(v.borrower, account) || v.raw.positions.some((p: any) => same(p.who, account)) ? 0 : config.demo?.all.some((d) => same(d, v.id)) ? 1 : 2);
   db.votes = vaults.filter((v) => v.state === "open" && v.raw.exc?.state === "open").sort((a, b) => near(a) - near(b)).slice(0, 4).map((v) => v.raw.exc);
+  const ours = (v: { v: string }) => config.demo!.all.some((d) => same(d, v.v)), quiet = config.demo ? nap() : null;
   const inSale = vaults.filter((v) => v.state === "sale" || v.state === "tallied"), party = (v: Vault) => same(v.borrower, account) || !!v.raw.own?.[1] || v.raw.positions.some((p: any) => same(p.who, account));
   // Without a sale of their own, everyone sees the sale of the demo: one abandoned by a visitor must not hide it.
   const selling = inSale.findLast(party) ?? inSale.find((v) => config.demo?.all.some((d) => same(d, v.id))) ?? inSale.at(-1);
@@ -425,6 +426,8 @@ async function arrange(at: Session | null) {
     const market = held.some((x: number | null) => x === null) ? null : held.reduce((a: number, b: number) => a + b, 0), pct = Number(sale[3]) / 100;
     db.sale = { v: selling.id, part: lot[0], fund: mine, held, market, pct, min: market === null ? null : (market * pct) / 100, bids: bidders, mine: bid?.[0].placed ? amount(bid[0].amount) : null, placed: !!bid?.[0].placed, invited: !!bid?.[1], ends: sale[1] * 1000, open: selling.state === "sale" && sale[1] * 1000 > now, lender: selling.raw.positions.some((p: any) => same(p.who, account)), seats: selling.raw.seats };
   }
+  /** Why the vote or the sale of the demo is not there, when the reason is known. */
+  db.nap = { vote: quiet && !db.votes.some((x: any) => ours(x) && x.ends > now) ? quiet : null, sale: quiet && db.sale && ours(db.sale) && !db.sale.open && !db.sale.bids.length ? quiet : null };
   /** Vaults that sold a part and went on. The amounts of such a sale are never published. */
   db.parts = vaults.filter((v) => v.raw.soldInPart).map((v) => ({ v: v.id, at: v.raw.sale[1] * 1000, bids: v.raw.bidders.length }));
   // The finished sale to show: one of this account, else the one of the full story, where every rank was at stake.
@@ -442,6 +445,20 @@ async function arrange(at: Session | null) {
   }
 }
 let seen = "";
+/**
+ * The votes and the sale of the demo only exist while somebody visits the site. The page says that somebody is here when it
+ * opens, then every three minutes while it is used. "soon": they are opening. "rest": the server reached its limit of the day.
+ */
+let mood: "awake" | "resting" | "away" | null = null, wokenAt = -Infinity, usedAt = 0;
+for (const sign of ["pointerdown", "pointermove", "keydown", "scroll"]) addEventListener(sign, () => { usedAt = performance.now(); }, { passive: true, capture: true });
+async function wake() {
+  if (!config.demo || document.hidden || performance.now() - usedAt > 600_000 || performance.now() - wokenAt < 60_000) return;
+  wokenAt = performance.now();
+  mood = await fetch("/api/wake", { method: "POST" }).then(async (r) => (await r.json()).state, () => "away");
+  // What opens now shows within seconds, and not at the next reading.
+  for (let n = 0; n < 15 && (n === 0 || (db.nap.vote ?? db.nap.sale) === "soon"); n++) { await refresh().catch(() => {}); await new Promise((r) => setTimeout(r, net.on ? 15_000 : 2_500)); }
+}
+const nap = () => (mood === "resting" ? "rest" : mood === "awake" && performance.now() - wokenAt < 240_000 ? "soon" : null);
 /** What a lender said it lent to the fund elsewhere. The fund reads the amount, never the maximum. */
 function declarationOf(v: Vault, who: string | null) {
   const d = v.raw.declared.find((d: any) => same(d.who, who));
@@ -1058,3 +1075,6 @@ document.body.append(script);
 while (!(await refresh().then(() => true, () => false))) await new Promise((r) => setTimeout(r, 2_000));
 if (hasGuest() && !account) api.enterGuest("fund"); // the same tab was reloaded
 setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, POLL);
+void wake();
+setInterval(wake, 180_000);
+document.addEventListener("visibilitychange", () => { usedAt = performance.now(); void wake(); });
