@@ -751,6 +751,8 @@ const story = {
     return tryRival(async () => (await ask(claim(s)))[claim(s)] as bigint, async () => { await ask(claim(other)); return { said: null }; });
   },
 };
+/** A loan counted in days ends at midnight UTC. A lender can only sell its loan to one with the same due date, to the second. */
+const midnight = (time: number) => Math.round(time / 86_400) * 86_400;
 const until = async (days: number) => Number((await client.getBlock()).timestamp) + Math.round(days * 86_400);
 
 const api: any = {
@@ -800,7 +802,7 @@ const api: any = {
     if (!/^0x[0-9a-fA-F]{40}$/.test(o.to)) throw new Error("Enter the lender's address.");
     const v = own(), rank = o.rank === 1 ? 0 : 2, now = Number((await client.getBlock()).timestamp);
     const p = await read<any>(v, vaultAbi, "position", [rank, o.to]);
-    let due = await until(o.days), asset = rank === 0 ? 0 : (o.asset ?? 0);
+    let due = o.days < 1 ? await until(o.days) : midnight(await until(o.days)), asset = rank === 0 ? 0 : (o.asset ?? 0);
     if (p.due > now + 60) { due = p.due; if (rank === 2) asset = p.asset; }
     else if (p.due > 0) {
       await decrypt([{ handle: p.claim, contract: v }]);

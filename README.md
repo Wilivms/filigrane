@@ -57,7 +57,7 @@ Press **Go on with this vault** at the end of the story, or press **Lender** or 
 | **Sealed auction** | Lender, Auctions | Invite yourself and bid. After 5 minutes, press **Publish it now** if the result is not there yet. The late loan is paid and the vault goes on |
 | **Full sale** | Same pages, with new accounts | Deposit 100, then lend 60 in first rank for 4 minutes and leave it unpaid. A part would not be enough, so everything is sold. Collect your money in Positions |
 | **Read-only access** | Any seat, Activity | **Give a read-only access** to an auditor's address, until a date. It can read and never act |
-| **Resale of a loan** | Lender, Positions, Sell | Sell a second-rank loan at a secret price. The buyer must be another second-rank lender, so this one needs a second person |
+| **Resale of a loan** | Lender, Positions, Sell | Sell a second-rank loan at a secret price. The buyer must be another second-rank lender of this vault, with a loan that ends the same day, so this one needs a second person: the fund sends an offer to the lender address of each of you |
 | **Hidden visitor** | Attack | **Find out who is looking**, then turn on the [private connection](docs/PRIVATE-CONNECTION.md) and look again |
 
 The waiting times are those of the demo. The standard vaults give the fund a full day. A normal wallet works too, with your own test gas.

@@ -3,7 +3,7 @@
  *
  *   npm run test:story -- http://localhost:8123       built for chain 31337, with a seeded demo
  *
- * ONLY=story, ONLY=lost, ONLY=vote, ONLY=large, ONLY=slow or ONLY=late runs one part.
+ * ONLY=story, ONLY=lost, ONLY=vote, ONLY=large, ONLY=slow, ONLY=late or ONLY=dates runs one part.
  */
 import { ask, failed, page, rpc } from "./browser.mjs";
 
@@ -163,7 +163,23 @@ async function late(t) {
   await check("a failure stays on the screen", run(`/network is down/.test(${said})`));
 }
 
-const only = process.env.ONLY, parts = { story, lost, vote, large, slow, late };
+/** The contract sells a loan only to a lender with the same due date, to the second. Two offers of the same day must agree. */
+async function dates(t) {
+  const { check, run } = t;
+  await step(t, 0);
+  const offer = (to, days, rank = 2) => run(`Model.propose({to:'${to}',rank:${rank},days:${days},rate:2},()=>{}).then(String,e=>'ERROR '+e.message)`);
+  const others = ["0x1111111111111111111111111111111111111111", "0x2222222222222222222222222222222222222222", "0x3333333333333333333333333333333333333333"];
+  await offer(others[0], 30);
+  await t.pass(3);
+  await offer(others[1], 30);
+  await offer(others[2], 4 / 1440);
+  const due = JSON.parse(await run("JSON.stringify(Model.db.offers.filter(o=>o.v===Model.own).sort((a,b)=>a.n-b.n).map(o=>o.due-Date.now()))")).map((ms) => ms / 1000);
+  const same = await run("new Set(Model.db.offers.filter(o=>o.v===Model.own).sort((a,b)=>a.n-b.n).slice(0,2).map(o=>o.due)).size===1");
+  await check(`two loans of 30 days end together: ${due.map(Math.round)}`, due.length === 3 && same && Math.abs(due[0] / 86_400 - 30) <= 0.51);
+  await check("a loan of 4 minutes still lasts 4 minutes", due[2] > 200 && due[2] < 260);
+}
+
+const only = process.env.ONLY, parts = { story, lost, vote, large, slow, late, dates };
 for (const [name, work] of Object.entries(parts)) if (!only || name === only) await page(0, work, "#play");
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);
