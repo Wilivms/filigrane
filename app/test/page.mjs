@@ -3,7 +3,7 @@
  *
  *   npm run test:page -- http://localhost:8123        the site must be served there, built for a chain with a seeded demo
  *
- * CHROME gives the path of the browser. ONLY=down, ONLY=passkey or ONLY=300 (one clock) runs one part.
+ * CHROME gives the path of the browser. ONLY=down, ONLY=early, ONLY=passkey or ONLY=300 (one clock) runs one part.
  */
 import { failed, page } from "./browser.mjs";
 
@@ -36,6 +36,17 @@ async function down({ run, until, check, press }) {
   await press("Try again");
   await check("after Try again, the loan is read", until(read, 30));
 }
+/** The page is still reading every vault when the visitor changes eyes: that reading must not bring the other vaults back. */
+async function early({ run, until, check, press }) {
+  const others = await run("Model.db.loans.some(l=>l.v!==Model.featured)");
+  await check("the visitor sees loans in several vaults", others);
+  await run("{const f=window.fetch.bind(window);window.fetch=async(i,o)=>{await new Promise(r=>setTimeout(r,window.__late??0));return f(i,o)};window.__late=400;window.__seen=[];setInterval(()=>{if(Model.viewing()?.role)window.__seen.push(Model.db.loans.some(l=>l.v!==Model.featured)&&Model.db.loans.some(l=>l.who===Model.ME.lender&&l.claim>0))},20)}");
+  await run("void Model.refresh?.()");
+  await press("Look as Lender A");
+  await check("Lender A reads its loan", until(read, 30));
+  await new Promise((r) => setTimeout(r, 4000));
+  await check("the other vaults never come back", run("window.__seen.length>50&&!window.__seen.includes(true)"));
+}
 /** A passkey account reads its own balance. On chain 97 this uses a little of the test gas of visitors. */
 async function passkey({ run, until, check, press }) {
   await run("location.hash='lend'");
@@ -48,7 +59,7 @@ async function passkey({ run, until, check, press }) {
   await check("it reads its balance", until("Model.db.cash.lender>100", 90));
   await check("and nothing failed", run(`!/could not be decrypted/.test(${text})`));
 }
-const only = process.env.ONLY, parts = { 0: looking, 20: looking, 300: looking, "-300": looking, down, passkey };
-await Promise.all(Object.entries(parts).filter(([name]) => !only || name === only).map(([name, work]) => page(name === "down" ? 0 : name === "passkey" ? 300 : Number(name), work)));
+const only = process.env.ONLY, parts = { 0: looking, 20: looking, 300: looking, "-300": looking, down, early, passkey };
+await Promise.all(Object.entries(parts).filter(([name]) => !only || name === only).map(([name, work]) => page(["down", "early"].includes(name) ? 0 : name === "passkey" ? 300 : Number(name), work)));
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);

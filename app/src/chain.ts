@@ -341,18 +341,18 @@ async function load() {
   // An account of the demo is only shown in the vault it shares with visitors.
   const shown = viewing?.role ? config.demo!.open : null;
   const all = (await read<Address[]>(factory.address, factoryAbi, "vaults")).filter((v) => !shown || same(v, shown));
-  // The vaults of the demo stay in the list, however many vaults visitors create.
   // The vaults of the demo and those of this account stay in the list, however many vaults visitors create.
   const me = account, older = all.slice(0, -MAX_VAULTS).filter((v) => !same(v, config.story.vault ?? null) && !config.demo?.all.some((d) => same(d, v)));
   const linked = !me ? [] : (await Promise.all(older.slice(net.on ? -20 : 0).map(async (v) => ((await once(`${me}${v}`, () => Promise.all([read<Address>(v, vaultAbi, "borrower").then((b) => same(b, me)), ...[0, 2].map((rank) => read<any>(v, vaultAbi, "position", [rank, me]).then((p) => p.admitted as boolean))]))).some(Boolean) ? v : null)))).filter(Boolean);
   // A sold vault only changes for those who still collect from it.
-  vaults = await Promise.all(all.filter((v) => !older.includes(v) || linked.includes(v)).map((v) => { const old = vaults.find((x) => x.id === v); return old?.state === "settled" && !busyWith(old) ? old : readVault(v); }));
+  const listed = await Promise.all(all.filter((v) => !older.includes(v) || linked.includes(v)).map((v) => { const old = vaults.find((x) => x.id === v); return old?.state === "settled" && !busyWith(old) ? old : readVault(v); }));
   const feeds = await Promise.all((await read<any[]>(factory.address, factoryAbi, "assets")).map((a) => Promise.all([read<any[]>(a.feed, feedAbi, "latestRoundData"), read<number>(a.feed, feedAbi, "decimals")])));
   db.shock = Number(await read<bigint>((await read<any[]>(factory.address, factoryAbi, "assets"))[0].feed, feedAbi, "shockBps")) / 100;
   db.price = feeds.map(([round, d]) => Number(round[1]) / 10 ** d);
 
   await block;
   if (session !== at) return; // the account changed on the way: the next pass reads for the new one
+  vaults = listed;
   if (!shown) db.vaults = all.length;
   await arrange(at);
 }

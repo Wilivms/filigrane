@@ -1,8 +1,9 @@
-/** Serves dist/ with the real functions of api/, for the tests. `node test/serve.mjs 8123`. KEEP_URL is the address of a local `npm run keep`. */
+/** Serves dist/ with the real functions of api/, for the tests. `node test/serve.mjs 8123`. KEEP_URL is the address of a local `npm run keep`; a test never wakes the real demo. */
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 
+process.env.KEEP_URL ??= "http://127.0.0.1:8080";
 const dist = process.env.DIST ?? new URL("../dist", import.meta.url).pathname, api = { "/api/wake": (await import("../api/wake.js")).default };
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".woff2": "font/woff2", ".wasm": "application/wasm", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml" };
 createServer(async (request, response) => {
