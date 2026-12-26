@@ -8,7 +8,7 @@
 | a sale in progress, within seconds of a visit | nobody bids, so a new round of five minutes starts when one ends |
 | an offer that can be accepted | replaced five days before its due date |
 | an open, covered vault with first-rank loans, used by the Attack page | five loans, renewed one after the other five days before their due date, so four remain at any time. If prices fall, the fund adds collateral |
-| a recent private check of coverage | the crank sends `checkCoverage` about once an hour to the vault that everyone reads and to those of visitors, and to the vote vaults while the demo is awake, so that a check means nothing by itself |
+| a recent private check of coverage | the crank sends `checkCoverage` about once an hour to the vault that everyone reads and to those of visitors, until a day after their last operation, and to the vote vaults while the demo is awake, so that a check means nothing by itself |
 | the views of Lender A, Lender B and the fund | the server renews the read-only access of the three viewer keys before it ends |
 | test gas for passkey accounts | the account of `app/api/gas.js` holds up to 0.044 tBNB, enough for 20 stories of the Play page. Under half of it, the server refills it, within the limit of the day |
 
@@ -46,6 +46,16 @@ Measured on the server on 25 December 2026, during one hour from 18:04 UTC, awak
 | vaults of visitors, at most | 0.015 |
 | test gas for visitors, at most | 0.030 |
 | **total on a day with many visitors** | **0.075** |
+
+Measured again on 26 December 2026, during one hour from 20:11 UTC, asleep all along, without any visitor but a few hours after many test visits:
+
+| | Transactions | tBNB in that hour |
+|---|---|---|
+| the demo itself: one coverage check of the vault that everyone reads | 1 | 0.00005 |
+| vaults left by the visitors of the day: one coverage check each | 16 | 0.00122 |
+| **total** | **17** | **0.00127** |
+
+At that pace the demo itself takes 0.0011 tBNB a day. The rest depends on earlier visits: the vault of a visitor is checked about once an hour until a day after its last operation, for 0.00007 to 0.00008 tBNB each time.
 
 If no validator took the low price, the demo alone would cost up to twice as much.
 
