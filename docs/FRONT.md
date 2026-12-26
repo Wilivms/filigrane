@@ -265,7 +265,7 @@ A revert never depends on an encrypted value, so it can be shown as it is.
 | `NotBorrower`, `NotLender`, `NotAllowed`, `NotInvited` | This address cannot do that |
 | `WrongState(current)` | Not possible in the current state of the vault |
 | `TermsUnavailable` | These terms are used, cancelled, or for someone else |
-| `DifferentTerms(openDue, openAsset)` | This position already has another due date or asset. Close it first |
+| `DifferentTerms(openDue, openAsset)` | This position already has another due date or asset. Close it first. A loan can only be resold to a lender whose own loan ends at the same second: the site ends every loan counted in days at midnight UTC ([test](../app/test/story.mjs)) |
 | `InvalidDate` | The date must be in the future and less than a year away |
 | `InvalidPoints`, `NotEnoughLenders` | 1 to 10 points, and at least 4 senior lenders |
 | `ExceptionInProgress` | A vote is in progress |

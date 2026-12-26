@@ -9,7 +9,7 @@ import { bscTestnet } from "viem/chains";
 import { path } from "./paths.js";
 
 const client = createPublicClient({ chain: bscTestnet, transport: http("https://bsc-testnet.bnbchain.org", { retryCount: 6, timeout: 20_000 }) });
-const erc20 = [{ type: "function", name: "approve", stateMutability: "nonpayable", inputs: [{ type: "address" }, { type: "uint256" }], outputs: [] }];
+const erc20 = ["approve", "mint"].map((name) => ({ type: "function", name, stateMutability: "nonpayable", inputs: [{ type: "address" }, { type: "uint256" }], outputs: [] }));
 const abi = [...["FiligraneVault", "FiligraneFactory", "TestAsset", "ERC7984ERC20Wrapper", "ShockFeed"].flatMap((n) => JSON.parse(readFileSync(path(`deployments/abi/${n}.json`), "utf8"))), ...erc20] as Abi;
 const name = (input: Hex) => { try { return input === "0x" ? "send gas" : decodeFunctionData({ abi, data: input }).functionName; } catch { return input.slice(0, 10); } };
 
