@@ -37,7 +37,8 @@ export async function page(clock, work, at = "#positions", first = "") {
     const run = async (expression) => { const r = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
     const until = async (code, seconds = 45) => { for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) if (await run(`!!(${code})`).catch(() => false)) return true; return false; };
     const check = async (name, ok) => { ok = await ok; if (!ok) failed++; console.log(`${ok ? "ok  " : "FAIL"} clock ${clock >= 0 ? "+" : ""}${clock} s: ${name}`); return ok; };
-    const press = (label) => run(`(()=>{const b=[...document.querySelectorAll('main button')].find(b=>b.offsetParent&&!b.disabled&&b.textContent.trim().startsWith(${JSON.stringify(label)}));b?.click();return !!b})()`);
+    // The page is loaded a few milliseconds before its buttons are drawn.
+    const press = (label) => until(`(()=>{const b=[...document.querySelectorAll('main button')].find(b=>b.offsetParent&&!b.disabled&&b.textContent.trim().startsWith(${JSON.stringify(label)}));b?.click();return !!b})()`, 5);
     await cdp("Page.enable");
     await cdp("WebAuthn.enable");
     await cdp("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, hasPrf: true, isUserVerified: true, automaticPresenceSimulation: true } });

@@ -165,7 +165,7 @@ async function viewAs(who: Role | Address | null) {
     use(next);
     const v = vaults.find((x) => same(x.id, config.demo?.open));
     // The page already knows this vault: its amounts show at once, and the next reading brings the rest.
-    if (v) { vaults = [v]; await arrange(next); return void refresh().catch(() => {}); }
+    if (v) { around = [...vaults, ...around].filter((x) => x !== v); vaults = [v]; await arrange(next); return void refresh().catch(() => {}); }
   }
   await reread();
 }
@@ -288,6 +288,8 @@ const amount = (handle: string) => dollars(value(handle));
 interface Vault { id: Address; borrower: Address; state: (typeof VAULT_STATES)[number]; raw: any }
 const db: any = { loans: [], offers: [], ops: [], assets: ["BTC", "ETH", "BNB"], cash: { lender: null, fund: null }, exc: null, sale: null, past: null, reading: null, forMe: [], payouts: [], votes: [], parts: [], vaults: 0, operations: 0, books: null, nap: { vote: null, sale: null }, delays: {} };
 let vaults: Vault[] = [];
+/** While looking as an account of the demo: the vaults that are not listed. Their votes and sales are public, so they still show. */
+let around: Vault[] = [];
 let decimals: number[] = [];
 let rules: { tiers: bigint[]; ltv: number[]; floor: bigint }[] = [];
 
@@ -338,22 +340,23 @@ async function load() {
     db.real = await read<any>(config.factories.standard.address, factoryAbi, "delays");
     db.ltv = rules.map((r) => r.ltv[0]);
   }
-  // An account of the demo is only shown in the vault it shares with visitors.
-  const shown = viewing?.role ? config.demo!.open : null;
-  const all = (await read<Address[]>(factory.address, factoryAbi, "vaults")).filter((v) => !shown || same(v, shown));
+  const all = await read<Address[]>(factory.address, factoryAbi, "vaults");
   // The vaults of the demo and those of this account stay in the list, however many vaults visitors create.
   const me = account, older = all.slice(0, -MAX_VAULTS).filter((v) => !same(v, config.story.vault ?? null) && !config.demo?.all.some((d) => same(d, v)));
   const linked = !me ? [] : (await Promise.all(older.slice(net.on ? -20 : 0).map(async (v) => ((await once(`${me}${v}`, () => Promise.all([read<Address>(v, vaultAbi, "borrower").then((b) => same(b, me)), ...[0, 2].map((rank) => read<any>(v, vaultAbi, "position", [rank, me]).then((p) => p.admitted as boolean))]))).some(Boolean) ? v : null)))).filter(Boolean);
   // A sold vault only changes for those who still collect from it.
-  const listed = await Promise.all(all.filter((v) => !older.includes(v) || linked.includes(v)).map((v) => { const old = vaults.find((x) => x.id === v); return old?.state === "settled" && !busyWith(old) ? old : readVault(v); }));
+  const listed = await Promise.all(all.filter((v) => !older.includes(v) || linked.includes(v)).map((v) => { const old = [...vaults, ...around].find((x) => x.id === v); return old?.state === "settled" && !busyWith(old) ? old : readVault(v); }));
   const feeds = await Promise.all((await read<any[]>(factory.address, factoryAbi, "assets")).map((a) => Promise.all([read<any[]>(a.feed, feedAbi, "latestRoundData"), read<number>(a.feed, feedAbi, "decimals")])));
   db.shock = Number(await read<bigint>((await read<any[]>(factory.address, factoryAbi, "assets"))[0].feed, feedAbi, "shockBps")) / 100;
   db.price = feeds.map(([round, d]) => Number(round[1]) / 10 ** d);
 
   await block;
   if (session !== at) return; // the account changed on the way: the next pass reads for the new one
-  vaults = listed;
-  if (!shown) db.vaults = all.length;
+  // The loans of an account of the demo are only shown in the vault it shares with visitors.
+  const shown = (v: Vault) => !viewing?.role || same(v.id, config.demo!.open);
+  vaults = listed.filter(shown);
+  around = listed.filter((v) => !shown(v));
+  db.vaults = all.length;
   await arrange(at);
 }
 
@@ -406,7 +409,8 @@ async function arrange(at: Session | null) {
     if (same(v.borrower, account) && v.raw.surplusLeft) out.push({ id: `${v.id}s`, v: v.id, rank: null, what: "What remains", amt: dollars(sale[7]) });
     return out;
   });
-  for (const v of vaults) {
+  const everyone = [...vaults, ...around];
+  for (const v of everyone) {
     const e = v.raw.exception, fee = value(e.feeBps);
     v.raw.exc = e.round === 0 ? null : { v: v.id, round: e.round, points: e.points || e.grantedPoints, fee: fee === undefined || e.feeBps === ZERO ? null : Number(fee) / 100, ends: e.voteEnds * 1000, voted: v.raw.voted, votes: e.votesCast, of: v.raw.positions.filter((p: any) => p.rank === 0).length,
       // A yes copies the date that was asked for. If the dates differ, the last answer was no.
@@ -414,9 +418,9 @@ async function arrange(at: Session | null) {
   }
   /** Votes in progress, for everyone. The vaults of this account come first, then those of the demo. */
   const near = (v: Vault) => (same(v.borrower, account) || v.raw.positions.some((p: any) => same(p.who, account)) ? 0 : config.demo?.all.some((d) => same(d, v.id)) ? 1 : 2);
-  db.votes = vaults.filter((v) => v.state === "open" && v.raw.exc?.state === "open").sort((a, b) => near(a) - near(b)).slice(0, 4).map((v) => v.raw.exc);
+  db.votes = everyone.filter((v) => v.state === "open" && v.raw.exc?.state === "open").sort((a, b) => near(a) - near(b)).slice(0, 4).map((v) => v.raw.exc);
   const ours = (v: { v: string }) => config.demo!.all.some((d) => same(d, v.v)), quiet = config.demo ? nap() : null;
-  const inSale = vaults.filter((v) => v.state === "sale" || v.state === "tallied"), party = (v: Vault) => same(v.borrower, account) || !!v.raw.own?.[1] || v.raw.positions.some((p: any) => same(p.who, account));
+  const inSale = everyone.filter((v) => v.state === "sale" || v.state === "tallied"), party = (v: Vault) => same(v.borrower, account) || !!v.raw.own?.[1] || v.raw.positions.some((p: any) => same(p.who, account));
   // Without a sale of their own, everyone sees the sale of the demo: one abandoned by a visitor must not hide it.
   const selling = inSale.findLast(party) ?? inSale.find((v) => config.demo?.all.some((d) => same(d, v.id))) ?? inSale.at(-1);
   db.sale = null;
@@ -429,9 +433,9 @@ async function arrange(at: Session | null) {
   /** Why the vote or the sale of the demo is not there, when the reason is known. */
   db.nap = { vote: quiet && !db.votes.some((x: any) => ours(x) && x.ends > now) ? quiet : null, sale: quiet && db.sale && ours(db.sale) && !db.sale.open && !db.sale.bids.length ? quiet : null };
   /** Vaults that sold a part and went on. The amounts of such a sale are never published. */
-  db.parts = vaults.filter((v) => v.raw.soldInPart).map((v) => ({ v: v.id, at: v.raw.sale[1] * 1000, bids: v.raw.bidders.length }));
+  db.parts = everyone.filter((v) => v.raw.soldInPart).map((v) => ({ v: v.id, at: v.raw.sale[1] * 1000, bids: v.raw.bidders.length }));
   // The finished sale to show: one of this account, else the one of the full story, where every rank was at stake.
-  const over = vaults.filter((v) => v.state === "settled"), settled = over.findLast(party) ?? over.find((v) => same(v.id, config.story.vault ?? null)) ?? over.at(-1);
+  const over = everyone.filter((v) => v.state === "settled"), settled = over.findLast(party) ?? over.find((v) => same(v.id, config.story.vault ?? null)) ?? over.at(-1);
   db.past = null;
   if (settled) {
     const [, endsAt, , , , owed, paid, surplus] = settled.raw.sale;
