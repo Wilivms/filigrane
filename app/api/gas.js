@@ -7,9 +7,20 @@ import { createPublicClient, createWalletClient, http, isAddress, keccak256, par
 import { privateKeyToAccount } from "viem/accounts";
 import { bscTestnet } from "viem/chains";
 
-const GIFT = parseEther("0.002"), LOW = parseEther("0.0012");
+// One gift pays the whole story of the Play page: measured on BSC testnet, it spends 0.0015 and leaves 0.0003 in the test lenders.
+const GIFT = parseEther("0.0021"), LOW = parseEther("0.0014");
 const transport = http("https://bsc-testnet-rpc.publicnode.com", { retryCount: 3 });
 const client = createPublicClient({ chain: bscTestnet, transport });
+/** The first node sometimes refuses a transaction because it is full, so both get the same signed one. */
+const nodes = [client, createPublicClient({ chain: bscTestnet, transport: http("https://bsc-testnet.bnbchain.org", { retryCount: 1 }) })];
+async function send(account, to, nonce) {
+  const wallet = createWalletClient({ account, chain: bscTestnet, transport });
+  const serializedTransaction = await wallet.signTransaction(await wallet.prepareTransactionRequest({ to, value: GIFT, gas: 21_000n, nonce }));
+  const answers = await Promise.allSettled(nodes.map((n) => n.sendRawTransaction({ serializedTransaction })));
+  const taken = answers.find((a) => a.status === "fulfilled");
+  if (!taken) throw answers[0].reason;
+  return taken.value;
+}
 
 export async function check({ address, day, nonce }, now = Date.now()) {
   if (typeof address !== "string" || !isAddress(address, { strict: false }) || !Number.isSafeInteger(day) || !Number.isSafeInteger(nonce) || nonce < 0) return "Wrong request.";
@@ -28,12 +39,12 @@ export default async function handler(request, response) {
     const { address } = request.body, account = privateKeyToAccount(process.env.GAS_KEY);
     const [has, left] = await Promise.all([client.getBalance({ address }), client.getBalance({ address: account.address })]);
     if (has >= LOW) return response.status(200).json({ sent: false });
-    if (left < GIFT + parseEther("0.0006")) return response.status(503).json({ error: "The test gas is used up for now. Connect a wallet instead, or come back tomorrow." });
+    if (left < GIFT + parseEther("0.0001")) return response.status(503).json({ error: "The test gas is used up for now. Connect a wallet instead, or come back tomorrow." });
     // Two requests at the same time can pick the same number: the second one asks for the next.
     for (let n = 0; ; n++)
       try {
         const nonce = (await client.getTransactionCount({ address: account.address, blockTag: "pending" })) + n;
-        const hash = await createWalletClient({ account, chain: bscTestnet, transport }).sendTransaction({ to: address, value: GIFT, gas: 21_000n, nonce });
+        const hash = await send(account, address, nonce);
         return response.status(200).json({ sent: true, hash });
       } catch (error) { if (n === 3 || !/nonce|underpriced|already known/i.test(error.message)) throw error; }
   } catch (error) {

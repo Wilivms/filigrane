@@ -74,7 +74,7 @@ contract Deploy is Script {
             alarmWindow: 1 days,
             bidding: 5 minutes,
             proofWindow: 1 hours,
-            declaration: 1 days
+            declaration: 30 days
         });
     }
 

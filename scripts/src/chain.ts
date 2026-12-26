@@ -89,6 +89,12 @@ const zamaLocalStack = {
   verifyingContractAddressDecryption: "0xEaaA2FC6BC259dF015Aa7Dc8e59e0B67df622721",
 } as const;
 
+/** Zama's list of who may read each encrypted value. */
+const ACL = (local ? zamaLocalStack : zamaBscTestnet).aclContractAddress as Address;
+const aclAbi = [
+  { type: "function", name: "delegateForUserDecryption", stateMutability: "nonpayable", inputs: [{ type: "address" }, { type: "address" }, { type: "uint64" }], outputs: [] },
+] as const satisfies Abi;
+
 /** The public RPC spreads requests over several nodes, so a few more blocks avoid reading an older state. */
 export async function confirm(hash: Hex): Promise<TransactionReceipt> {
   for (const start = Date.now(); ; await sleep(local ? 50 : 700)) {
@@ -174,6 +180,11 @@ export class Actor {
     return receipt;
   }
 
+  /** Lets `reader` decrypt what this account can decrypt in one contract, until a date. Returns the transaction. */
+  async share(contractAddress: Address, reader: Address, until: number): Promise<Hex> {
+    return (await this.send(ACL, aclAbi, "delegateForUserDecryption", [reader, contractAddress, BigInt(until)])).transactionHash;
+  }
+
   transfer = (to: Address, value: bigint) =>
     this.submit(async () => (price) => this.wallet.sendTransaction({ to, value, gas: 21_000n, ...price } as never));
 
@@ -212,6 +223,13 @@ export class Actor {
     const result = (queues.get(this.address) ?? Promise.resolve()).then(run, run);
     queues.set(this.address, result.catch(() => {}));
     return result;
+  }
+
+  /** Decrypts what `owner` is allowed to read in this contract, if `owner` has given this actor access. */
+  async readAs(owner: Address, contract: Address, ...handles: Handle[]): Promise<bigint[]> {
+    const wanted = handles.map((encryptedValue) => ({ encryptedValue, contractAddress: contract }));
+    const clear = await this.sdk.decryption.delegatedDecryptValues(wanted, owner);
+    return handles.map((h) => BigInt(clear[h] as bigint | boolean));
   }
 
   /** Decrypts values this actor is allowed to read. `contract` is the vault or token that holds them. */

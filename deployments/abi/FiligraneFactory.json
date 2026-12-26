@@ -78,6 +78,11 @@
             "name": "proofWindow",
             "type": "uint32",
             "internalType": "uint32"
+          },
+          {
+            "name": "declaration",
+            "type": "uint32",
+            "internalType": "uint32"
           }
         ]
       }
@@ -145,7 +150,13 @@
   {
     "type": "function",
     "name": "createVault",
-    "inputs": [],
+    "inputs": [
+      {
+        "name": "declarations",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
     "outputs": [
       {
         "name": "vault",
@@ -192,6 +203,11 @@
           },
           {
             "name": "proofWindow",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "declaration",
             "type": "uint32",
             "internalType": "uint32"
           }

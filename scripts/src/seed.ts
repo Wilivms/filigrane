@@ -10,18 +10,23 @@ import { writeFileSync } from "node:fs";
 import { chainId, local, now, sleep, waitUntil } from "./chain.js";
 import { crankActor, crankAll } from "./crank.js";
 import { Demo, operator } from "./demo.js";
+import { existsSync } from "node:fs";
 import { path } from "./paths.js";
 import { giveGas } from "./supply.js";
+import { VIEWERS_FILE } from "./viewers.js";
+
+if (!existsSync(VIEWERS_FILE)) throw new Error(`${VIEWERS_FILE} is missing: run "npm run viewers" once, then again "npm run seed"`);
 
 const crank = crankActor();
 await giveGas(operator, crank, local ? "1" : "0.002");
 const demo = await Demo.load();
+let missing: { name: string }[] = [];
 for (let n = 0; ; n++) {
-  if (n === 300) throw new Error("something is still missing");
+  if (n === 300) throw new Error(`still missing: ${missing.map((c) => c.name).join("; ")}`);
   await demo.upkeep();
   await crankAll(crank);
   await demo.keepVote();
-  const missing = (await demo.checks()).filter((c) => !c.ok);
+  missing = (await demo.checks()).filter((c) => !c.ok);
   if (missing.length === 0) break;
   if (local) await waitUntil((await now()) + 30);
   else await sleep(5_000);

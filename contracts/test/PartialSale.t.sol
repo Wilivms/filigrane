@@ -105,6 +105,7 @@ contract PartialSaleTest is VaultTest {
         _twoLoans();
         assertTrue(_declareOverdue(Rank.Senior, L2));
         assertTrue(_partRound(L1, B1, 60 * M));
+        vm.warp(vault.overdueFrom(Rank.Senior, L1));
         // 225 of collateral and 10 of cash are left. Half of it cannot pay 100.
         assertTrue(_confirmOverdue(Rank.Senior, L1));
         assertFalse(_inPart());
@@ -118,14 +119,24 @@ contract PartialSaleTest is VaultTest {
         assertEq(_cashOf(B1), 740 * M);
     }
 
-    function test_a_bid_too_low_for_the_claim_is_refused() public {
+    /// The bidder is not told: see test_attack_a_rival_measures_a_late_claim_with_free_bids.
+    function test_a_bid_too_low_for_the_claim_sells_nothing() public {
         _lend(L1, 60 * M);
         assertTrue(_declareOverdue(Rank.Senior, L1));
         _tallyBids(); // second round: 60% of 75 is 45, but the claim is 60
+        uint256 snapshot = vm.snapshotState();
+        _invite(L1, B1);
+        assertEq(_outcome(_bid(B1, 59 * M)), DONE);
+        _tallyBids();
+        assertFalse(_settlePart());
+        assertFalse(_inPart()); // it was the last round of the partial sale
+        _settleBid(2, B1);
+        assertEq(_cashOf(B1), 1000 * M);
+        vm.revertToState(snapshot);
         _invite(L1, B1);
         _invite(L1, B2);
-        assertEq(_outcome(_bid(B1, 59 * M)), NOT_COVERED);
-        assertEq(_outcome(_bid(B2, 60 * M)), DONE);
+        _bid(B1, 59 * M);
+        _bid(B2, 60 * M);
         _tallyBids();
         assertTrue(_settlePart());
         assertEq(_cashOf(L1), 1000 * M);
@@ -206,6 +217,7 @@ contract PartialSaleTest is VaultTest {
         bytes memory full = abi.encodeCall(vault.settleSale, (0, owed, ""));
         _fails(IVaultErrors.NothingToProve.selector, OUTSIDER, full);
         assertTrue(_settlePart());
+        vm.warp(vault.overdueFrom(Rank.Senior, L1));
         assertTrue(_confirmOverdue(Rank.Senior, L1));
         _invite(L1, B1);
         _bid(B1, 200 * M);

@@ -1,0 +1,13 @@
+{
+  "note": "Public on purpose: these keys can only read the demo vault. They own nothing. See scripts/src/viewers.ts.",
+  "addresses": {
+    "lenderA": "0xE608B42884324c402aA4C55Ddbd18CD9Cec223C2",
+    "lenderB": "0xb74f8a23cdf6Efc28FCC64B2847D758f72bC3295",
+    "fund": "0xAd39FB683457F017A4e981c1dA496cf739930073"
+  },
+  "keys": {
+    "lenderA": "0xa7cf288e711afdfe60444c160c155d7ae9e14d220f5e963c2b8f6d8364875380",
+    "lenderB": "0x1a48e8ffe356e7c4394b529ed245457d88510f22897f0168d804bc8edf840472",
+    "fund": "0x7104a1cb8d531ca20bab568ad36eac2fe59c37f0f1363a358be6fa9276ad78d9"
+  }
+}

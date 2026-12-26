@@ -34,6 +34,8 @@ uint256 constant MAX_TERM = 365 days;
 uint256 constant WATCHES = 4;
 /// @dev Rounds of a partial sale before the full sale.
 uint8 constant PARTIAL_ROUNDS = 2;
+/// @dev After a partial sale, each lender with an older due date delays the next ones by this part of the grace period.
+uint256 constant TURNS = 4;
 /// @dev Largest debt a lender can declare. Keeps the total of 16 declarations inside 64 bits.
 uint64 constant MAX_DECLARED = 1e17;
 
@@ -96,6 +98,7 @@ struct Asset {
     uint128 numerator; // price = answer * numerator / denominator
     uint128 denominator;
     uint128 lastPrice; // last valid price, used when the feed stops
+    uint40 lastSeen; // date of the last fresh price
 }
 
 /// @notice Every delay of a vault, in seconds.
@@ -113,6 +116,8 @@ struct Position {
     bool admitted;
     uint8 asset; // junior only: asset financed by the outside loan
     uint40 due; // 0 when no loan is open
+    uint40 closeAsked; // last request to close it
+    bool served; // paid by a partial sale: it no longer counts in the turns of the late lenders
     euint64 claim; // principal + interest still owed
     euint64 reserve; // junior only: share of the reserve
     euint64 outside; // junior only: outside position financed, in asset units
@@ -184,6 +189,7 @@ struct VaultState {
     address borrower;
     State state;
     uint40 confirmingSince;
+    uint40 resumeAt; // after a partial sale, no late lender asks before this date, then the oldest due date goes first
     address confirmingLender; // the lender who asked for the verdict
     Rank confirmingRank; // of the late claim, if the cause is a missed due date
     uint32 loanCount;
@@ -208,7 +214,7 @@ struct VaultState {
     mapping(Rank => mapping(address => Position)) positions;
     Terms[] terms;
     Operation[] operations;
-    mapping(address => uint40) refusedAt; // last time a lender asked for a verdict and the answer was no
+    mapping(bool => mapping(address => uint40)) refusedAt; // last verdict refused to a lender: on its late claim, or on a shortfall
     mapping(address => Declaration) declarations;
     mapping(address => Offer) offers;
     // Exception

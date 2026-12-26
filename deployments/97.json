@@ -1,15 +1,15 @@
 {
   "chainId": 97,
-  "deploymentBlock": 150527017,
+  "deploymentBlock": 150721420,
   "factories": {
     "demo": {
-      "address": "0xa3e8129a2d52ac58496b4b595a59e96145ddae73",
-      "transaction": "0x55893230d45faf07c361d89dbebae17c68c185a93f6f6c1a6deb995737aa4150",
+      "address": "0x0014eabe50d3a81f99b023d32a0b18dd17f2649c",
+      "transaction": "0x70896f06f9fcee64b9fa6969aae76450601f23218ad34adb2b90f8431c4f491b",
       "cash": "0xbD875FBC6048461f703691793049Da082CeF9e78",
       "assets": [
         {
-          "token": "0x490167d22e41bc0A868154aC7e791Ca49823E000",
-          "feed": "0x5BecCC76990FB5C0991C30295284064B8a57FC58",
+          "token": "0x1d85c67230574Bb466494914A1a85d2d16bDf43B",
+          "feed": "0x365e85AC38E5AE278222A455BA1019AF2799c506",
           "maxAge": 90000,
           "tiers": [
             "2000000000",
@@ -24,8 +24,8 @@
           "floor": "0"
         },
         {
-          "token": "0x7dCB1762f3ab2fF1e65A611C6b295d5A779eB1ec",
-          "feed": "0xF262cF420d97de48aE41d0583fb9d6cB25e78031",
+          "token": "0x8109184B61d71142AdD3755C86450E5154472b8a",
+          "feed": "0x6eBc417ffd6Bdd425ECc95C36030fbcE6E315E84",
           "maxAge": 90000,
           "tiers": [
             "600000000",
@@ -40,8 +40,8 @@
           "floor": "0"
         },
         {
-          "token": "0xB17a5D8590281975a8B95dc3A10Ee3da56092242",
-          "feed": "0xbc464634Fe31DA35E9Da2bA5D5341fFf35146D78",
+          "token": "0x6632e6E5d6eA9791AEAb2053a1Efb49b8c7FEA3B",
+          "feed": "0x7408b9dE0d7d21025f077Abb5852Fd26e1F6098e",
           "maxAge": 90000,
           "tiers": [
             "2000000000",
@@ -62,16 +62,17 @@
         "grace": 180,
         "alarmWindow": 86400,
         "bidding": 300,
-        "proofWindow": 3600
+        "proofWindow": 3600,
+        "declaration": 2592000
       }
     },
     "standard": {
-      "address": "0x78981f37982f048fa4cbef81d19392d2667d68af",
-      "transaction": "0x052693f5bdaa19e95695a1ed9c13e79be20ef5f468af431a090870e442096c1d",
+      "address": "0xebfb985949cdc39e21693e95ee501c9456737350",
+      "transaction": "0x3bccd9c03ca8fc8b869da5f587604fc895917e5382810dceff2ab4f9ac8aecf3",
       "cash": "0xbD875FBC6048461f703691793049Da082CeF9e78",
       "assets": [
         {
-          "token": "0x490167d22e41bc0A868154aC7e791Ca49823E000",
+          "token": "0x1d85c67230574Bb466494914A1a85d2d16bDf43B",
           "feed": "0x5741306c21795FdCBb9b265Ea0255F499DFe515C",
           "maxAge": 90000,
           "tiers": [
@@ -87,7 +88,7 @@
           "floor": "0"
         },
         {
-          "token": "0x7dCB1762f3ab2fF1e65A611C6b295d5A779eB1ec",
+          "token": "0x8109184B61d71142AdD3755C86450E5154472b8a",
           "feed": "0x143db3CEEfbdfe5631aDD3E50f7614B6ba708BA7",
           "maxAge": 90000,
           "tiers": [
@@ -103,7 +104,7 @@
           "floor": "0"
         },
         {
-          "token": "0xB17a5D8590281975a8B95dc3A10Ee3da56092242",
+          "token": "0x6632e6E5d6eA9791AEAb2053a1Efb49b8c7FEA3B",
           "feed": "0x2514895c72f50D8bd4B4F9b1110F0D6bD2c97526",
           "maxAge": 90000,
           "tiers": [
@@ -125,45 +126,48 @@
         "grace": 86400,
         "alarmWindow": 172800,
         "bidding": 21600,
-        "proofWindow": 3600
+        "proofWindow": 3600,
+        "declaration": 2592000
       }
     }
   },
   "tokens": [
     {
-      "address": "0x490167d22e41bc0a868154ac7e791ca49823e000",
-      "transaction": "0x8dc29039f71488771ef88a1cc776e2b822707fda6f9495cd0a1503eda039566e"
+      "address": "0x1d85c67230574bb466494914a1a85d2d16bdf43b",
+      "transaction": "0x0044b910c06a62a4e78fb7e926eda50d0192d225de8fd645e86d67e1bb800939"
     },
     {
-      "address": "0x7dcb1762f3ab2ff1e65a611c6b295d5a779eb1ec",
-      "transaction": "0x01fa06fec0157739a37ec447ddf99d6c57e9e8e70eb3233946d1aade296235ee"
+      "address": "0x8109184b61d71142add3755c86450e5154472b8a",
+      "transaction": "0xcdfd05e52c79c6fb1d12406a73c0104e00c407f171d185db389e2a6ecc5458aa"
     },
     {
-      "address": "0xb17a5d8590281975a8b95dc3a10ee3da56092242",
-      "transaction": "0xb58669ddde25e2354478086ec80b6026bd943b3e48c97512fbcc0490b5e5f3ec"
+      "address": "0x6632e6e5d6ea9791aeab2053a1efb49b8c7fea3b",
+      "transaction": "0x68854e2bc45965dab3fbba95c605443118b56878d0a20cc33a906f987235d2e0"
     }
   ],
   "shockFeeds": [
     {
-      "address": "0x5beccc76990fb5c0991c30295284064b8a57fc58",
-      "transaction": "0x367258deff34a82f10ebc5ada6e42829da79135c1d68fe9d35ebdc9d894e1f10"
+      "address": "0x365e85ac38e5ae278222a455ba1019af2799c506",
+      "transaction": "0x577c3f32ef0aa133b6c977cc64f6346d4225fb220ceb19bc38b1710c8b48ff2a"
     },
     {
-      "address": "0xf262cf420d97de48ae41d0583fb9d6cb25e78031",
-      "transaction": "0x7beca512cc943290843e88e0c03b9b8fec3a046f14f28991f1971db59b268854"
+      "address": "0x6ebc417ffd6bdd425ecc95c36030fbce6e315e84",
+      "transaction": "0x57ea48aed0cf879d455424f209507aa8e2b201816ab2e4c20d83f5e60583ef75"
     },
     {
-      "address": "0xbc464634fe31da35e9da2ba5d5341fff35146d78",
-      "transaction": "0xc22d3e7f0f0fd1372b241f019376ab20b3ef0759a1dc3901da2ffd2d138d1be3"
+      "address": "0x7408b9de0d7d21025f077abb5852fd26e1f6098e",
+      "transaction": "0x722715d08b04dc3a017e00e3386507173ad41789c00c06999e0c7d3632873e86"
     }
   ],
   "libraries": {
-    "Consent": "0x6d26EE99e5dC68Cb3b93428638692fC7D066c22D",
-    "Defaults": "0x70844c5dC969018f7063ed5e280Cdacef1bC2002",
-    "Loans": "0xFA8199f91a34fB6664443d940E870f35F5388Ccf",
-    "Resale": "0x1b730bC36635466f24FB29D7dD927143b523d728",
-    "Sale": "0xEC08B9eC13AE817cB558EAb33BA45D89391Dac28",
-    "Setup": "0xA50Ce4C1625f5D5De6fb0B99767c1D23EE8F98aC",
-    "Treasury": "0xaee7044519f936E5daf857DcbB6872D4F6B844aA"
+    "Consent": "0x159D7A50a2B64bf6b08809e06D2a0C02a9133F95",
+    "Declarations": "0xAa9fdC1131A0C0044a90F5CD274605de4E26f820",
+    "Defaults": "0x4556E82D3ecc45f15935A75b34049c68C3A6f7CB",
+    "Loans": "0x80702fdaB5d15d5aa51860E6287d9442D13104fB",
+    "Lots": "0x473b966C9f368aF8e6fF8Db7B84f1c68Db657Fe6",
+    "Resale": "0xE7F75eA21877EC1362802385f2D836C249644b4a",
+    "Sale": "0x16C50571260CD8f413795C179562c0E64C94fbAf",
+    "Setup": "0x4063196E13593a0833645688eF85051368Dc81D7",
+    "Treasury": "0x75A0a709360d0A045a55cd5c87cDd24651161863"
   }
 }

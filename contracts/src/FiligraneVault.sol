@@ -409,9 +409,14 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         return (_s.watches, _s.lastWatch);
     }
 
-    /// @notice Last time this lender asked for a verdict and was told no.
-    function refusedAt(address lender) external view returns (uint40) {
-        return _s.refusedAt[lender];
+    /// @notice Last time this lender asked for a verdict and was told no: on its late claim, or on a shortfall.
+    function refusedAt(address lender, bool late) external view returns (uint40) {
+        return _s.refusedAt[late][lender];
+    }
+
+    /// @notice Earliest date at which this lender can call `confirmOverdue`. 0 if it has no loan.
+    function overdueFrom(Rank rank, address lender) external view returns (uint256) {
+        return Defaults.overdueFrom(_s, rank, lender);
     }
 
     /// @notice The verdict awaited in the Confirming state: prove `inDefault` and `inPart` together.
