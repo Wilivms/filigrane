@@ -27,9 +27,10 @@ import { sinceMidnight, Sleep } from "./wake.js";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-/** Kept for 24 hours of demo. Visitors only get what is above. */
-const DEMO_COST = parseEther("0.034");
-/** Once the demo has spent this since midnight UTC, no new vote or round opens. Its loans and offers are still renewed. */
+/**
+ * What a day of demo may cost. Once it is spent since midnight UTC, no new vote or round opens; loans and offers are still
+ * renewed. The same sum is kept aside: visitors only get what is above.
+ */
 const DEMO_LIMIT = parseEther(process.env.DEMO_LIMIT ?? "0.02");
 /** Votes cost more than the sale. Under this balance they stop, so that the rest of the demo lives on. */
 const VOTES_FLOOR = parseEther(process.env.VOTES_FLOOR ?? "0.004");
@@ -39,8 +40,8 @@ const TOLERATED = 10 * MINUTE;
 const STUCK = 15 * MINUTE;
 
 /** Vaults of visitors. */
-const limits = () => visitorLimits(balance, DEMO_COST, budget.spent, tap.given);
-const budget: Budget = new Budget(limits, 3, () => balance > DEMO_COST);
+const limits = () => visitorLimits(balance, DEMO_LIMIT, budget.spent, tap.given);
+const budget: Budget = new Budget(limits, 3, () => balance > DEMO_LIMIT);
 
 /** The account that gives test gas to passkey accounts (app/api/gas.js). Its key is on the site's host, not here. */
 const TAP: Address = "0xCA08454bF445905FDbf5e8F28cca20f8F420dDaC";
@@ -159,7 +160,7 @@ async function fillTap() {
   if (tap.day !== day) tap = { ...tap, day, given: 0n };
   tap.balance = await client.getBalance({ address: TAP });
   if (tap.balance < TAP_LEVEL / 2n) {
-    const most = [TAP_LEVEL - tap.balance, limits().gas - tap.given, balance - DEMO_COST];
+    const most = [TAP_LEVEL - tap.balance, limits().gas - tap.given, balance - DEMO_LIMIT];
     const amount = most.reduce((a, b) => (a < b ? a : b));
     if (amount >= parseEther("0.002")) {
       await operator.transfer(TAP, amount);
