@@ -53,12 +53,12 @@ Press **Go on with this vault** at the end of the story, or press **Lender** or 
 | **Private check** | Lender, Positions | **Check the coverage**. Only the fund and first-rank lenders read the answer |
 | **Secret debt limit** | Lender, Positions, Debt | Set the maximum to 5 and press **Declare in secret**. You already lent 10, so your next loan is refused. Then press **Remove it** |
 | **Secret vote** | Fund, Borrow, then Lender, Positions | **Ask for an exception**. The page adds three test lenders in one or two minutes. Ask the lenders, switch seat, give the last vote and press **Publish the result** |
-| **Late loan, partial sale** | Fund, Borrow, then Lender | Offer a second-rank loan of 4 minutes and lend 10. Wait for the due date and 3 more minutes. In Positions, Problem, press **Prove that it is unpaid** |
+| **Late loan, partial sale** | Fund, Borrow, then Lender | Offer a second-rank loan of 4 minutes and lend 10. Wait for the due date and 3 more minutes. In Positions, choose that loan, then Problem, and press **Prove that it is unpaid** |
 | **Sealed auction** | Lender, Auctions | Invite yourself and bid. After 5 minutes, press **Publish it now** if the result is not there yet. The late loan is paid and the vault goes on |
 | **Full sale** | Same pages, with new accounts | Deposit 100, then lend 60 in first rank for 4 minutes and leave it unpaid. A part would not be enough, so everything is sold. Collect your money in Positions |
 | **Read-only access** | Any seat, Activity | **Give a read-only access** to an auditor's address, until a date. It can read and never act |
 | **Resale of a loan** | Lender, Positions, Sell | Sell a second-rank loan at a secret price. The buyer must be another second-rank lender of this vault, with a loan that ends the same day, so this one needs a second person: the fund sends an offer to the lender address of each of you |
-| **Hidden visitor** | Attack | **Find out who is looking**, then turn on the [private connection](docs/PRIVATE-CONNECTION.md) and look again |
+| **Hidden visitor** | Attack | **Find out who is looking**, then turn on the [private connection](docs/PRIVATE-CONNECTION.md), which takes about a minute to open, and look again |
 
 The waiting times are those of the demo. The standard vaults give the fund a full day. A normal wallet works too, with your own test gas.
 
@@ -67,7 +67,7 @@ The waiting times are those of the demo. The standard vaults give the fund a ful
 | | Answer | Where to check |
 |---|---|---|
 | **Use case** | Rival lenders share one collateral without a middleman who reads every book. With public amounts, no lender would join | [The idea](#the-idea-in-2-minutes) |
-| **Confidentiality** | Amounts, rates, votes, bids and declarations stay encrypted. A refused loan looks like an accepted one: same status, same events, 120 gas apart on 1.65M | [who can see what](#would-it-break-if-the-data-were-public), [a refused loan](https://testnet.bscscan.com/tx/0xe0212e3f52739c7da76c5f22b8ae232f7a021d6b9e3654d84229ba574bd62bef) and [the same one accepted](https://testnet.bscscan.com/tx/0x62c5aebb2e4204b169553faae554abd48b99a752556b878ae4865d9459c584ec) |
+| **Confidentiality** | Amounts, rates, votes, bids and declarations stay encrypted. A refused loan looks like an accepted one: same status, same events, 128 gas apart on 1.67M | [who can see what](#would-it-break-if-the-data-were-public), [a refused loan](https://testnet.bscscan.com/tx/0xdaa0f5d95da25b43a3a19ea895bfb47714a2aaf28b7345d946206ee2c4f9fef0) and [the same one accepted](https://testnet.bscscan.com/tx/0x34f95395a671bcdca149bdfcd64a55528aa76bb587df8646c627d9731e803752) |
 | **End to end** | Loans, votes, outside debt, late payments, sealed sales and payouts, all from the site | [the story onchain](#proof-that-it-runs), [every feature](#then-test-every-feature) |
 | **Experience** | A first loan without wallet, account or gas. Amounts are typed and read in dollars | [Play the story](https://filigrane-nu.vercel.app/#play) |
 | **Mainnet readiness** | 178 contract tests, each known attack has one, random sequences checked against a plain copy of the rules, measured limits | [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md), [path to mainnet](#path-to-mainnet) |
@@ -76,7 +76,7 @@ The waiting times are those of the demo. The standard vaults give the fund a ful
 
 **Example** ([tested](contracts/test/Limits.t.sol), `test_readme_example`): five lenders share a vault and an outside lender adds 50. Prices drop 35%: the reserve holds and nothing is sold. Prices drop 50%: the vault sells, all five first-rank lenders are repaid in full, and the outside lender loses 45 of its 50. No lender ever saw another's loan.
 
-**The same story onchain** (113 real transactions, all in [deployments/story-97.json](deployments/story-97.json)): [a loan above the limit moves nothing](https://testnet.bscscan.com/tx/0xe0212e3f52739c7da76c5f22b8ae232f7a021d6b9e3654d84229ba574bd62bef), [five secret votes accept it](https://testnet.bscscan.com/tx/0xd5bcaec0bf0333e7bf53200ef75e30c96c8a2dee14eb1e5cfd2181487ac4958b), [the reserve holds a fall](https://testnet.bscscan.com/tx/0x42f2c83fe32171435c005dc3535f8b3c171bb2ff085141fe4ba36ea4eef4a135), [a sealed bid](https://testnet.bscscan.com/tx/0x2ea7d163a9e87363f70ba8a03e29e0e5fc6ed7b3115a5adf579043402c9687e5), [the payout by rank](https://testnet.bscscan.com/tx/0x0f1886256830c132fd02727ddfe5e2e91958bfdc15d6281f3852df0c2a40c335).
+**The same story onchain** (173 real transactions, all in [deployments/story-97.json](deployments/story-97.json)): [a loan above the limit moves nothing](https://testnet.bscscan.com/tx/0xdaa0f5d95da25b43a3a19ea895bfb47714a2aaf28b7345d946206ee2c4f9fef0), [five secret votes accept it](https://testnet.bscscan.com/tx/0xb3f5649f772a44a7cc9b57701849e717cde7b0e6000813e5e399235bd8ce4af6), [the reserve holds a fall](https://testnet.bscscan.com/tx/0x7b0e4d4fabc8c3735c57d052ad59e635be68c817606c4689ba00ff17c4927e94), [a sealed bid](https://testnet.bscscan.com/tx/0xf409c5d7ed0e215f0e016a8aadfb4b9afce71db4f4295236def654c8f72e35e6), [the payout by rank](https://testnet.bscscan.com/tx/0xc7332fa0513b6b55e9c7b54a7e7ce9b69b8bb67f5a44d0b743be92a295856282).
 
 ## Would it break if the data were public?
 
@@ -152,8 +152,8 @@ On BSC testnet, `npm run keys` creates a test key in `.env` and prints the addre
 
 | BSC testnet | |
 |---|---|
-| Demo factory, used by the site: delays of a few minutes, Chainlink prices with a public test shock | [`0xa3e8129a2d52ac58496b4b595a59e96145ddae73`](https://testnet.bscscan.com/address/0xa3e8129a2d52ac58496b4b595a59e96145ddae73) |
-| Standard factory: raw Chainlink prices, one day to vote | [`0x78981f37982f048fa4cbef81d19392d2667d68af`](https://testnet.bscscan.com/address/0x78981f37982f048fa4cbef81d19392d2667d68af) |
+| Demo factory, used by the site: delays of a few minutes, Chainlink prices with a public test shock | [`0x0014eabe50d3a81f99b023d32a0b18dd17f2649c`](https://testnet.bscscan.com/address/0x0014eabe50d3a81f99b023d32a0b18dd17f2649c) |
+| Standard factory: raw Chainlink prices, one day to vote | [`0xebfb985949cdc39e21693e95ee501c9456737350`](https://testnet.bscscan.com/address/0xebfb985949cdc39e21693e95ee501c9456737350) |
 
 ## Find your way
 
@@ -169,6 +169,7 @@ On BSC testnet, `npm run keys` creates a test key in `.env` and prints the addre
 | [docs/DESIGN.md](docs/DESIGN.md) | attacks listed before the code, and what the reviews changed |
 | [docs/PRIVATE-CONNECTION.md](docs/PRIVATE-CONNECTION.md) | how the site hides who is looking |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | the server that keeps the demo alive |
+| [docs/COSTS.md](docs/COSTS.md) | gas and cost of each action |
 | [scripts/](scripts) | keys, crank, end-to-end story, seed, server |
 | [app/](app) | the site |
 | [deployments/97.json](deployments/97.json) | every address on BSC testnet |
