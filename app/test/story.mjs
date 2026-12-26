@@ -3,7 +3,7 @@
  *
  *   npm run test:story -- http://localhost:8123       built for chain 31337, with a seeded demo
  *
- * ONLY=story, ONLY=lost, ONLY=vote, ONLY=large, ONLY=slow, ONLY=late or ONLY=dates runs one part.
+ * ONLY=story, ONLY=lost, ONLY=vote, ONLY=large, ONLY=slow, ONLY=late, ONLY=dates or ONLY=access runs one part.
  */
 import { ask, failed, page, rpc } from "./browser.mjs";
 
@@ -179,7 +179,35 @@ async function dates(t) {
   await check("a loan of 4 minutes still lasts 4 minutes", due[2] > 200 && due[2] < 260);
 }
 
-const only = process.env.ONLY, parts = { story, lost, vote, large, slow, late, dates };
+/** The fund lets an auditor read. New data arrives all the time: it must not take the button that ends the access away. */
+async function access(t) {
+  const { check, run, until } = t;
+  await step(t, 0);
+  await run("location.hash='activity'");
+  await until("document.querySelector('#activity [data-access=give]')", 20);
+  await run("document.querySelector('#activity [data-access=give]').click()");
+  const panel = "document.querySelector('#activity .tk')", end = `${panel}.querySelector('[data-x]')`;
+  await run("{const a=document.getElementById('aw');a.value='0x1111111111111111111111111111111111111111';a.dispatchEvent(new Event('input',{bubbles:true}))}");
+  await run(`${panel}.querySelector('form').requestSubmit()`);
+  await check("the access is given", until(`${end}&&!${end}.hidden`, 60));
+  await run("document.activeElement.blur();Model.onchange()");
+  await check("the button that ends it stays when new data arrives", run(`!!${end}&&!${end}.hidden`));
+  await run(`${end}?.click()`);
+  await check("the access is ended", until(`/Ended/.test(${panel}.innerText)`, 60));
+  await run("document.activeElement.blur();Model.onchange()");
+  await check("the answer to an action stays when new data arrives", run(`/Ended/.test(${panel}.innerText)`));
+  // Another tab is another screen: what arrives there shows at once.
+  await run("location.hash='borrow'");
+  await t.sleep(800);
+  await run("document.querySelector('#borrow .tk').innerHTML='old';Model.onchange()");
+  await check("another tab is not held", run("document.querySelector('#borrow .tk').innerText!=='old'"));
+  await run("location.hash='activity'");
+  await t.sleep(800);
+  await run("document.querySelector('#activity [data-id]').click();Model.onchange()");
+  await check("choosing a line of the list shows it again", run(`!${panel}.querySelector('form')`));
+}
+
+const only = process.env.ONLY, parts = { story, lost, vote, large, slow, late, dates, access };
 for (const [name, work] of Object.entries(parts)) if (!only || name === only) await page(0, work, "#play");
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);
