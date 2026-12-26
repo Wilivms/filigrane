@@ -61,6 +61,12 @@ async function story(t) {
   const amounts = await run(loan);
   await check(`Lender A is accepted and Lender B refused: ${amounts}`, amounts === "100,51,0");
   await check("the page says so", until("/The loan was refused/.test(document.querySelector('#play').innerText)", 10));
+  for (const [w, told] of [["lenderA", true], ["fund", true], ["lenderB", false], ["public", false]]) {
+    await run(`document.querySelector('#play [data-e=${w}]').click()`);
+    await until(w === "public" ? "/two loans that look the same/.test(document.querySelector('#pn').innerText)" : "/Decrypted for this account/.test(document.querySelector('#pn').innerText)&&!/Decrypting/.test(document.querySelector('#play').innerText)", 20);
+    const said = await run("/51K is the \\$50K lent, plus 2% of interest/.test(document.querySelector('#pn').innerText)");
+    await check(`${w}: ${told ? "the page says why it reads $51K and not $50K" : "nothing is said about the loan of Lender A"}`, said === told && (told || !(await run("/51K/.test(document.querySelector('#play').innerText)"))));
+  }
   await check("the vault is still the same", (await run("JSON.stringify([Model.ME,Model.own])")) === who);
   await check("one deposit and two loans, no more", (await run(`[${ops("Deposit")},${ops("Lend")}].join()`)) === "1,2");
   for (const w of ["lenderA", "lenderB"]) {
