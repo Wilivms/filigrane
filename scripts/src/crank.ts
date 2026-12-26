@@ -68,6 +68,8 @@ const paidRounds = new Map<Address, number>();
 const triedAt = new Map<Address, number>();
 /** Shortest time between two routine checks of a vault, in seconds. */
 const ROUTINE = 3_600;
+/** A visitor's vault gets no routine check once its last operation is this old, in seconds. Everything else is still settled. */
+const LEFT_ALONE = 7_200;
 const releases = new Map<Address, { count: number; waiting: Set<Address> }>();
 
 export interface Visit {
@@ -222,9 +224,9 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
   }
   for (const lender of releases.get(vault)!.waiting) await act("releaseReserve", [lender]);
 
-  // Last, because it fails while a price feed is stopped. A visitor's vault left alone for a day is not checked any more.
+  // Last, because it fails while a price feed is stopped. A visitor's vault left alone is not checked any more.
   if (!routine || senior.length === 0 || time < (triedAt.get(vault) ?? 0) + ROUTINE / 6) return done;
-  const alive = async () => count > 0 && (await get<{ timestamp: number }>("operation", [count - 1])).timestamp + 86_400 > time;
+  const alive = async () => count > 0 && (await get<{ timestamp: number }>("operation", [count - 1])).timestamp + LEFT_ALONE > time;
   const [list, newest] = await get<[{ at: number }[], number]>("watches");
   if (time > list[newest]!.at + Math.max(ROUTINE, delays.grace! / 3) && (!budget || (await alive()))) {
     triedAt.set(vault, time);

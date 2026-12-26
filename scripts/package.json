@@ -23,6 +23,7 @@
     "test:keep": "tsx src/test-keep.ts",
     "test:sleep": "tsx src/test-sleep.ts",
     "test:visitors": "tsx src/test-visitors.ts",
+    "test:idle": "tsx src/test-idle.ts",
     "test:encrypt": "tsx src/test-encrypt.ts",
     "check": "tsc --noEmit"
   },

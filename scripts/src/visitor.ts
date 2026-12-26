@@ -14,7 +14,8 @@ export async function openVault(index: number) {
   return { fund, vault: events(receipt, factory.address, abi("FiligraneFactory"))[0]!.args.vault as Address };
 }
 
-export async function abandonSale(index: number, crank: Actor, visit: Visit): Promise<Address> {
+/** A vault with one bitcoin and one loan of 5,000 dollars. Its last operation is the loan. */
+export async function openLoan(index: number, seconds: number) {
   const { fund, vault } = await openVault(index);
   const lender = new Actor("visitor as lender", index + 1);
   await giveGas(operator, lender);
@@ -22,11 +23,16 @@ export async function abandonSale(index: number, crank: Actor, visit: Visit): Pr
   await giveAsset(fund, token, 10n ** 8n);
   await approve(fund, token, vault);
   await fund.send(vault, vaultAbi, "deposit", [0, ...(await fund.encrypt(vault, 10n ** 8n))]);
-  const due = (await now()) + 300;
+  const due = (await now()) + seconds;
   await fund.send(vault, vaultAbi, "proposeTerms", [Rank.Senior, lender.address, 0, due, ...(await fund.encrypt(vault, 100n))]);
   await giveCash(lender, 10_000n * 10n ** 6n);
   await approve(lender, factory.cash, vault);
   await lender.send(vault, vaultAbi, "lend", [0, ...(await lender.encrypt(vault, 5_000n * 10n ** 6n))]);
+  return { fund, lender, vault, due };
+}
+
+export async function abandonSale(index: number, crank: Actor, visit: Visit): Promise<Address> {
+  const { lender, vault, due } = await openLoan(index, 300);
   await waitUntil(due + factory.delays.grace + 1);
   await lender.send(vault, vaultAbi, "confirmOverdue", [Rank.Senior]);
   await crankAll(crank, [vault], () => visit);
