@@ -6,6 +6,7 @@
 import { encryptWorker, net, record } from "./net"; // first: it replaces the fetch of the page
 import { follow } from "./clock"; // then this: it gives the page the time of the chain
 import { isRefusal, relayerSaid, tryRival } from "./refusal";
+import { toBoth } from "./send";
 import { MINT_MAX, roundAsset, roundCash } from "./round";
 import { forgetGuest, guestAccounts, hasGuest, passkeyAccounts } from "./passkey";
 import { ZamaSDK } from "@zama-fhe/sdk";
@@ -61,7 +62,10 @@ async function steady<T>(act: () => Promise<T>, late: RegExp): Promise<T> {
 }
 const client = createPublicClient({ chain, pollingInterval, transport: http(rpcUrl, { batch: { batchSize: 40 }, retryCount: 4, timeout: WAIT }), batch: { multicall: local ? false : { batchSize: net.on ? 16_384 : 1_024 } } });
 /** The node above forgets receipts after a few hours. BNB Chain's own node keeps the two recorded loans. */
-const archive = local ? client : createPublicClient({ chain, transport: http("https://bsc-testnet.bnbchain.org", { retryCount: 4, timeout: WAIT }) });
+const ARCHIVE = "https://bsc-testnet.bnbchain.org";
+const archive = local ? client : createPublicClient({ chain, transport: http(ARCHIVE, { retryCount: 4, timeout: WAIT }) });
+/** The transactions of the accounts of the page go to both nodes. */
+const sending = local ? http(rpcUrl, { retryCount: 4, timeout: WAIT }) : custom(toBoth(http(rpcUrl, { retryCount: 4, timeout: WAIT })({ chain }), http(ARCHIVE, { retryCount: 1, timeout: WAIT })({ chain })), { retryCount: 0 });
 const factory = config.factories.demo;
 const explorer = local ? null : "https://testnet.bscscan.com";
 
@@ -104,7 +108,7 @@ function memory() {
 
 function open(signer: LocalAccount | Address, as?: Address): Session {
   const own = typeof signer !== "string", address = getAddress(own ? signer.address : signer);
-  const wallet = createWalletClient({ account: signer, chain, transport: own ? http(rpcUrl, { retryCount: 4, timeout: WAIT }) : custom(ethereum()) });
+  const wallet = createWalletClient({ account: signer, chain, transport: own ? sending : custom(ethereum()) });
   const zamaChain = { ...(local ? zamaLocalStack : zamaBscTestnet), network: rpcUrl };
   const sdk = new ZamaSDK(createConfig({ chains: [zamaChain], publicClient: client, walletClient: wallet, storage: memory(), relayers: { [zamaChain.id]: local ? cleartext() : web({ offloadWorker: encryptWorker }) } } as never));
   return { address: as ?? address, reader: as && address, may: new Map(), signer: own ? signer : address, wallet, sdk, clear: new Map(), refused: new Set() };

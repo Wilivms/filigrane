@@ -11,6 +11,16 @@ import { bscTestnet } from "viem/chains";
 const GIFT = parseEther("0.0018"), LOW = parseEther("0.0014");
 const transport = http("https://bsc-testnet-rpc.publicnode.com", { retryCount: 3 });
 const client = createPublicClient({ chain: bscTestnet, transport });
+/** The first node sometimes refuses a transaction because it is full, so both get the same signed one. */
+const nodes = [client, createPublicClient({ chain: bscTestnet, transport: http("https://bsc-testnet.bnbchain.org", { retryCount: 1 }) })];
+async function send(account, to, nonce) {
+  const wallet = createWalletClient({ account, chain: bscTestnet, transport });
+  const serializedTransaction = await wallet.signTransaction(await wallet.prepareTransactionRequest({ to, value: GIFT, gas: 21_000n, nonce }));
+  const answers = await Promise.allSettled(nodes.map((n) => n.sendRawTransaction({ serializedTransaction })));
+  const taken = answers.find((a) => a.status === "fulfilled");
+  if (!taken) throw answers[0].reason;
+  return taken.value;
+}
 
 export async function check({ address, day, nonce }, now = Date.now()) {
   if (typeof address !== "string" || !isAddress(address, { strict: false }) || !Number.isSafeInteger(day) || !Number.isSafeInteger(nonce) || nonce < 0) return "Wrong request.";
@@ -34,7 +44,7 @@ export default async function handler(request, response) {
     for (let n = 0; ; n++)
       try {
         const nonce = (await client.getTransactionCount({ address: account.address, blockTag: "pending" })) + n;
-        const hash = await createWalletClient({ account, chain: bscTestnet, transport }).sendTransaction({ to: address, value: GIFT, gas: 21_000n, nonce });
+        const hash = await send(account, address, nonce);
         return response.status(200).json({ sent: true, hash });
       } catch (error) { if (n === 3 || !/nonce|underpriced|already known/i.test(error.message)) throw error; }
   } catch (error) {
