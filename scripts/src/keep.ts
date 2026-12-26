@@ -1,8 +1,10 @@
 /**
  * The program that runs on the server. It cranks every vault, keeps the demo alive (see demo.ts), and answers
- * two addresses:
+ * three addresses:
  *   /         200 while the program works
- *   /status   200 if a visitor finds everything and the money lasts a day, 503 otherwise, with the reasons
+ *   /wake     called by the site when somebody visits it: votes and rounds of the sale open only then (see wake.ts)
+ *   /status   200 if a visitor finds everything and the money lasts a day, 503 otherwise, with the reasons.
+ *             A demo that sleeps is fine, as long as a vote and a sale can open
  *
  *   npm run keep
  *
@@ -20,13 +22,16 @@ import { allVaults, crankActor, crankAll, log } from "./crank.js";
 import { auctioneer, Demo, demoCrank, operator, type Check } from "./demo.js";
 import { path } from "./paths.js";
 import { giveGas } from "./supply.js";
+import { sinceMidnight, Sleep } from "./wake.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-/** What the demo alone costs in a day, measured on BSC testnet (docs/OPERATIONS.md). */
+/** Kept for 24 hours of demo. Visitors only get what is above. */
 const DEMO_COST = parseEther("0.034");
-/** Votes are almost the whole cost. Under this balance they stop, so that the rest of the demo lives on. */
+/** Once the demo has spent this since midnight UTC, no new vote or round opens. Its loans and offers are still renewed. */
+const DEMO_LIMIT = parseEther(process.env.DEMO_LIMIT ?? "0.02");
+/** Votes cost more than the sale. Under this balance they stop, so that the rest of the demo lives on. */
 const VOTES_FLOOR = parseEther(process.env.VOTES_FLOOR ?? "0.004");
 /** Something missing for less than this is normal: a proof on its way, a loan being renewed. */
 const TOLERATED = 10 * MINUTE;
@@ -58,10 +63,26 @@ let balance = 0n;
 let tap = { balance: 0n, day: 0, given: 0n };
 let visitorVaults = 0;
 
+/** What the demo itself spent today: everything but the vaults of visitors and their test gas. */
+const demoSpent = () => sinceMidnight(spent.recent) - budget.spent - (tap.day === Math.floor(Date.now() / DAY) ? tap.given : 0n);
+const sleeping = new Sleep(demoSpent, DEMO_LIMIT, process.env.STAYS_AWAKE_MS ? Number(process.env.STAYS_AWAKE_MS) : undefined);
+const awake = () => sleeping.mood === "awake";
+
 const storyFile = path(`deployments/story-${chainId}.json`);
 const steps: { step: string; hash: `0x${string}` }[] = existsSync(storyFile) ? JSON.parse(readFileSync(storyFile, "utf8")).transactions : [];
 const attacked = steps.filter((t) => ["lend above the limit", "same loan, now accepted"].includes(t.step)).map((t) => t.hash);
 
+/** Each pass brings the whole list of its checks, so that those of a sleeping demo replace those of a demo awake. */
+const setAll = (old: string[], list: Check[]) => {
+  for (const name of old) if (!list.some((c) => c.name === name)) {
+    checks = checks.filter((c) => c.name !== name);
+    okAt.delete(name);
+    seen.delete(name);
+  }
+  list.forEach(set);
+  return list.map((c) => c.name);
+};
+let demoChecks: string[] = [];
 function set(check: Check) {
   checks = [...checks.filter((c) => c.name !== check.name), check];
   const now = Date.now();
@@ -82,25 +103,26 @@ async function repeat(name: string, pause: number, job: () => Promise<unknown>) 
   }
 }
 
-/** What the next 24 hours should cost: the last 24 once known, and never less than the demo. */
-function nextDay() {
-  const last = spent.recent.reduce((sum, { at, wei }) => (at > Date.now() - DAY ? sum + wei : sum), 0n);
-  return last > DEMO_COST ? last : DEMO_COST;
-}
 
 function status() {
-  const need = nextDay();
   const missing = checks.filter((c) => !c.ok && Date.now() - okAt.get(c.name)! > TOLERATED).map((c) => c.name);
-  const low = lastSuccess.balance !== undefined && balance < need;
+  const low = lastSuccess.balance !== undefined && balance < DEMO_LIMIT; // the most that a day of demo can cost
   return {
     ok: missing.length === 0 && !low,
     problems: [
       ...missing.map((name) => `not true: ${name}`),
       ...(low ? [`the balance does not cover the next 24 hours: send tBNB to ${operator.address}`] : []),
     ],
+    demo: {
+      state: sleeping.mood,
+      meaning: { awake: "somebody visits the site: a vote and a sale are open", asleep: "nobody visits the site: a vote and a sale open within seconds of a visit", resting: "the limit of the day is reached: no new vote or sale before midnight UTC" }[sleeping.mood],
+      lastVisit: sleeping.lastVisit,
+      spentToday: formatEther(demoSpent()),
+      dayLimit: formatEther(DEMO_LIMIT),
+    },
     checks: Object.fromEntries(checks.map((c) => [c.name, c.ok])),
     presentPercent: Object.fromEntries([...seen].filter(([, s]) => s.all > 0).map(([name, s]) => [name, Math.round((1000 * s.ok) / s.all) / 10])),
-    balance: { address: operator.address, tBNB: formatEther(balance), nextDayNeeds: formatEther(need) },
+    balance: { address: operator.address, tBNB: formatEther(balance), nextDayNeeds: formatEther(DEMO_LIMIT) },
     visitors: {
       vaults: visitorVaults,
       spentToday: formatEther(budget.spent),
@@ -117,7 +139,10 @@ createServer((request, response) => {
   const answer = (code: number, body: unknown) =>
     response.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(body, null, 2));
   if (request.url === "/") answer(200, { running: true });
-  else if (request.url === "/status") {
+  else if (request.url === "/wake") {
+    sleeping.visit();
+    answer(200, { state: sleeping.mood });
+  } else if (request.url === "/status") {
     const now = status();
     answer(now.ok ? 200 : 503, now);
   } else answer(404, {});
@@ -167,7 +192,11 @@ while (!demo) {
 const found = demo;
 log("demo", JSON.stringify(found.addresses()));
 void repeat("crank", 8_000, () =>
-  crankAll(demoCrank, found.vaults(), (vault) => ({ spare: vault === found.addresses().sale ? 60 : 0 })),
+  crankAll(demoCrank, found.vaults(), (vault) => {
+    const quiet = !awake();
+    // The vault that everyone reads is still checked every hour, so that one more check says nothing.
+    return { spare: vault === found.addresses().sale ? 60 : 0, quiet, routine: !quiet || vault === found.addresses().open };
+  }),
 );
 void repeat("visitors", 15_000, async () => {
   const mine = new Set(found.vaults());
@@ -176,12 +205,16 @@ void repeat("visitors", 15_000, async () => {
   await crankAll(crank, vaults, () => ({ budget }));
 });
 void repeat("vote", 4_000, async () => {
-  if (balance > VOTES_FLOOR) await found.keepVote();
+  if (awake() && balance > VOTES_FLOOR) await found.keepVote();
 });
-void repeat("round", 2_000, () => found.keepRound());
+void repeat("round", 2_000, async () => {
+  if (awake()) await found.keepRound();
+});
 void repeat("upkeep", 20_000, () => found.upkeep());
 void repeat("cover", HOUR, () => found.cover());
-void repeat("checks", 15_000, async () => (await found.checks()).forEach(set));
+void repeat("checks", 15_000, async () => {
+  demoChecks = setAll(demoChecks, await found.checks(awake()));
+});
 void repeat("slow checks", 30 * MINUTE, async () => {
   set({ name: "the attacked vault is covered", ok: await found.covered() });
   if (attacked.length > 0) set({ name: "the Attack page can read its two loans", ok: await found.storyIsReadable(attacked) });

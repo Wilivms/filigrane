@@ -63,7 +63,7 @@ Each one has a test in `contracts/test/`. Do not reopen them while refactoring.
 - Friends of the fund with older due dates go before an honest late lender. Each one can hold it back for about one grace period, so 15 friends can cost about 15 days with the standard delays (`test_older_friends_delay_an_honest_lender_by_a_day_each`).
 - After two days without a price feed, a missed payment leads to the full sale, even if a part would have been enough.
 - If the cash token refuses to pay the late lender, for example a blocked address, the partial sale becomes a full one.
-- A vault that is short at two checks, and was covered in between when nobody checked, counts as short all along. The demo server checks every hour.
+- A vault that is short at two checks, and was covered in between when nobody checked, counts as short all along. The demo server checks the vault that everyone reads every hour. The vaults that only hold votes wait while the demo sleeps.
 - Declarations are not verified. A lender with a live loan can inflate its own until it expires, which blocks the next loans of those who set a maximum. The fund sees who does it. A lender can declare too little, and a lender and a fund that lie together are not stopped.
 - A sale needs one real buyer. With none, it goes on round after round, and nobody is paid.
 - If a price feed stops, no shortfall can be declared until it comes back. Missed due dates work again after one alarm window.
@@ -99,6 +99,7 @@ Each one has a test in `contracts/test/`. Do not reopen them while refactoring.
 - They are made for the test network. Both keys are derived from a secret of the passkey (WebAuthn PRF), kept in the memory of the page while it is open, and never stored or sent. A malicious script in the page could read them.
 - **Accounts without a passkey** (Play the story, Start now) come from a random secret that the browser keeps for that tab only, so that a reload does not lose the vault. Signing out deletes it, and so does closing the tab ([story.mjs](app/test/story.mjs)). Whoever can read the storage of the tab can use these accounts.
 - A passkey belongs to one site address. On another domain, the same passkey gives nothing, and losing it loses the accounts.
+- Anyone, a robot too, can wake the demo. It holds no right, and the server opens no new vote or sale once the demo has spent its limit of the day ([test](scripts/src/test-sleep.ts)). A robot can therefore make the demo rest until midnight UTC, no more.
 - The route that gives test gas holds its own test key. The proof of work slows down someone who wants to empty it, and does not stop them. The server refills it, with a daily limit. Beyond it, passkey accounts wait for the next day, and the rest of the demo goes on.
 - The three test lenders of a practice vote are played by the page, with keys from the same passkey. They only show how a vote works: a real vote needs independent lenders.
 - The fund and lender accounts of one passkey receive gas from the same address, close in time.

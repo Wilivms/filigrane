@@ -1,4 +1,5 @@
 # Asks the server every hour if a visitor finds everything and if the balance is enough.
+# A demo that sleeps because nobody visits is fine: the server then checks that a vote and a sale can open.
 # When the answer is no, or when the server is silent, the run fails and GitHub sends an email.
 name: Demo is alive
 on:

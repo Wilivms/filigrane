@@ -79,10 +79,12 @@ export interface Visit {
   budget?: Budget;
   /** Keep a private answer from time to time. Sent whatever the state of the vault, so that a check means nothing. */
   routine?: boolean;
+  /** Nobody is watching: a sale without any bid waits instead of opening one round after another. */
+  quiet?: boolean;
 }
 
 /** Runs every step available on one vault. Returns what it did. */
-export async function crankVault(actor: Actor, vault: Address, { time: known, spare = 0, budget, routine = true }: Visit = {}): Promise<Step[]> {
+export async function crankVault(actor: Actor, vault: Address, { time: known, spare = 0, budget, routine = true, quiet = false }: Visit = {}): Promise<Step[]> {
   const done: Step[] = [];
   if (finished.has(vault)) return done;
   const get = <T>(name: string, args: unknown[] = []) => view<T>(vault, vaultAbi, name, args);
@@ -125,7 +127,7 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
     if (state === State.ForSale) {
       if (time < endsAt + spare) return done;
       // A sale without buyers would go on for ever at our expense. The site can open the next round itself.
-      if (budget && round > budget.freeRounds && (await get<Address[]>("bidders", [round])).length === 0) return done;
+      if ((quiet || (budget && round > budget.freeRounds)) && (await get<Address[]>("bidders", [round])).length === 0) return done;
       await act("tallyBids");
     } else if (time > talliedAt + proofWindow) {
       await act("restartSale");

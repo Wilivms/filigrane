@@ -1,7 +1,8 @@
 /**
  * What a visitor of the site must always find, and the work that keeps it there:
  *   - a vote in progress: three vaults take turns, because one vault may ask only every ten minutes;
- *   - a sale in progress: nobody bids, so the crank opens one round after another;
+ *   - a sale in progress: nobody bids, so the crank opens one round after another.
+ *     These two only exist while somebody visits the site (see wake.ts), and open within seconds of a visit;
  *   - an offer that can be accepted;
  *   - an open and covered vault with five first-rank loans of different sizes, where outside debt is declared in secret.
  *     The home and Attack pages use it, and three public viewer keys can read it (see viewers.ts).
@@ -278,18 +279,22 @@ class DemoVault {
   }
 
   /** Asks for a vote if this vault may. */
-  async ask(time: number) {
+  async ask(time: number, patience: number) {
+    if (!(await this.mayAsk(time))) return false;
+    await giveGas(operator, this.fund);
+    const fee = (fees[this.address] ??= await this.fund.encrypt(this.address, 100n));
+    await this.act(this.fund, "requestException", [5, time + 7 * DAY, ...fee], patience);
+    return true;
+  }
+
+  async mayAsk(time: number) {
     const [state, e, { seniorLoans, firstDue }] = await Promise.all([
       this.state(),
       this.get<ExceptionView>("exception"),
       this.lent(),
     ]);
     if (state !== State.Open || e.phase !== 0 || time < e.voteEnds + voteCooldown) return false;
-    if (seniorLoans < 4 || firstDue - time <= RENEW_BEFORE) return false; // left free for its renewal
-    await giveGas(operator, this.fund);
-    const fee = (fees[this.address] ??= await this.fund.encrypt(this.address, 100n));
-    await this.act(this.fund, "requestException", [5, time + 7 * DAY, ...fee], VOTE_PATIENCE);
-    return true;
+    return seniorLoans >= 4 && firstDue - time > RENEW_BEFORE; // else left free for its renewal
   }
 
   /**
@@ -381,7 +386,8 @@ export class Demo {
     if (lastEnd - time > OVERLAP) return;
     // The vault that rested the longest goes first.
     const order = this.votes.map((v, i) => ({ v, ended: list[i]!.voteEnds })).sort((a, b) => a.ended - b.ended);
-    for (const { v } of order) if (await v.ask(time)) return;
+    // With no vote open, a visitor is waiting for this one: the usual price is paid at once.
+    for (const { v } of order) if (await v.ask(time, lastEnd > time ? VOTE_PATIENCE : 0)) return;
   }
 
   /** Opens the next round as soon as one ends, so that the sale is almost never closed. */
@@ -437,18 +443,19 @@ export class Demo {
     }
   }
 
-  /** What a visitor finds right now. No amount is in the answers. */
-  async checks(): Promise<Check[]> {
+  /** What a visitor finds right now. No amount is in the answers. While the demo sleeps, a vote and a sale only have to be ready. */
+  async checks(awake = true): Promise<Check[]> {
     const time = await now();
     const ask = async (name: string, test: () => Promise<boolean>): Promise<Check> => ({ name, ok: await test().catch(() => false) });
     return Promise.all([
-      ask("a vote is open", async () => {
+      ask(awake ? "a vote is open" : "a vote can open", async () => {
         const list = await Promise.all(this.votes.map((v) => v.get<ExceptionView>("exception")));
-        return list.some((e) => e.phase === 1 && e.voteEnds > time);
+        if (list.some((e) => e.phase === 1 && e.voteEnds > time)) return true;
+        return !awake && (await Promise.all(this.votes.map((v) => v.mayAsk(time)))).some(Boolean);
       }),
-      ask("a sale is open", async () => {
+      ask(awake ? "a sale is open" : "a sale can open", async () => {
         const [state, [, endsAt]] = await Promise.all([this.sale.state(), this.sale.get<[number, number]>("sale")]);
-        return state === State.ForSale && endsAt > time;
+        return state === State.ForSale && (!awake || endsAt > time);
       }),
       ask("an offer can be accepted", async () => (await this.calm.hasOffer()) || (await this.open.hasOffer())),
       ask("the attacked vault is open with four first-rank loans", async () => {

@@ -4,13 +4,23 @@
 
 | A visitor finds | How |
 |---|---|
-| a vote in progress | three vaults take turns: one vault may ask only every ten minutes, and a vote lasts five. The next vote opens 40 seconds before the last one ends |
-| a sale in progress | nobody bids, so a new round of five minutes starts when one ends |
+| a vote in progress, within seconds of a visit | three vaults take turns: one vault may ask only every ten minutes, and a vote lasts five. The next vote opens 40 seconds before the last one ends |
+| a sale in progress, within seconds of a visit | nobody bids, so a new round of five minutes starts when one ends |
 | an offer that can be accepted | replaced five days before its due date |
 | an open, covered vault with first-rank loans, used by the Attack page | five loans, renewed one after the other five days before their due date, so four remain at any time. If prices fall, the fund adds collateral |
-| a recent private check of coverage | the crank sends `checkCoverage` to every open vault about once an hour, so that a check means nothing by itself |
+| a recent private check of coverage | the crank sends `checkCoverage` about once an hour to the vault that everyone reads and to those of visitors, and to the vote vaults while the demo is awake, so that a check means nothing by itself |
 | the views of Lender A, Lender B and the fund | the server renews the read-only access of the three viewer keys before it ends |
 | test gas for passkey accounts | the account of `app/api/gas.js` holds up to 0.044 tBNB, enough for 20 stories of the Play page. Under half of it, the server refills it, within the limit of the day |
+
+## Asleep, awake, resting
+
+Votes and rounds of the sale are most of the cost, and they are useless when nobody looks. So the demo sleeps.
+
+- **Awake.** The site calls the server when somebody opens it, then every three minutes while the page is used ([app/api/wake.js](../app/api/wake.js)). The server opens a vote and a round at once, and goes on for six minutes after the last call.
+- **Asleep.** Nothing new opens. The vote in progress is still counted. The home page, the read-only views and the Attack page need nothing from it: they work at once. While a vote or a round opens, the page says so.
+- **Resting.** Anyone can call that address, a robot too. Once the demo has spent 0.02 tBNB since midnight UTC, no new vote or round opens before the next midnight. The page says it, and anyone can still open a round from Auctions.
+
+`/status` gives the state under `demo`. Asleep or resting is not an alert, as long as a vote and a sale **can** open: the server checks that too.
 
 On the site, everyone sees that a vote is in progress and how many votes are in. Only the lenders of that vault can vote.
 
@@ -28,11 +38,11 @@ The demo is served first: what it needs for the next 24 hours, 0.034 tBNB, is ne
 
 Send tBNB to one address only, the first account of the test phrase: `0xd1218BBD4847fe8ee46626Bd0d35Fa71DCF6aF10`. It refills the others.
 
-Measured on the server on 25 December 2026, during one hour from 18:04 UTC:
+Measured on the server on 25 December 2026, during one hour from 18:04 UTC, awake all along:
 
 | | tBNB a day |
 |---|---|
-| the demo: 14 votes and 12 rounds of the sale in that hour, 0.00124 tBNB | 0.030 |
+| the demo awake without a break: 14 votes and 12 rounds of the sale in that hour, 0.00124 tBNB. It now stops at 0.02 | 0.030 |
 | vaults of visitors, at most | 0.015 |
 | test gas for visitors, at most | 0.030 |
 | **total on a day with many visitors** | **0.075** |
@@ -57,8 +67,9 @@ Open the address and read `problems`:
 
 | Message | What to do |
 |---|---|
-| `the balance does not cover the next 24 hours` | send tBNB to the address in the message. Nothing to restart |
+| `the balance does not cover the next 24 hours` (0.02 tBNB, the limit of a day) | send tBNB to the address in the message. Nothing to restart |
 | `not true: visitors can get test gas` | the balance is too low, or the limit of the day is reached: refill, or wait for midnight UTC |
+| `not true: a vote can open`, or `a sale can open` | the demo sleeps and could not wake: same as below |
 | `not true:` anything else | it has been missing for ten minutes. Look at `lastSuccess`: if every date is old, restart. If not, read the logs in the Aiven console |
 | no answer | `npm run aiven -- status`, then restart |
 
@@ -94,6 +105,7 @@ To renew loans early, give a number of days once: `RENEW_BEFORE_DAYS=43 npm run 
 On a fresh local node (see the README):
 
 - `npm run test:keep -- 2027-02-15` kills the program at random moments while it builds the demo, then during a vote and during a round of the sale. Then it replays every day until the date, with prices that fall to 48% then rise, and a sale abandoned by a visitor. `RENEW_BEFORE_DAYS=40` makes the loans renew during the replay.
+- `npm run test:sleep`, after `npm run seed`, checks that nothing opens without a visitor, that one visit opens both, and that a robot stops at the limit. In `app`, `npm run test:wake` checks what the page says meanwhile.
 - `npm run test:visitors` checks the limits above, and a pass over 200 vaults of visitors.
 
 `npm run test:encrypt` checks on BSC testnet, without any transaction, that the program does not stop while an amount is encrypted.

@@ -2,7 +2,7 @@
  * Tries the server program on a fresh local node (see README.md to start one and deploy):
  *   1. it is killed again and again, at random moments, while it builds the whole demo;
  *   2. it is killed during a vote, then during a round of the sale, and stays down until both have ended;
- *   3. every day is replayed until a date, with prices that fall by half then rise, and a sale abandoned by a visitor.
+ *   3. every day is replayed until a date: the demo wakes from a day of sleep, with prices that fall by half then rise, and a sale abandoned by a visitor.
  *
  *   CHAIN_ID=31337 npm run test:keep               until 53 days from now
  *   CHAIN_ID=31337 npm run test:keep -- 2027-02-15
@@ -23,6 +23,8 @@ const say = (text: string) => process.stdout.write(`${text}\n`);
 const quiet = console.log;
 
 let child: ChildProcess | undefined;
+/** Somebody is on the site all along: the demo would sleep otherwise (see test-sleep.ts). */
+setInterval(() => void fetch("http://127.0.0.1:18099/wake").catch(() => {}), 1_000).unref();
 const start = () => {
   child = spawn("npx", ["tsx", "src/keep.ts"], { stdio: ["ignore", "ignore", "inherit"], detached: true, env: { ...process.env, PORT: "18099" } });
 };
@@ -136,6 +138,16 @@ while ((await now()) + DAY <= until_) {
   if (before.seniorLoans < 5) throw new Error(`day ${days}: a loan reached its due date`);
   const began = await now();
   await giveGas(operator, crank);
+  // Nobody came since yesterday: nothing is open, and everything is ready to open.
+  for (let n = 0; ; n++) {
+    await demo.upkeep();
+    await crankAll(crank, demo.vaults(), () => ({ quiet: true }));
+    const missing = (await demo.checks(false)).filter((c) => !c.ok).map((c) => c.name);
+    if (missing.length === 0) break;
+    if (n === 40) throw new Error(`day ${days}: asleep, not ready: ${missing.join(", ")}`);
+    await jump(15);
+  }
+  if ((await demo.checks()).some((c) => c.ok && /vote|sale/.test(c.name))) throw new Error(`day ${days}: something opened without a visitor`);
   for (let n = 0; ; n++) {
     await demo.upkeep();
     await crankAll(crank, demo.vaults());

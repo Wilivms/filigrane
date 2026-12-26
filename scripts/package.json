@@ -21,6 +21,7 @@
     "test:viewers": "tsx src/test-viewers.ts",
     "aiven": "tsx src/aiven.ts",
     "test:keep": "tsx src/test-keep.ts",
+    "test:sleep": "tsx src/test-sleep.ts",
     "test:visitors": "tsx src/test-visitors.ts",
     "test:encrypt": "tsx src/test-encrypt.ts",
     "check": "tsc --noEmit"
