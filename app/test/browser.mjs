@@ -12,12 +12,15 @@ let next = 9500 + (process.pid % 300);
 
 // A local node keeps its own time, often far from the real one: clocks are counted from its last block.
 export const rpc = { 97: null, 31337: "http://127.0.0.1:8545" }[(await fetch(`${base}/deployment.json`).then((r) => r.json())).chainId];
-const block = rpc && (await fetch(rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBlockByNumber", params: ["latest", false] }) }).then((r) => r.json())).result;
+/** One question to the local node. */
+export const ask = async (method, params = []) => (await fetch(rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }).then((r) => r.json())).result;
+const block = rpc && (await ask("eth_getBlockByNumber", ["latest", false]));
 const ahead = block ? Number(block.timestamp) * 1000 - Date.now() : 0;
 
 /** Lets time go by on the local node. */
 export async function pass(seconds) {
-  for (const [method, params] of [["evm_increaseTime", [seconds]], ["evm_mine", []]]) await fetch(rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+  await ask("evm_increaseTime", [seconds]);
+  await ask("evm_mine");
 }
 
 /** `clock`: seconds the page is ahead of the chain. */

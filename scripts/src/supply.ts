@@ -23,9 +23,9 @@ export const ROUND_CASH = 1_000_000n * 10n ** 6n;
 export const ROUND_ASSET = 10n ** 11n;
 export type Seen = (step: string, hash: Hex) => void;
 
-/** At least `amount`. A direct mint locally. On testnet, Zama's mock dollar (1 million at most per call) is minted, then wrapped. */
+/** More than `amount`, always the same sum. A direct mint locally. On testnet, Zama's mock dollar (1 million at most per call) is minted, then wrapped. */
 export async function giveCash(actor: Actor, amount: bigint, seen: Seen = () => {}): Promise<void> {
-  if (amount > ROUND_CASH) throw new Error("more than one million test dollars at once");
+  if (amount >= ROUND_CASH) throw new Error("not less than one million test dollars at once");
   const send = async (step: string, to: Address, code: Abi, name: string, args: unknown[]) => seen(step, (await actor.send(to, code, name, args)).transactionHash);
   if (local) return send("get cash", cash, assetAbi, "mint", [actor.address, ROUND_CASH]);
   const underlying = await view<Address>(cash, wrapperAbi, "underlying");
@@ -34,9 +34,9 @@ export async function giveCash(actor: Actor, amount: bigint, seen: Seen = () => 
   await send("wrap test dollars into cUSDC", cash, wrapperAbi, "wrap", [actor.address, ROUND_CASH]);
 }
 
-/** Test collateral, at least `amount`. */
+/** Test collateral, more than `amount`, always the same sum. */
 export async function giveAsset(actor: Actor, token: Address, amount: bigint, seen: Seen = () => {}): Promise<void> {
-  if (amount > ROUND_ASSET) throw new Error("more test collateral than one round sum");
+  if (amount >= ROUND_ASSET) throw new Error("not less test collateral than one round sum");
   seen("get test collateral", (await actor.send(token, assetAbi, "mint", [actor.address, ROUND_ASSET])).transactionHash);
 }
 

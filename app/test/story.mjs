@@ -3,9 +3,9 @@
  *
  *   npm run test:story -- http://localhost:8123       built for chain 31337, with a seeded demo
  *
- * ONLY=story, ONLY=lost or ONLY=vote runs one part.
+ * ONLY=story, ONLY=lost, ONLY=vote or ONLY=large runs one part.
  */
-import { failed, page, rpc } from "./browser.mjs";
+import { ask, failed, page, rpc } from "./browser.mjs";
 
 if (!rpc) throw new Error("This test breaks things on purpose: run it on a local node.");
 
@@ -123,7 +123,20 @@ async function vote(t) {
   await check(`the exception is accepted: ${end}`, end === "1");
 }
 
-const only = process.env.ONLY, parts = { story, lost, vote };
+/** More than one million dollars at once: what is created in public is a round sum, not the amount. */
+async function large(t) {
+  const { check, run } = t;
+  await step(t, 0);
+  const from = Number(await ask("eth_blockNumber")), who = (await run("Model.ME.fund")).slice(2).toLowerCase();
+  const said = await run("Model.addCash(1234.567,()=>{}).then(String,e=>'ERROR '+e.message)");
+  await check(`the fund adds $1,234,567 to its vault: ${said}`, said === "1");
+  const minted = [];
+  for (let n = from + 1; n <= Number(await ask("eth_blockNumber")); n++)
+    for (const { input } of (await ask("eth_getBlockByNumber", [`0x${n.toString(16)}`, true])).transactions) if (input.length === 138 && input.includes(who)) minted.push(BigInt(`0x${input.slice(74)}`));
+  await check(`created in public: ${minted.map((m) => m / 1_000_000n).join()} dollars`, minted.length === 1 && minted[0] === 10n ** 13n);
+}
+
+const only = process.env.ONLY, parts = { story, lost, vote, large };
 for (const [name, work] of Object.entries(parts)) if (!only || name === only) await page(0, work, "#play");
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);

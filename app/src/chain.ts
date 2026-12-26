@@ -6,13 +6,14 @@
 import { encryptWorker, net, record } from "./net"; // first: it replaces the fetch of the page
 import { follow } from "./clock"; // then this: it gives the page the time of the chain
 import { isRefusal, relayerSaid, tryRival } from "./refusal";
+import { MINT_MAX, roundAsset, roundCash } from "./round";
 import { forgetGuest, guestAccounts, hasGuest, passkeyAccounts } from "./passkey";
 import { ZamaSDK } from "@zama-fhe/sdk";
 import { bscTestnet as zamaBscTestnet, hardhat as zamaLocal } from "@zama-fhe/sdk/chains";
 import { cleartext } from "@zama-fhe/sdk/cleartext";
 import { createConfig } from "@zama-fhe/sdk/viem";
 import { web } from "@zama-fhe/sdk/web";
-import { BaseError, ContractFunctionRevertedError, createPublicClient, createWalletClient, custom, decodeEventLog, decodeFunctionData, getAddress, http, keccak256, toHex, type Abi, type Address, type Hex, type LocalAccount } from "viem";
+import { BaseError, ContractFunctionRevertedError, createPublicClient, createWalletClient, custom, decodeEventLog, decodeFunctionData, encodeFunctionData, getAddress, http, keccak256, multicall3Abi, toHex, type Abi, type Address, type Hex, type LocalAccount } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { bscTestnet, foundry } from "viem/chains";
 import vaultJson from "../../deployments/abi/FiligraneVault.json";
@@ -502,19 +503,21 @@ async function allow(token: Address, vault: Address, step: Step) {
 async function topUp(units: bigint, step: Step) {
   const handle = await read<string>(factory.cash, assetAbi, "confidentialBalanceOf", [account!]);
   await decrypt([{ handle, contract: factory.cash }]);
-  if ((value(handle) ?? 0n) < units) { const sums = [200_000n, 1_000_000n].map((n) => n * BigInt(CASH)); await mintCash(sums.find((n) => n >= units) ?? units, step); } // a round sum, since wrapping is public
+  if ((value(handle) ?? 0n) < units) await mintCash(roundCash(units), step);
 }
 async function mintCash(units: bigint, step: Step) {
   step("Getting test dollars");
   if (local) return void (await transact(factory.cash, assetAbi, "mint", [account!, units]));
   const underlying = await read<Address>(factory.cash, wrapperAbi, "underlying");
-  await transact(underlying, erc20Abi, "mint", [account!, units]);
+  if (units <= MINT_MAX) await transact(underlying, erc20Abi, "mint", [account!, units]);
+  else { // several mints in one transaction
+    const callData = encodeFunctionData({ abi: erc20Abi, functionName: "mint", args: [account!, MINT_MAX] });
+    await transact(chain.contracts!.multicall3!.address, multicall3Abi, "aggregate3", [Array.from({ length: Number(units / MINT_MAX) }, () => ({ target: underlying, allowFailure: false, callData }))]);
+  }
   await transact(underlying, erc20Abi, "approve", [factory.cash, units]);
   await transact(factory.cash, wrapperAbi, "wrap", [account!, units]);
 }
 
-/** 1,000 BTC, or 100,000 ETH or BNB: more than any test deposit, so the public mint says nothing about it. */
-const ROUND = 10n ** 11n;
 const cashUnits = (thousands: number) => BigInt(Math.round(thousands * K * CASH));
 
 /** An encrypted operation. It succeeds onchain either way, so its real outcome is decrypted afterwards. */
@@ -757,7 +760,7 @@ const api: any = {
     const token = factory.assets[i]!.token, units = unitsOf(i, thousands), handle = await read<string>(token, assetAbi, "confidentialBalanceOf", [account!]);
     await decrypt([{ handle, contract: token }]);
     const held = value(handle) ?? 0n;
-    if (held < units) { step(`Getting test ${db.assets[i]}`); await transact(token, assetAbi, "mint", [account!, units < ROUND ? ROUND : 10n ** BigInt(String(units).length)]); }
+    if (held < units) { step(`Getting test ${db.assets[i]}`); await transact(token, assetAbi, "mint", [account!, roundAsset(units)]); }
     await allow(token, own(), step);
     return operate(own(), step, "deposit", [i], units);
   },
