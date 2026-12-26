@@ -1,4 +1,4 @@
-/** The page in a real Chrome, driven from Node. Shared by the page tests. */
+/** The page in a real Chrome, driven from Node. Shared by the page tests. CPU=6 slows the processor six times, LATENCY=400 adds 400 ms to each request. */
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,6 +40,8 @@ export async function page(clock, work, at = "#positions", first = "") {
     // The page is loaded a few milliseconds before its buttons are drawn.
     const press = (label) => until(`(()=>{const b=[...document.querySelectorAll('main button')].find(b=>b.offsetParent&&!b.disabled&&b.textContent.trim().startsWith(${JSON.stringify(label)}));b?.click();return !!b})()`, 5);
     await cdp("Page.enable");
+    if (process.env.CPU) await cdp("Emulation.setCPUThrottlingRate", { rate: Number(process.env.CPU) });
+    if (process.env.LATENCY) { await cdp("Network.enable"); await cdp("Network.emulateNetworkConditions", { offline: false, latency: Number(process.env.LATENCY), downloadThroughput: 2e5, uploadThroughput: 1e5 }); }
     await cdp("WebAuthn.enable");
     await cdp("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, hasPrf: true, isUserVerified: true, automaticPresenceSimulation: true } });
     // A wrong clock from the first line of the page, and a switch that cuts the decryption service: Zama's relayer, or the

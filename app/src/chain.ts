@@ -159,7 +159,8 @@ async function viewAs(who: Role | Address | null) {
     if (!/^0x[0-9a-fA-F]{40}$/.test(who)) throw new Error("Enter an address.");
     if (!before) throw new Error("Sign in first, with the account that received the access.");
     const next = open(before.signer, getAddress(who));
-    if (!(await mayRead(next, factory.cash))) throw new Error("This account did not give you access, or the access has ended.");
+    const may = await mayRead(next, factory.cash).catch(() => { throw new Error("The access could not be checked. Try again in a minute."); });
+    if (!may) throw new Error("This account did not give you access, or the access has ended.");
     viewing = { role: null, address: next.address };
     use(next);
   } else {
@@ -172,7 +173,8 @@ async function viewAs(who: Role | Address | null) {
   }
   await reread();
 }
-const mayRead = (s: Session, contract: Address) => s.may.get(contract) ?? s.may.set(contract, s.sdk.delegations.isActive({ contractAddress: contract, delegatorAddress: s.address, delegateAddress: s.reader! }).catch(() => { s.may.delete(contract); return false; })).get(contract)!;
+/** Throws when the chain does not answer: that is not a "no", and must never look like a private amount. */
+const mayRead = (s: Session, contract: Address) => s.may.get(contract) ?? s.may.set(contract, s.sdk.delegations.isActive({ contractAddress: contract, delegatorAddress: s.address, delegateAddress: s.reader! }).catch((e) => { s.may.delete(contract); throw e; })).get(contract)!;
 
 async function connect() {
   viewing = before = null;
@@ -244,11 +246,13 @@ const tries = new Map<string, number>();
 async function decrypt(items: { handle: string; contract: Address }[], s = session) {
   if (!s) return;
   let wanted = items.filter((i, n) => i.handle !== ZERO && !s.clear.has(i.handle) && !s.refused.has(i.handle) && items.findIndex((x) => x.handle === i.handle) === n);
+  let unsure = false; // the chain did not say what this reader may read
   if (s.reader) {
-    const open = await Promise.all(wanted.map((i) => mayRead(s, i.contract)));
+    const open = await Promise.all(wanted.map((i) => mayRead(s, i.contract).catch(() => null)));
+    unsure = open.includes(null);
     wanted = wanted.filter((_, i) => open[i]);
   }
-  if (!wanted.length) return void (s.failed = false);
+  if (!wanted.length) return void (s.failed = unsure);
   const ask = async (list: typeof wanted) => {
     const asked = list.map((i) => ({ encryptedValue: i.handle as Hex, contractAddress: i.contract }));
     const values = s.reader ? await s.sdk.decryption.delegatedDecryptValues(asked, s.address, { waitForPropagation: false }) : await s.sdk.decryption.decryptValues(asked);
@@ -272,7 +276,7 @@ async function decrypt(items: { handle: string; contract: Address }[], s = sessi
       });
     }
   }
-  s.failed = wanted.some((i) => !s.clear.has(i.handle) && !tries.has(i.handle));
+  s.failed = unsure || wanted.some((i) => !s.clear.has(i.handle) && !tries.has(i.handle));
 }
 /** Asks again for every amount that did not come out. */
 async function retry() {

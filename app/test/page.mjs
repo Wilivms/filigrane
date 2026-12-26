@@ -3,7 +3,7 @@
  *
  *   npm run test:page -- http://localhost:8123        the site must be served there, built for a chain with a seeded demo
  *
- * CHROME gives the path of the browser. ONLY=down, ONLY=early, ONLY=eyes, ONLY=passkey or ONLY=300 (one clock) runs one part.
+ * CHROME gives the path of the browser. ONLY=down, ONLY=rights, ONLY=early, ONLY=eyes, ONLY=passkey or ONLY=300 (one clock) runs one part.
  */
 import { failed, page } from "./browser.mjs";
 
@@ -27,12 +27,23 @@ async function looking({ run, until, check, press }) {
 }
 async function down({ run, until, check, press }) {
   await run("window.__down=true");
-  await press("Look as Lender A");
+  await check("Look as Lender A is pressed", press("Look as Lender A"));
   await check("decryption is down: the page says so and offers to try again", until(`/could not be decrypted/.test(${text}) && /Try again/.test(${text})`, 30));
   await check("and it does not speak of real amounts", run(`!/real amounts/.test(${text})`));
   const tried = await run("Model.peek('lenderA').catch(()=>null).then(()=>Model.tryAs('lenderA','0x'+'12'.repeat(32))).then(JSON.stringify,e=>'ERROR '+e.message)");
   await check(`a failure is not a refusal: ${tried}`, /ERROR.*could not/.test(tried));
   await run("window.__down=false");
+  await press("Try again");
+  await check("after Try again, the loan is read", until(read, 30));
+}
+/** The chain does not answer when the page asks what this reader may read. That is not a "no": the page says that it failed. */
+async function rights({ run, until, check, press }) {
+  await run("{const f=window.fetch.bind(window);window.__mute=true;window.__asked=0;window.fetch=async(i,o)=>{const b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(window.__mute&&/3f462dbe/i.test(b)){window.__asked++;return new Response('{}',{status:503})}return f(i,o)}}");
+  await check("Look as Lender A is pressed", press("Look as Lender A"));
+  await check("the right to read is asked without an answer: the page says so and offers to try again", until(`/could not be decrypted/.test(${text}) && /Try again/.test(${text})`, 30));
+  await check("the question was really asked", run("window.__asked>0"));
+  await check("and it does not speak of real amounts", run(`!/real amounts/.test(${text})`));
+  await run("window.__mute=false");
   await press("Try again");
   await check("after Try again, the loan is read", until(read, 30));
 }
@@ -77,9 +88,9 @@ async function passkey({ run, until, check, press }) {
   await check("it reads its balance", until("Model.db.cash.lender>100", 90));
   await check("and nothing failed", run(`!/could not be decrypted/.test(${text})`));
 }
-const only = process.env.ONLY, parts = { 0: looking, 20: looking, 300: looking, "-300": looking, down, early, passkey };
+const only = process.env.ONLY, parts = { 0: looking, 20: looking, 300: looking, "-300": looking, down, rights, early, passkey };
 // Alone and first: a transaction of another part moves the clock of a local node, and ends the vote and the sale.
 if (!only || only === "eyes") await page(0, eyes);
-await Promise.all(Object.entries(parts).filter(([name]) => !only || name === only).map(([name, work]) => page(["down", "early"].includes(name) ? 0 : name === "passkey" ? 300 : Number(name), work)));
+await Promise.all(Object.entries(parts).filter(([name]) => !only || name === only).map(([name, work]) => page(["down", "rights", "early"].includes(name) ? 0 : name === "passkey" ? 300 : Number(name), work)));
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);
