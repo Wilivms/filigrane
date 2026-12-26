@@ -50,7 +50,11 @@ const config = (await (await fetch("deployment.json")).json()) as { chainId: num
 const local = config.chainId === 31337;
 const chain = local ? foundry : bscTestnet;
 const rpcUrl = local ? "http://127.0.0.1:8545" : "https://bsc-testnet-rpc.publicnode.com";
-const client = createPublicClient({ chain, transport: http(rpcUrl, { batch: { batchSize: 40 }, retryCount: 4, timeout: WAIT }), batch: { multicall: local ? false : { batchSize: net.on ? 16_384 : 1_024 } } });
+/** A block takes half a second. viem asks every four seconds by default, which a visitor waits for at each transaction. */
+const pollingInterval = local ? 200 : net.on ? 4_000 : 500;
+/** The public node spreads requests over several machines: after three more blocks, none of them answers with an older state. */
+const mined = (hash: Hex) => client.waitForTransactionReceipt({ hash, confirmations: local ? 1 : 3 });
+const client = createPublicClient({ chain, pollingInterval, transport: http(rpcUrl, { batch: { batchSize: 40 }, retryCount: 4, timeout: WAIT }), batch: { multicall: local ? false : { batchSize: net.on ? 16_384 : 1_024 } } });
 /** The node above forgets receipts after a few hours. BNB Chain's own node keeps the two recorded loans. */
 const archive = local ? client : createPublicClient({ chain, transport: http("https://bsc-testnet.bnbchain.org", { retryCount: 4, timeout: WAIT }) });
 const factory = config.factories.demo;
@@ -202,8 +206,9 @@ async function fill(need: bigint) {
   let nonce = 0;
   while (BigInt(keccak256(toHex(`${s.address.toLowerCase()}:${day}:${nonce}`))) >> 240n) if (++nonce % 2_000 === 0) await new Promise((r) => setTimeout(r));
   const answer = await fetch("/api/gas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: s.address, day, nonce }) });
-  const { error } = (await answer.json().catch(() => ({}))) as { error?: string };
+  const { error, hash } = (await answer.json().catch(() => ({}))) as { error?: string; hash?: Hex };
   if (!answer.ok) throw new Error(error ?? "The test gas could not be sent. Try again in a minute, or connect a wallet.");
+  if (hash) await mined(hash); // one machine of the public node may see the gas before the one that gets the next transaction
   for (let n = 0; n < 60 && (await client.getBalance({ address: s.address })) < need; n++) await new Promise((r) => setTimeout(r, 500));
 }
 
@@ -213,7 +218,7 @@ async function share(to: Session, amount: bigint) {
   if (lacks <= 0n) return;
   await fuel(lacks + 21_000n * (await gasPrice()));
   const from = session!;
-  await client.waitForTransactionReceipt({ hash: await from.wallet.sendTransaction({ to: to.address, value: lacks, gas: 21_000n, account: from.signer, chain } as never) });
+  await mined(await from.wallet.sendTransaction({ to: to.address, value: lacks, gas: 21_000n, account: from.signer, chain } as never));
 }
 let price: { at: number; value: Promise<bigint> } | null = null;
 /** The price of gas, asked at most every 30 seconds. */
@@ -480,7 +485,7 @@ async function transact(address: Address, abi: Abi, functionName: string, args: 
   const gas = ((await client.estimateContractGas(request)) * (keys?.helpers.includes(s) ? 11n : 13n)) / 10n;
   if (s === session && typeof s.signer !== "string") await fuel((gas * (await gasPrice()) * 11n) / 10n);
   const hash = await s.wallet.writeContract({ ...(request as object), chain, gas } as never);
-  const receipt = await client.waitForTransactionReceipt({ hash });
+  const receipt = await mined(hash);
   if (receipt.status !== "success") throw new Error("The transaction failed onchain. Nothing moved.");
   return receipt;
 }
@@ -490,7 +495,19 @@ async function encryptAs(s: Session, contractAddress: Address, ...values: bigint
   const { encryptedValues, inputProof } = await s.sdk.encrypt({ values: values.map((v) => ({ value: v, type: "euint64" as const })), contractAddress, userAddress: s.address });
   return [...encryptedValues, inputProof] as Hex[];
 }
-const encrypt = (contract: Address, ...values: bigint[]) => encryptAs(session!, contract, ...values);
+/** Amounts being encrypted while the transactions before theirs go through. Each one is used once. */
+const ahead = new Map<string, Promise<Hex[]>>();
+const sealFor = (contract: Address, values: bigint[]) => [account, contract, ...values].join();
+function prepare(contract: Address, ...values: bigint[]) {
+  const key = sealFor(contract, values), made = encryptAs(session!, contract, ...values);
+  made.catch(() => ahead.delete(key)); // then it is tried again when it is needed
+  ahead.set(key, made);
+}
+function encrypt(contract: Address, ...values: bigint[]) {
+  const key = sealFor(contract, values), made = ahead.get(key);
+  ahead.delete(key);
+  return made ?? encryptAs(session!, contract, ...values);
+}
 
 async function allow(token: Address, vault: Address, step: Step) {
   if (await read<boolean>(token, assetAbi, "isOperator", [account!, vault])) return;
@@ -681,7 +698,8 @@ const story = {
     if (!api.own) {
       step("Opening the vault");
       await transact(factory.address, factoryAbi, "createVault", [true]);
-      for (let n = 0; n < 8 && !api.own; n++) { await running?.catch(() => {}); await refresh(); if (!api.own) await new Promise((r) => setTimeout(r, 1_000)); }
+      // The address comes from the contract. A full reading of the page also decrypts the new vault, which can take a while.
+      for (let n = 0; n < 8 && !api.own; n++) { const made = await read<Address>(factory.address, factoryAbi, "vaultOf", [account!]); if (BigInt(made)) api.own = made; else await new Promise((r) => setTimeout(r, 1_000)); }
       if (!api.own) throw new Error("The vault is open, but this page cannot see it yet. Try again in a moment.");
     }
     const done = already("Deposit", session!.address);
@@ -698,6 +716,7 @@ const story = {
     if (!handle) {
       const ready = encryptAs(h, v, cashUnits(thousands)); // at the same time as the test dollars
       ready.catch(() => {});
+      prepare(v, 200n); // the interest of the offer
       step("Giving the lender test dollars");
       await supply([h]);
       step("Encrypting and lending");
@@ -757,12 +776,13 @@ const api: any = {
   },
   /** Collateral is worthless and free on testnet, so it is minted first if needed: a round sum, since a mint is public. */
   async deposit(i: number, thousands: number, step: Step) {
-    const token = factory.assets[i]!.token, units = unitsOf(i, thousands), handle = await read<string>(token, assetAbi, "confidentialBalanceOf", [account!]);
+    const vault = own(), token = factory.assets[i]!.token, units = unitsOf(i, thousands), handle = await read<string>(token, assetAbi, "confidentialBalanceOf", [account!]);
     await decrypt([{ handle, contract: token }]);
     const held = value(handle) ?? 0n;
+    prepare(vault, units);
     if (held < units) { step(`Getting test ${db.assets[i]}`); await transact(token, assetAbi, "mint", [account!, roundAsset(units)]); }
-    await allow(token, own(), step);
-    return operate(own(), step, "deposit", [i], units);
+    await allow(token, vault, step);
+    return operate(vault, step, "deposit", [i], units);
   },
   withdraw: (i: number, thousands: number, step: Step) => operate(own(), step, "withdraw", [i], unitsOf(i, thousands)),
   async repay(id: string, thousands: number, step: Step) {

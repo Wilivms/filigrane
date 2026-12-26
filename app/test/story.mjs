@@ -3,7 +3,7 @@
  *
  *   npm run test:story -- http://localhost:8123       built for chain 31337, with a seeded demo
  *
- * ONLY=story, ONLY=lost, ONLY=vote or ONLY=large runs one part.
+ * ONLY=story, ONLY=lost, ONLY=vote, ONLY=large or ONLY=slow runs one part.
  */
 import { ask, failed, page, rpc } from "./browser.mjs";
 
@@ -136,7 +136,19 @@ async function large(t) {
   await check(`created in public: ${minted.map((m) => m / 1_000_000n).join()} dollars`, minted.length === 1 && minted[0] === 10n ** 13n);
 }
 
-const only = process.env.ONLY, parts = { story, lost, vote, large };
+/** Zama's network can take 10 to 40 seconds to decrypt. The deposit must not wait for amounts that it does not need. */
+async function slow(t) {
+  const { check, run, until, press } = t;
+  await run("{const f=window.fetch.bind(window);window.fetch=async(i,o)=>{const b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(/0xd28e4071/.test(b))await new Promise(r=>setTimeout(r,9e3));return f(i,o)}}");
+  const from = Date.now();
+  await until(idle, 30);
+  await press(STEPS[0]);
+  await until("document.querySelector('#play .tk').innerText.includes('Reading the outcome')", 90);
+  const seconds = (Date.now() - from) / 1000;
+  await check(`the deposit is onchain after ${seconds.toFixed(0)} s, while each decryption takes 9 more`, seconds < 8);
+}
+
+const only = process.env.ONLY, parts = { story, lost, vote, large, slow };
 for (const [name, work] of Object.entries(parts)) if (!only || name === only) await page(0, work, "#play");
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);
