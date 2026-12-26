@@ -3,7 +3,7 @@ import type { Address } from "viem";
 import { abi, Actor, deployment, events, now, vaultAbi, view, waitUntil } from "./chain.js";
 import { crankAll, Rank, State, type Visit } from "./crank.js";
 import { operator } from "./demo.js";
-import { approve, assetAbi, giveCash, giveGas } from "./supply.js";
+import { approve, giveAsset, giveCash, giveGas } from "./supply.js";
 
 const factory = deployment.factories.demo;
 
@@ -19,7 +19,7 @@ export async function abandonSale(index: number, crank: Actor, visit: Visit): Pr
   const lender = new Actor("visitor as lender", index + 1);
   await giveGas(operator, lender);
   const { token } = factory.assets[0];
-  await fund.send(token, assetAbi, "mint", [fund.address, 10n ** 8n]);
+  await giveAsset(fund, token, 10n ** 8n);
   await approve(fund, token, vault);
   await fund.send(vault, vaultAbi, "deposit", [0, ...(await fund.encrypt(vault, 10n ** 8n))]);
   const due = (await now()) + 300;

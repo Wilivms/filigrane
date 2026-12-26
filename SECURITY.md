@@ -82,6 +82,7 @@ Each one has a test in `contracts/test/`. Do not reopen them while refactoring.
 - Who calls `checkCoverage`, and when, is public. The routine checks of the server make one more check mean little, but a lender that checks outside that rhythm is seen.
 - Friends of the fund among the lenders still weaken the anonymity of a refusal to an exception.
 - Any lender can invite itself as a bidder and then read the collateral, at default only.
+- Minting or wrapping tokens is public. Someone who wraps $50K and lends at once has told everyone. The demo and the story always wrap or mint the same round sums. The site wraps $200K, or $1M when more is needed. `npm run scan` looks for the amounts of the recorded story in every byte of its transactions and events.
 - Closing a position just after its first loan tells everyone that the loan was refused.
 
 **Private connection**
@@ -96,6 +97,7 @@ Each one has a test in `contracts/test/`. Do not reopen them while refactoring.
 **Passkey accounts**
 
 - They are made for the test network. Both keys are derived from a secret of the passkey (WebAuthn PRF), kept in the memory of the page while it is open, and never stored or sent. A malicious script in the page could read them.
+- **Accounts without a passkey** (Play the story, Start now) come from a random secret that the browser keeps for that tab only, so that a reload does not lose the vault. Signing out deletes it, and so does closing the tab ([story.mjs](app/test/story.mjs)). Whoever can read the storage of the tab can use these accounts.
 - A passkey belongs to one site address. On another domain, the same passkey gives nothing, and losing it loses the accounts.
 - The route that gives test gas holds its own test key. The proof of work slows down someone who wants to empty it, and does not stop them. The server refills it, with a daily limit. Beyond it, passkey accounts wait for the next day, and the rest of the demo goes on.
 - The three test lenders of a practice vote are played by the page, with keys from the same passkey. They only show how a vote works: a real vote needs independent lenders.

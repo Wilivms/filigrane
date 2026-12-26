@@ -35,11 +35,14 @@ const part = (value: bigint, bps: number) => (value * BigInt(bps)) / BPS;
 
 const log: { chapter: string; step: string; by: string; hash: Hex; result?: string }[] = [];
 const vaults: Record<string, Address> = {};
+/** Every amount that was sent encrypted. The story tells them so that scan-plaintext.ts can look for them onchain. */
+const secrets: { what: string; amount: string }[] = [];
+const secret = <T extends bigint[]>(what: string, ...amounts: T): T => (secrets.push(...amounts.map((a) => ({ what, amount: a.toString() }))), amounts);
 let chapter = "";
 
 function note(step: string, by: string, hash: Hex, result?: string) {
   log.push({ chapter, step, by, hash, ...(result ? { result } : {}) });
-  writeFileSync(path(`deployments/story-${chainId}.json`), JSON.stringify({ chainId, vaults, transactions: log }, null, 2) + "\n");
+  writeFileSync(path(`deployments/story-${chainId}.json`), JSON.stringify({ chainId, vaults, secrets, transactions: log }, null, 2) + "\n");
   console.log(`  ${step} (${by})${result ? ` -> ${result}` : ""}  ${hash}`);
 }
 
@@ -69,8 +72,8 @@ async function giveGas(actor: Actor) {
   if (hash) note(`gas for ${actor.name}`, operator.name, hash);
 }
 
-const giveCash = async (actor: Actor, amount: bigint) =>
-  note(local ? "get cash" : "wrap test dollars into cUSDC", actor.name, await supply.giveCash(actor, amount));
+const giveCash = (actor: Actor, amount: bigint) => supply.giveCash(actor, amount, (step, hash) => note(step, actor.name, hash));
+const giveAsset = (actor: Actor, token: Address, amount: bigint) => supply.giveAsset(actor, token, amount, (step, hash) => note(step, actor.name, hash));
 
 const approve = async (actor: Actor, token: Address, vault: Address) =>
   note("let the vault move the token", actor.name, await supply.approve(actor, token, vault));
@@ -107,7 +110,7 @@ class Vault {
 
   /** An encrypted operation. Its real outcome is decrypted by the actor, then compared with what the story expects. */
   async operate(actor: Actor, step: string, name: string, args: unknown[], amount: bigint, expected: bigint) {
-    const encrypted = await actor.encrypt(this.address, amount);
+    const encrypted = await actor.encrypt(this.address, ...secret(step, amount));
     const r = await actor.send(this.address, vaultAbi, name, [...args, ...encrypted]);
     const { moved, outcome } = await this.outcome(actor, r);
     const label = outcome === DONE ? "done" : outcome === NOT_COVERED ? "refused: coverage" : "refused: amount";
@@ -123,7 +126,7 @@ class Vault {
   }
 
   async propose(rank: Rank, lender: Actor, due: number, interestBps: bigint) {
-    const encrypted = await this.borrower.encrypt(this.address, interestBps);
+    const encrypted = await this.borrower.encrypt(this.address, ...secret("interest of an offer", interestBps));
     const r = await this.send(this.borrower, `propose terms to ${lender.name}`, "proposeTerms", [rank, lender.address, 0, due, ...encrypted]);
     return events(r, this.address, vaultAbi).find((e) => e.name === "TermsProposed")!.args.termsId as bigint;
   }
@@ -179,8 +182,7 @@ async function default_() {
   begin("Encrypted deposit");
   for (let i = 0; i < 3; i++) {
     const token = assets[i]!.token;
-    const minted = await fund.send(token, assetAbi, "mint", [fund.address, held[i]!]);
-    note("get test collateral", fund.name, minted.transactionHash);
+    await giveAsset(fund, token, held[i]!);
     await approve(fund, token, vault.address);
     await vault.operate(fund, `deposit asset ${i}`, "deposit", [i], held[i]!, DONE);
   }
@@ -207,10 +209,10 @@ async function default_() {
   const [first] = seniors as [Actor];
   let terms = await vault.propose(Rank.Senior, first, due, 200n);
   await vault.operate(first, "lend above the limit", "lend", [terms], extra, NOT_COVERED);
-  const fee = await fund.encrypt(vault.address, 100n);
+  const fee = await fund.encrypt(vault.address, ...secret("fee of an exception", 100n));
   await vault.send(fund, "ask for 5 points", "requestException", [5, (await now()) + 7 * 86_400, ...fee]);
   for (const [i, lender] of seniors.entries()) {
-    await vault.send(lender, "secret vote", "voteOnException", await lender.encrypt(vault.address, BigInt(60 + 10 * i)));
+    await vault.send(lender, "secret vote", "voteOnException", await lender.encrypt(vault.address, ...secret("lowest fee a lender accepts", BigInt(60 + 10 * i))));
   }
   await vault.crankUntil(async () => (await vault.get<bigint>("coverageThreshold")) === 95n);
 
@@ -305,8 +307,7 @@ async function late() {
   const vault = await Vault.create("part", fund);
   const token = assets[0]!.token;
   const held = 10n ** 8n;
-  const minted = await fund.send(token, assetAbi, "mint", [fund.address, held]);
-  note("get test collateral", fund.name, minted.transactionHash);
+  await giveAsset(fund, token, held);
   await approve(fund, token, vault.address);
   await vault.operate(fund, "deposit asset 0", "deposit", [0], held, DONE);
   const worth = async (units: bigint) => (units * (await vault.price(0))) / PRICE_UNIT;
@@ -320,7 +321,7 @@ async function late() {
     return amount;
   };
   const declare = async (lender: Actor, debt: number, maximum: number, step: string) =>
-    vault.send(lender, step, "declareDebt", await lender.encrypt(vault.address, part(value, debt), part(value, maximum)));
+    vault.send(lender, step, "declareDebt", await lender.encrypt(vault.address, ...secret("declared debt and maximum", part(value, debt), part(value, maximum))));
   const month = (await now()) + 30 * 86_400;
   const others = await lend(second, 2_000, month, "lend", DONE);
   await vault.send(fund, "admit a lender", "admitLender", [Rank.Senior, third.address]);
@@ -370,7 +371,7 @@ async function late() {
   const due = (await now()) + 420;
   const small = await lend(fourth, 1_000, due, "lend", DONE);
   await approve(fund, cash, vault.address);
-  const repayment = await fund.encrypt(vault.address, small);
+  const repayment = await fund.encrypt(vault.address, ...secret("repay during the grace period", small));
   await waitUntil(due + 1);
   const repaid = await vault.send(fund, "repay during the grace period", "repay", [Rank.Senior, fourth.address, ...repayment]);
   const recorded = events(repaid, vault.address, vaultAbi).find((e) => e.name === "OperationRecorded")!;

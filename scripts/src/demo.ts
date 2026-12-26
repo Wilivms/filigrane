@@ -14,7 +14,7 @@ import type { Address, Hex } from "viem";
 import { abi, Actor, archive, chainId, decryptPublic, deployment, events, now, vaultAbi, view, ZERO_HANDLE, type Handle } from "./chain.js";
 import { log, Rank, State, type Position } from "./crank.js";
 import { path } from "./paths.js";
-import { approve, assetAbi, giveCash, giveGas } from "./supply.js";
+import { approve, giveAsset, giveCash, giveGas } from "./supply.js";
 import { renewViewers, viewersReady } from "./viewers.js";
 
 const factory = deployment.factories.demo;
@@ -113,7 +113,7 @@ class DemoVault {
 
   private async deposit(asset: number, units: bigint) {
     const { token } = assets[asset]!;
-    await this.fund.send(token, assetAbi, "mint", [this.fund.address, units]);
+    await giveAsset(this.fund, token, units);
     await approve(this.fund, token, this.address);
     await this.act(this.fund, "deposit", [asset, ...(await this.fund.encrypt(this.address, units))]);
   }

@@ -1,5 +1,5 @@
 /** What a test account needs before it can act: gas, test dollars, and the right given to a vault to move a token. */
-import { parseEther, type Address, type Hex } from "viem";
+import { parseEther, type Abi, type Address, type Hex } from "viem";
 import { abi, client, deployment, local, now, view, type Actor } from "./chain.js";
 
 const cash: Address = deployment.factories.demo.cash;
@@ -18,13 +18,26 @@ export async function giveGas(from: Actor, to: Actor, amount = local ? "1" : "0.
   return (await from.transfer(to.address, wanted - balance)).transactionHash;
 }
 
-/** A direct mint locally. On testnet, Zama's mock dollar (1 million at most per call) is minted, then wrapped. */
-export async function giveCash(actor: Actor, amount: bigint): Promise<Hex> {
-  if (local) return (await actor.send(cash, assetAbi, "mint", [actor.address, amount])).transactionHash;
+/** Mints and wraps are public. Everyone gets the same round sum, so that it says nothing about the secret amount that follows. */
+export const ROUND_CASH = 1_000_000n * 10n ** 6n;
+export const ROUND_ASSET = 10n ** 11n;
+export type Seen = (step: string, hash: Hex) => void;
+
+/** At least `amount`. A direct mint locally. On testnet, Zama's mock dollar (1 million at most per call) is minted, then wrapped. */
+export async function giveCash(actor: Actor, amount: bigint, seen: Seen = () => {}): Promise<void> {
+  if (amount > ROUND_CASH) throw new Error("more than one million test dollars at once");
+  const send = async (step: string, to: Address, code: Abi, name: string, args: unknown[]) => seen(step, (await actor.send(to, code, name, args)).transactionHash);
+  if (local) return send("get cash", cash, assetAbi, "mint", [actor.address, ROUND_CASH]);
   const underlying = await view<Address>(cash, wrapperAbi, "underlying");
-  await actor.send(underlying, erc20Abi as never, "mint", [actor.address, amount]);
-  await actor.send(underlying, erc20Abi as never, "approve", [cash, amount]);
-  return (await actor.send(cash, wrapperAbi, "wrap", [actor.address, amount])).transactionHash;
+  await send("get test dollars", underlying, erc20Abi as never, "mint", [actor.address, ROUND_CASH]);
+  await send("let the wrapper take them", underlying, erc20Abi as never, "approve", [cash, ROUND_CASH]);
+  await send("wrap test dollars into cUSDC", cash, wrapperAbi, "wrap", [actor.address, ROUND_CASH]);
+}
+
+/** Test collateral, at least `amount`. */
+export async function giveAsset(actor: Actor, token: Address, amount: bigint, seen: Seen = () => {}): Promise<void> {
+  if (amount > ROUND_ASSET) throw new Error("more test collateral than one round sum");
+  seen("get test collateral", (await actor.send(token, assetAbi, "mint", [actor.address, ROUND_ASSET])).transactionHash);
 }
 
 export async function approve(actor: Actor, token: Address, vault: Address, days = 7): Promise<Hex> {
