@@ -51,7 +51,7 @@ async function early({ run, until, check, press }) {
 async function eyes({ run, until, check, press, sleep }) {
   const open = "JSON.stringify([Model.db.votes.map(x=>x.v).sort(),Model.db.sale?.v,Model.db.past?.v,Model.db.parts.map(x=>x.v).sort()])";
   await check("a vote and a sale are open", until("Model.db.votes.some(x=>x.ends>Date.now())&&Model.db.sale?.open", 40));
-  const visitor = await run(open);
+  const visitor = JSON.parse(await run(open)).flat(), all = async () => { const now = JSON.parse(await run(open)).flat(); return visitor.every((v) => now.includes(v)); }; // an old vault of the lender may come on top
   await press("Look as Lender A");
   await check("Lender A reads its loan", until(read, 30));
   for (const [role, page] of [["lenderA", "positions"], ["lenderB", "positions"], ["fund", "positions"], ["lenderA", "auctions"], ["fund", "auctions"]]) {
@@ -61,7 +61,7 @@ async function eyes({ run, until, check, press, sleep }) {
     const right = page === "positions" ? `/points more/.test(${text})&&!/is opening/.test(${text})` : `/Sealed bids close in/.test(${text})&&!/Nothing is for sale|is opening/.test(${text})`;
     await check(`${role} sees them on ${page}, at once`, run(right));
     await run("Model.refresh()");
-    await check("and after a new reading", (await run(right)) && (await run(open)) === visitor);
+    await check("and after a new reading", (await run(right)) && (await all()));
     await check("only the loans of the shared vault are listed, and nothing can be sent", run("Model.db.loans.every(l=>l.v===Model.featured)&&![...document.querySelectorAll('.app form')].some(f=>f.offsetParent)"));
   }
 }

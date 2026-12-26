@@ -306,7 +306,7 @@ Errors from the tokens (`ERC7984UnauthorizedSpender`: `setOperator` is missing) 
 | `await endAccess(address, step)` | ends it |
 | `await accessOf(address)` | its end date, 0 if there is none |
 
-The vault to show is `Model.featured`. In the view of a role, it is the only one in the lists. `Date.now()` follows the time of the chain in the whole page. The keys of the three viewers are public on purpose, see `deployments/viewers-97.json`. The server renews their access. The votes and the sales of the other vaults are public: `db.votes`, `db.sale`, `db.parts` and `db.past` are the same as for a visitor.
+The vault to show is `Model.featured`. In the view of a role, it is the only one in the lists. `Date.now()` follows the time of the chain in the whole page. The keys of the three viewers are public on purpose, see `deployments/viewers-97.json`. The server renews their access. The votes and the sales of the other vaults are public: `db.votes`, `db.sale`, `db.parts` and `db.past` show what a visitor sees, and the older vaults of this account.
 
 ## 11. Guest accounts and the story
 
