@@ -155,7 +155,7 @@ setInterval(() => {
 }, MINUTE);
 void repeat("balance", 2 * MINUTE, async () => {
   await readBalance();
-  for (const account of ours) if (account.address !== operator.address) await giveGas(operator, account, "0.002");
+  for (const account of ours) if (account.address !== operator.address) await giveGas(operator, account, chainId === 97 ? "0.002" : "1"); // gas costs far more on a local node
   if (chainId === 97) await fillTap();
 });
 

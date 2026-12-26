@@ -1,6 +1,6 @@
 /** The page in a real Chrome, driven from Node. Shared by the page tests. */
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,7 +22,7 @@ export async function pass(seconds) {
 
 /** `clock`: seconds the page is ahead of the chain. */
 export async function page(clock, work, at = "#positions") {
-  const port = next++, chrome = spawn(path, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "filigrane-"))}`, "--window-size=1280,900", "about:blank"], { stdio: "ignore" });
+  const port = next++, profile = mkdtempSync(join(tmpdir(), "filigrane-")), chrome = spawn(path, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=1280,900", "about:blank"], { stdio: "ignore" });
   try {
     let tab;
     for (let i = 0; i < 60 && !tab; i++) { await sleep(250); tab = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === "page")).catch(() => null); }
@@ -45,5 +45,5 @@ export async function page(clock, work, at = "#positions") {
     if (!(await check("the page reads the chain", until("window.Model?.loaded", 60)))) return;
     await work({ run, until, check, press, cdp, sleep, pass });
     ws.close();
-  } catch (error) { failed++; console.log(`FAIL clock ${clock}: ${error.message}`); } finally { chrome.kill(); }
+  } catch (error) { failed++; console.log(`FAIL clock ${clock}: ${error.message}`); } finally { const gone = new Promise((r) => chrome.once("exit", r)); chrome.kill(); await gone; rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); }
 }
