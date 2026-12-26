@@ -3,7 +3,7 @@
  *
  *   npm run test:page -- http://localhost:8123        the site must be served there, built for a chain with a seeded demo
  *
- * CHROME gives the path of the browser. ONLY=down, ONLY=early, ONLY=passkey or ONLY=300 (one clock) runs one part.
+ * CHROME gives the path of the browser. ONLY=down, ONLY=early, ONLY=eyes, ONLY=passkey or ONLY=300 (one clock) runs one part.
  */
 import { failed, page } from "./browser.mjs";
 
@@ -47,6 +47,24 @@ async function early({ run, until, check, press }) {
   await new Promise((r) => setTimeout(r, 4000));
   await check("the other vaults never come back", run("window.__seen.length>50&&!window.__seen.includes(true)"));
 }
+/** Votes and sales are public: whoever looks as somebody sees the same ones as a visitor, and is never told that one is opening. */
+async function eyes({ run, until, check, press, sleep }) {
+  const open = "JSON.stringify([Model.db.votes.map(x=>x.v).sort(),Model.db.sale?.v,Model.db.past?.v,Model.db.parts.map(x=>x.v).sort()])";
+  await check("a vote and a sale are open", until("Model.db.votes.some(x=>x.ends>Date.now())&&Model.db.sale?.open", 40));
+  const visitor = await run(open);
+  await press("Look as Lender A");
+  await check("Lender A reads its loan", until(read, 30));
+  for (const [role, page] of [["lenderA", "positions"], ["lenderB", "positions"], ["fund", "positions"], ["lenderA", "auctions"], ["fund", "auctions"]]) {
+    await run(`Model.viewing()?.role==='${role}'||Model.viewAs('${role}')`);
+    await run(`location.hash='${page}'`);
+    await sleep(300);
+    const right = page === "positions" ? `/points more/.test(${text})&&!/is opening/.test(${text})` : `/Sealed bids close in/.test(${text})&&!/Nothing is for sale|is opening/.test(${text})`;
+    await check(`${role} sees them on ${page}, at once`, run(right));
+    await run("Model.refresh()");
+    await check("and after a new reading", (await run(right)) && (await run(open)) === visitor);
+    await check("only the loans of the shared vault are listed, and nothing can be sent", run("Model.db.loans.every(l=>l.v===Model.featured)&&![...document.querySelectorAll('.app form')].some(f=>f.offsetParent)"));
+  }
+}
 /** A passkey account reads its own balance. On chain 97 this uses a little of the test gas of visitors. */
 async function passkey({ run, until, check, press }) {
   await run("location.hash='lend'");
@@ -60,6 +78,8 @@ async function passkey({ run, until, check, press }) {
   await check("and nothing failed", run(`!/could not be decrypted/.test(${text})`));
 }
 const only = process.env.ONLY, parts = { 0: looking, 20: looking, 300: looking, "-300": looking, down, early, passkey };
+// Alone and first: a transaction of another part moves the clock of a local node, and ends the vote and the sale.
+if (!only || only === "eyes") await page(0, eyes);
 await Promise.all(Object.entries(parts).filter(([name]) => !only || name === only).map(([name, work]) => page(["down", "early"].includes(name) ? 0 : name === "passkey" ? 300 : Number(name), work)));
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);

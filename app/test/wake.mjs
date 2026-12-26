@@ -30,7 +30,7 @@ await page(0, async ({ run, until, check, sleep }) => {
     return;
   }
   await check("the round opens", until("Model.db.sale?.open", 20));
-  await check("until then, the page said that it was opening", run("/The next round is opening/.test(window.__said)"));
+  await check("until then, the page said that it was opening", run("/A new sale is opening. This takes a few seconds/.test(window.__said)&&!/sleeps/.test(window.__said)"));
   await check("and the page shows it", until(`/Sealed bids close in/.test(${text})`, 5));
   await run("location.hash='positions'");
   await check("the vote is open too, and shown", until(`Model.db.votes.length&&/points more/.test(${text})`, 20));
