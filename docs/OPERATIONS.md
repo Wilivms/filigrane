@@ -8,7 +8,7 @@
 | a sale in progress, within seconds of a visit | nobody bids, so a new round of five minutes starts when one ends |
 | an offer that can be accepted | replaced five days before its due date |
 | an open, covered vault with first-rank loans, used by the Attack page | five loans, renewed one after the other five days before their due date, so four remain at any time. If prices fall, the fund adds collateral |
-| a recent private check of coverage | the crank sends `checkCoverage` about once an hour to the vault that everyone reads and to those of visitors, until a day after their last operation, and to the vote vaults while the demo is awake, so that a check means nothing by itself |
+| a recent private check of coverage | the crank sends `checkCoverage` about once an hour to the vault that everyone reads and to those of visitors, until two hours after their last operation, and to the vote vaults while the demo is awake, so that a check means nothing by itself |
 | the views of Lender A, Lender B and the fund | the server renews the read-only access of the three viewer keys before it ends |
 | test gas for passkey accounts | the account of `app/api/gas.js` holds up to 0.044 tBNB, enough for 20 stories of the Play page. Under half of it, the server refills it, within the limit of the day |
 
@@ -28,7 +28,9 @@ Every task reads the chain and does what is missing, so the program can stop any
 
 ## Vaults of visitors
 
-The demo is served first: what it needs for the next 24 hours, 0.034 tBNB, is never touched. The limits follow what is left above it, so a refill raises them at once:
+Two hours after the last operation recorded by a vault (a deposit, a loan, a repayment, a bid), the server sends no routine check there any more. A new operation starts the checks again. Everything else is still settled, however old the vault is: votes, reserves to give back, verdicts on late loans, sales and bids.
+
+The demo is served first: what it may spend in a day, 0.02 tBNB, is never touched. The limits follow what is left above it, so a refill raises them at once:
 
 - a quarter a day for the vaults of visitors, all together. One vault gets at most a tenth of that, or 0.001 tBNB if that is more;
 - a quarter a day for the test gas of visitors;
@@ -38,28 +40,28 @@ The demo is served first: what it needs for the next 24 hours, 0.034 tBNB, is ne
 
 Send tBNB to one address only, the first account of the test phrase: `0xd1218BBD4847fe8ee46626Bd0d35Fa71DCF6aF10`. It refills the others.
 
-Measured on the server on 25 December 2026, during one hour from 18:04 UTC, awake all along:
+At most, in one day, by balance at the start of the day (computed from the limits above):
 
-| | tBNB a day |
+| Balance | Demo | Vaults of visitors | Test gas of visitors | Total |
+|---|---|---|---|---|
+| 0.02 or less | 0.02 | 0 | 0 | 0.02 |
+| 0.06 | 0.02 | 0.01 | 0.01 | 0.04 |
+| 0.1 | 0.02 | 0.02 | 0.02 | 0.06 |
+
+The demo goes a little over its 0.02 at times: what is open is still finished, and its loans are still renewed.
+
+Measured on the server:
+
+| | tBNB in one hour |
 |---|---|
-| the demo awake without a break: 14 votes and 12 rounds of the sale in that hour, 0.00124 tBNB. It now stops at 0.02 | 0.030 |
-| vaults of visitors, at most | 0.015 |
-| test gas for visitors, at most | 0.030 |
-| **total on a day with many visitors** | **0.075** |
+| awake without a break, 25 December 2026 from 18:04 UTC: 14 votes and 12 rounds of the sale. It would reach 0.02 in 16 hours, and stop there | 0.00124 |
+| asleep, 26 December 2026 from 20:11 UTC: one coverage check of the vault that everyone reads | 0.00005 |
 
-Measured again on 26 December 2026, during one hour from 20:11 UTC, asleep all along, without any visitor but a few hours after many test visits:
-
-| | Transactions | tBNB in that hour |
-|---|---|---|
-| the demo itself: one coverage check of the vault that everyone reads | 1 | 0.00005 |
-| vaults left by the visitors of the day: one coverage check each | 16 | 0.00122 |
-| **total** | **17** | **0.00127** |
-
-At that pace the demo itself takes 0.0011 tBNB a day. The rest depends on earlier visits: the vault of a visitor is checked about once an hour until a day after its last operation, for 0.00007 to 0.00008 tBNB each time.
+In that second hour, 16 vaults left by the visitors of the day cost 0.00122 more, one check each. They were then checked for a day after their last operation. That is why it is now two hours.
 
 If no validator took the low price, the demo alone would cost up to twice as much.
 
-During that hour the chain was read every five seconds, 708 times. A vote was open each time, and a sale 99.3% of the time: a new round takes about five seconds to open.
+During the first of these hours the chain was read every five seconds, 708 times. A vote was open each time, and a sale 99.3% of the time: a new round takes about five seconds to open.
 
 The end of a visitor's sale (verdict, round, result, payment of the bid) cost the server 0.00024 tBNB.
 
@@ -67,7 +69,10 @@ The loans and offers of the demo end on 23 February 2027 or later. None has to b
 
 Transactions leave at 0.05 gwei, half the usual price, which some validators take. After 90 seconds (18 for a vote) they are sent again at the usual price. The rounds of the sale and the vaults of visitors pay the usual price at once.
 
-Below 0.004 tBNB, votes stop. The sale, the offers and the attacked vault go on.
+When money is short:
+
+- **Below 0.02 tBNB**, `/status` answers 503 and asks for a refill. Votes and sales still open for visitors, but the server spends nothing on their own vaults and gives them no test gas. Anyone can still do the steps of a vault from the site. After a refill, the server does what was left waiting.
+- **Below 0.004 tBNB**, votes stop. The sale, the offers and the attacked vault go on.
 
 ## When an alert arrives
 
@@ -117,5 +122,7 @@ On a fresh local node (see the README):
 - `npm run test:keep -- 2027-02-15` kills the program at random moments while it builds the demo, then during a vote and during a round of the sale. Then it replays every day until the date, with prices that fall to 48% then rise, and a sale abandoned by a visitor. `RENEW_BEFORE_DAYS=40` makes the loans renew during the replay.
 - `npm run test:sleep`, after `npm run seed`, checks that nothing opens without a visitor, that one visit opens both, and that a robot stops at the limit. In `app`, `npm run test:wake` checks what the page says meanwhile.
 - `npm run test:visitors` checks the limits above, and a pass over 200 vaults of visitors.
+- `npm run test:idle` leaves vaults alone for more than two hours: no more routine checks, but a vote, a reserve, a late loan and its sale are still settled.
+- `npm run test:sleep -- money` runs the server short of money, then after a refill.
 
 `npm run test:encrypt` checks on BSC testnet, without any transaction, that the program does not stop while an amount is encrypted.

@@ -78,7 +78,7 @@ A step ends when its transaction is confirmed. The rest is the wait for Zama's n
 
 The story costs 0.0014 tBNB. The site gives 0.0021 once, so that no step runs out of gas. One transaction brings all the test money, for 1.08 million gas.
 
-The server goes on after the visitor has left: it checks the coverage of each new vault about once an hour, for a day at most ([measured](OPERATIONS.md#money)).
+The server goes on after the visitor has left: it checks the coverage of the vault about once an hour, and stops two hours after its last operation ([why](OPERATIONS.md#money)).
 
 ## Deployment
 
