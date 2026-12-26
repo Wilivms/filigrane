@@ -34,17 +34,16 @@ A lender from outside the vault can also register its loan: it gets second rank 
 
 ## Try it in 2 minutes
 
-Open [filigrane-nu.vercel.app](https://filigrane-nu.vercel.app). This part needs no account, no wallet and no gas.
+Open [filigrane-nu.vercel.app](https://filigrane-nu.vercel.app). You need no wallet, no account and no gas.
 
-1. **Be a lender.** On **Positions**, press **Look as Lender A**. Its loan is decrypted for you.
-2. **Be its rival.** Press **Look as its rival**. Same vault, another loan. Neither can read the other's.
-3. **Be the fund.** On **Borrow**, press **Look as the fund**. It sees its collateral and every loan it owes.
-4. **Try to cheat.** On **Attack**, press **Read a rival's loan**, then **Try to read it**. Further down, guess which of two real loans was refused: nothing onchain tells them apart.
-5. **Watch the market.** Press **Stop looking** on **Borrow** first. **Auctions** shows the sale in progress and past ones. **Activity** shows what anyone can read onchain.
+1. **Look.** On the home page, choose **Lender A**: the Zama network decrypts its loan for you. Press **Try to read it** next to Lender B's loan: the network refuses. **The fund** reads everything.
+2. **Play.** Press **Play the story**. You pledge collateral as the fund, lend as Lender A, then try to lend as its rival, Lender B. These are real transactions on BSC testnet, sent by throwaway accounts made in the page.
+3. **Compare.** Lender B was refused. Switch between **Everyone**, **Lender A**, **Lender B** and **The fund** to see who can tell. Onchain, both loans look alike.
+4. **Attack.** On **Attack**, try to read a loan, take the collateral or force a sale. Every attempt runs against the live contracts.
 
 ## Then test every feature
 
-Press **Lender** or **Fund** and create an account with a passkey. One passkey gives you both seats, and test money is free. Switch seats at the top of the page. Amounts are in thousands of dollars. Follow this order:
+Press **Go on with this vault** at the end of the story, or press **Lender** or **Fund** at the top. **Start now** makes accounts that last as long as the tab. A passkey lets you come back to them. Either way you get both seats, and test money is free. Switch seats at the top of the page. Amounts are in thousands of dollars. Follow this order:
 
 | Feature | Seat and page | What to do |
 |---|---|---|
@@ -56,12 +55,22 @@ Press **Lender** or **Fund** and create an account with a passkey. One passkey g
 | **Secret vote** | Fund, Borrow, then Lender, Positions | **Ask for an exception**. The page adds three test lenders in one or two minutes. Ask the lenders, switch seat, give the last vote and press **Publish the result** |
 | **Late loan, partial sale** | Fund, Borrow, then Lender | Offer a second-rank loan of 4 minutes and lend 10. Wait for the due date and 3 more minutes. In Positions, Problem, press **Prove that it is unpaid** |
 | **Sealed auction** | Lender, Auctions | Invite yourself and bid. After 5 minutes, press **Publish it now** if the result is not there yet. The late loan is paid and the vault goes on |
-| **Full sale** | Same pages, with a new passkey | Deposit 100, then lend 60 in first rank for 4 minutes and leave it unpaid. A part would not be enough, so everything is sold. Collect your money in Positions |
+| **Full sale** | Same pages, with new accounts | Deposit 100, then lend 60 in first rank for 4 minutes and leave it unpaid. A part would not be enough, so everything is sold. Collect your money in Positions |
 | **Read-only access** | Any seat, Activity | **Give a read-only access** to an auditor's address, until a date. It can read and never act |
 | **Resale of a loan** | Lender, Positions, Sell | Sell a second-rank loan at a secret price. The buyer must be another second-rank lender, so this one needs a second person |
 | **Hidden visitor** | Attack | **Find out who is looking**, then turn on the [private connection](docs/PRIVATE-CONNECTION.md) and look again |
 
 The waiting times are those of the demo. The standard vaults give the fund a full day. A normal wallet works too, with your own test gas.
+
+## The five judging questions
+
+| | Answer | Where to check |
+|---|---|---|
+| **Use case** | Rival lenders share one collateral without a middleman who reads every book. With public amounts, no lender would join | [The idea](#the-idea-in-2-minutes) |
+| **Confidentiality** | Amounts, rates, votes, bids and declarations stay encrypted. A refused loan looks like an accepted one: same status, same events, 120 gas apart on 1.65M | [who can see what](#would-it-break-if-the-data-were-public), [a refused loan](https://testnet.bscscan.com/tx/0xe0212e3f52739c7da76c5f22b8ae232f7a021d6b9e3654d84229ba574bd62bef) and [the same one accepted](https://testnet.bscscan.com/tx/0x62c5aebb2e4204b169553faae554abd48b99a752556b878ae4865d9459c584ec) |
+| **End to end** | Loans, votes, outside debt, late payments, sealed sales and payouts, all from the site | [the story onchain](#proof-that-it-runs), [every feature](#then-test-every-feature) |
+| **Experience** | A first loan without wallet, account or gas. Amounts are typed and read in dollars | [Play the story](https://filigrane-nu.vercel.app/#play) |
+| **Mainnet readiness** | 177 contract tests, each known attack has one, random sequences checked against a plain copy of the rules, measured limits | [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md), [path to mainnet](#path-to-mainnet) |
 
 ## Proof that it runs
 

@@ -3,8 +3,11 @@
  * PRF extension), and every test account is derived from it: the same passkey always gives the same fund, the same lender, and the same
  * test lenders that the page plays to make a vote possible. The keys
  * live in the memory of the page and are never stored.
+ *
+ * Someone who only wants to try the site gets the same set of accounts from a random secret instead. It stays in this tab, so
+ * that a reload does not lose the vault, and disappears with it. Test money only.
  */
-import { concat, keccak256, toHex, type Hex } from "viem";
+import { concat, hexToBytes, keccak256, toHex, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
 const PROMPT = new TextEncoder().encode("filigrane accounts, version 1");
@@ -36,6 +39,19 @@ export async function passkeyAccounts(create: boolean) {
   let secret: ArrayBuffer;
   try { secret = await (create ? make() : ask()); }
   catch (error) { if ((error as Error).name === "NotAllowedError") throw new Error("The passkey request was closed. Nothing happened."); throw error; }
-  const key = (role: string): Hex => keccak256(concat([toHex(new Uint8Array(secret)), toHex(`filigrane/${role}`)]));
+  return derive(new Uint8Array(secret));
+}
+const GUEST = "filigrane.guest";
+export function guestAccounts() {
+  let kept: string | null = null;
+  try { kept = sessionStorage.getItem(GUEST); } catch { /* storage is off: the accounts then last until the page closes */ }
+  const secret = /^0x[0-9a-f]{64}$/.test(kept ?? "") ? hexToBytes(kept as Hex) : bytes(32);
+  try { sessionStorage.setItem(GUEST, toHex(secret)); } catch { /* same */ }
+  return derive(secret);
+}
+export const hasGuest = () => { try { return !!sessionStorage.getItem(GUEST); } catch { return false; } };
+export const forgetGuest = () => { try { sessionStorage.removeItem(GUEST); sessionStorage.removeItem("filigrane.story"); } catch { /* nothing was kept */ } };
+function derive(secret: Uint8Array) {
+  const key = (role: string): Hex => keccak256(concat([toHex(secret), toHex(`filigrane/${role}`)]));
   return { lender: privateKeyToAccount(key("lender")), fund: privateKeyToAccount(key("fund")), helpers: [1, 2, 3, 4].map((n) => privateKeyToAccount(key(`helper ${n}`))) };
 }

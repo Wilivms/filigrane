@@ -6,7 +6,7 @@
 import { encryptWorker, net, record } from "./net"; // first: it replaces the fetch of the page
 import { follow } from "./clock"; // then this: it gives the page the time of the chain
 import { isRefusal, relayerSaid, tryRival } from "./refusal";
-import { passkeyAccounts } from "./passkey";
+import { forgetGuest, guestAccounts, hasGuest, passkeyAccounts } from "./passkey";
 import { ZamaSDK } from "@zama-fhe/sdk";
 import { bscTestnet as zamaBscTestnet, hardhat as zamaLocal } from "@zama-fhe/sdk/chains";
 import { cleartext } from "@zama-fhe/sdk/cleartext";
@@ -171,13 +171,15 @@ async function connect() {
       await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: hexId, chainName: chain.name, nativeCurrency: chain.nativeCurrency, rpcUrls: [rpcUrl], blockExplorerUrls: explorer ? [explorer] : [] }] });
     }
   }
-  keys = null;
+  keys = null; guest = false;
   use(address ? open(address) : null);
   void reread().catch(() => {});
 }
 
-async function passkey(create: boolean, seat: "lender" | "fund") {
-  const made = await passkeyAccounts(create);
+const passkey = async (create: boolean, seat: "lender" | "fund") => { const made = await passkeyAccounts(create); guest = false; enter(made, seat); };
+/** Accounts made by the page, for someone who only wants to try. */
+let guest = false;
+function enter(made: ReturnType<typeof guestAccounts>, seat: "lender" | "fund") {
   viewing = before = null;
   keys = { lender: open(made.lender), fund: open(made.fund), helpers: made.helpers.map((h) => open(h)) };
   use(keys[seat]);
@@ -601,6 +603,72 @@ async function answer(vault: Address, name: string, args: unknown[], from: Addre
   }
 }
 const own = () => api.own as Address;
+const named = (logs: readonly any[], v: Address, name: string) => logs.filter((l) => same(l.address, v)).map((l) => { try { return decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }) as any; } catch { return null; } }).find((e) => e?.eventName === name);
+/** Test dollars and a little gas for lenders played by the page. The account in use, a fund, pays. */
+async function supply(list: Session[], amount: bigint) {
+  if (local) { for (const h of list) { await (client as any).request({ method: "anvil_setBalance", params: [h.address, "0xde0b6b3a7640000"] }); await transact(factory.cash, assetAbi, "mint", [h.address, amount]); } return; }
+  const underlying = await read<Address>(factory.cash, wrapperAbi, "underlying"), total = amount * BigInt(list.length);
+  await transact(underlying, erc20Abi, "mint", [session!.address, total]);
+  await transact(underlying, erc20Abi, "approve", [factory.cash, total]);
+  for (const h of list) {
+    await transact(factory.cash, wrapperAbi, "wrap", [h.address, amount]);
+    await share(h, HELPER_GAS - HELPER_GAS / 10n);
+  }
+}
+/** The fund in use sends an offer at 2% to a lender played by the page, which answers with this amount. */
+async function lendAs(h: Session, v: Address, amount: bigint, due: number) {
+  const position = await read<any>(v, vaultAbi, "position", [0, h.address]);
+  const offer = await transact(v, vaultAbi, "proposeTerms", [0, h.address, 0, position.due || due, ...(await encrypt(v, 200n))]);
+  const terms = named(offer.logs, v, "TermsProposed").args.termsId, money = await encryptAs(h, v, amount);
+  await transact(factory.cash, assetAbi, "setOperator", [v, (await chainTime()) + 30 * 86_400], h);
+  return transact(v, vaultAbi, "lend", [terms, ...money], h);
+}
+
+// ---------------------------------------------------------------- the story of the Play page
+
+/** One vault, two rival lenders, all played by the visitor. The second lender is the last test account, which a vote uses last. */
+const cast = () => ({ fund: keys!.fund, lenderA: keys!.lender, lenderB: keys!.helpers[3]! });
+type Cast = "fund" | "lenderA" | "lenderB";
+const story = {
+  start() { if (!guest || !keys) { guest = true; enter(guestAccounts(), "fund"); } else if (!same(account, keys.fund.address)) use(keys.fund); },
+  /** The fund opens a vault and pledges test BTC. */
+  async pledge(thousands: number, step: Step) {
+    story.start();
+    await running?.catch(() => {}); await refresh();
+    if (!api.own) { step("Opening the vault"); await transact(factory.address, factoryAbi, "createVault", [true]); await running; await refresh(); }
+    return api.deposit(0, thousands, step);
+  },
+  /** One of the lenders answers an offer of the fund. Returns what the chain shows, and the outcome that only two accounts can read. */
+  async lend(who: "lenderA" | "lenderB", thousands: number, step: Step) {
+    story.start();
+    const h = cast()[who], v = own(), units = cashUnits(thousands);
+    step("Giving the lender test dollars");
+    await supply([h], units);
+    step("Encrypting and lending");
+    const receipt = await lendAs(h, v, units, await until(60)), handle = named(receipt.logs, v, "OperationRecorded").args.outcome as string;
+    step("Reading the outcome");
+    for (let n = 0; n < 8 && !h.clear.has(handle); n++) { h.refused.delete(handle); await decrypt([{ handle, contract: v }], h); if (!h.clear.has(handle)) await new Promise((r) => setTimeout(r, 3_000)); }
+    if (!h.clear.has(handle)) throw new Error("The loan went through, but its outcome cannot be read yet. Try again in a moment.");
+    await running; await refresh();
+    return { out: Number(h.clear.get(handle)), seen: { hash: receipt.transactionHash, gas: Number(receipt.gasUsed), events: receipt.logs.length } };
+  },
+  /** What one of the three can read in the vault. Amounts in thousands of dollars, null if this account cannot read them. */
+  async see(who: Cast) {
+    const s = cast()[who], v = find(api.own)!, claim = (x: Cast) => v.raw.positions.find((p: any) => p.rank === 0 && same(p.who, cast()[x].address))?.claim as string | undefined;
+    const rows = { collateral: v.raw.books[0][0] as string, lenderA: claim("lenderA"), lenderB: claim("lenderB") };
+    const may = (k: string) => who === "fund" || k === who, handles = Object.entries(rows).filter(([k, h]) => h && may(k)).map(([, h]) => h!);
+    await decrypt(handles.map((handle) => ({ handle, contract: v.id })), s);
+    const get = (h?: string) => (!h ? undefined : h === ZERO ? 0n : s.clear.get(h));
+    const held = may("collateral") ? get(rows.collateral) : undefined;
+    return { collateral: held === undefined ? null : usd(0, held, v.raw.prices[0][0]), lenderA: may("lenderA") ? dollars(get(rows.lenderA)) : null, lenderB: may("lenderB") ? dollars(get(rows.lenderB)) : null };
+  },
+  /** One lender really asks the network for the loan of the other. */
+  async pry(who: "lenderA" | "lenderB") {
+    const s = cast()[who], other = cast()[who === "lenderA" ? "lenderB" : "lenderA"], v = find(api.own)!, claim = (x: Session) => v.raw.positions.find((p: any) => p.rank === 0 && same(p.who, x.address))?.claim as Hex;
+    const ask = (h: Hex) => open(s.signer).sdk.decryption.decryptValues([{ encryptedValue: h, contractAddress: v.id }]);
+    return tryRival(async () => (await ask(claim(s)))[claim(s)] as bigint, async () => { await ask(claim(other)); return { said: null }; });
+  },
+};
 const until = async (days: number) => Number((await client.getBlock()).timestamp) + Math.round(days * 86_400);
 
 const api: any = {
@@ -608,10 +676,12 @@ const api: any = {
   account: () => account, connect, refresh, books, net,
   state: (id: string | null) => find(id)?.state,
   kind: () => (keys ? "passkey" : account ? "wallet" : null),
+  /** Accounts of this tab, without a passkey or a wallet. */
+  guest: () => (guest && !!keys) || (!account && hasGuest()), enterGuest(seat: "lender" | "fund") { guest = true; enter(guestAccounts(), seat); }, story,
   passkey: (create: boolean, seat: "lender" | "fund") => passkey(create, seat),
   /** Changes the account in use. With a wallet, both seats are the same account. */
   play(seat: Seat) { if (viewing) return; if (!keys || seat === "public" || same(account, keys[seat].address)) return; use(keys[seat]); void fuel().catch(() => {}); void reread().catch(() => {}); },
-  leave() { keys = null; viewing = before = null; use(null); void reread().catch(() => {}); },
+  leave() { if (guest) forgetGuest(); guest = false; keys = null; viewing = before = null; use(null); void reread().catch(() => {}); },
   name: (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`,
   error: (e: unknown) => {
     if (e instanceof BaseError) {
@@ -665,26 +735,12 @@ const api: any = {
   },
   /** Three more first-rank lenders, played by the page: a vote needs four. Their accounts come from the same passkey. */
   async practice(step: Step) {
-    const v = own(), fund = session!, list = keys!.helpers.slice(0, api.missing().lenders), amount = 2_000n * BigInt(CASH), due = await until(60);
+    const v = own(), list = keys!.helpers.slice(0, api.missing().lenders), amount = 2_000n * BigInt(CASH), due = await until(60);
     step("Creating the lenders");
-    if (local) for (const h of list) { await (client as any).request({ method: "anvil_setBalance", params: [h.address, "0xde0b6b3a7640000"] }); await transact(factory.cash, assetAbi, "mint", [h.address, amount]); }
-    else {
-      const underlying = await read<Address>(factory.cash, wrapperAbi, "underlying"), total = amount * BigInt(list.length);
-      await transact(underlying, erc20Abi, "mint", [fund.address, total]);
-      await transact(underlying, erc20Abi, "approve", [factory.cash, total]);
-      for (const h of list) {
-        await transact(factory.cash, wrapperAbi, "wrap", [h.address, amount]);
-        await share(h, HELPER_GAS - HELPER_GAS / 10n);
-      }
-    }
+    await supply(list, amount);
     for (const [i, h] of list.entries()) {
       step(`Lender ${i + 1} of ${list.length} is lending`);
-      const position = await read<any>(v, vaultAbi, "position", [0, h.address]);
-      const receipt = await transact(v, vaultAbi, "proposeTerms", [0, h.address, 0, position.due || due, ...(await encrypt(v, 200n))]);
-      const terms = receipt.logs.filter((l) => same(l.address, v)).map((l) => { try { return decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }) as any; } catch { return null; } }).find((e) => e?.eventName === "TermsProposed").args.termsId;
-      const time = Number((await client.getBlock()).timestamp), money = await encryptAs(h, v, amount);
-      await transact(factory.cash, assetAbi, "setOperator", [v, time + 30 * 86_400], h);
-      await transact(v, vaultAbi, "lend", [terms, ...money], h);
+      await lendAs(h, v, amount, due);
     }
     await running; await refresh();
     return api.missing()?.lenders ? 2 : 1;
@@ -909,4 +965,5 @@ const script = document.createElement("script");
 script.src = "app.js";
 document.body.append(script);
 while (!(await refresh().then(() => true, () => false))) await new Promise((r) => setTimeout(r, 2_000));
+if (hasGuest() && !account) api.enterGuest("fund"); // the same tab was reloaded
 setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, POLL);
