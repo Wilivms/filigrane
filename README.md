@@ -70,7 +70,7 @@ The waiting times are those of the demo. The standard vaults give the fund a ful
 | **Confidentiality** | Amounts, rates, votes, bids and declarations stay encrypted. A refused loan looks like an accepted one: same status, same events, 120 gas apart on 1.65M | [who can see what](#would-it-break-if-the-data-were-public), [a refused loan](https://testnet.bscscan.com/tx/0xe0212e3f52739c7da76c5f22b8ae232f7a021d6b9e3654d84229ba574bd62bef) and [the same one accepted](https://testnet.bscscan.com/tx/0x62c5aebb2e4204b169553faae554abd48b99a752556b878ae4865d9459c584ec) |
 | **End to end** | Loans, votes, outside debt, late payments, sealed sales and payouts, all from the site | [the story onchain](#proof-that-it-runs), [every feature](#then-test-every-feature) |
 | **Experience** | A first loan without wallet, account or gas. Amounts are typed and read in dollars | [Play the story](https://filigrane-nu.vercel.app/#play) |
-| **Mainnet readiness** | 177 contract tests, each known attack has one, random sequences checked against a plain copy of the rules, measured limits | [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md), [path to mainnet](#path-to-mainnet) |
+| **Mainnet readiness** | 178 contract tests, each known attack has one, random sequences checked against a plain copy of the rules, measured limits | [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md), [path to mainnet](#path-to-mainnet) |
 
 ## Proof that it runs
 
@@ -116,7 +116,7 @@ All known limits are in [SECURITY.md](SECURITY.md).
 
 1. An independent audit. None has been made.
 2. A pilot with one fund and its real lenders, to set the ratios and the delays.
-3. The opening of the Zama Protocol on BNB Smart Chain mainnet, [planned for 2027](https://theblock.co/news/ecosystems/2026-12-15-zama-expands-beyond-ethereum-with-confidential-tokens-bnb-chain-targets-2027-mainnet-launch-455300), and a confidential dollar there. On 25 December 2026, the [official registry](https://github.com/zama-ai/protocol-registry) listed none on that chain.
+3. The opening of the Zama Protocol on BNB Smart Chain mainnet, [planned for 2027](https://theblock.co/news/ecosystems/2026-12-15-zama-expands-beyond-ethereum-with-confidential-tokens-bnb-chain-targets-2027-mainnet-launch-455300), and a confidential dollar there. On 25 December 2026, the [official registry](https://github.com/zama-ai/protocol-registry) listed none on that chain. `npm run preflight` in `scripts` reads the chain and says what is there and what is missing ([docs/MAINNET.md](docs/MAINNET.md)).
 4. Passkey accounts as smart accounts, with a way to recover them. Today the page holds the key in memory while it is open.
 5. A [relayer API key](https://docs.zama.org/protocol/sdk/guides/relayer-api-keys.md) kept on a server, never in the page, and a paid RPC endpoint.
 6. Several independent operators for the public steps. Anyone can already run them.
@@ -164,6 +164,8 @@ On BSC testnet, `npm run keys` creates a test key in `.env` and prints the addre
 | [SECURITY.md](SECURITY.md) | attacks closed, with their tests, and known limits |
 | [contracts/](contracts) | contracts, tests, deployment |
 | [docs/CONTRACTS.md](docs/CONTRACTS.md) | verified contracts on BSC testnet |
+| [docs/MAINNET.md](docs/MAINNET.md) | is mainnet ready, and what to do when something fails |
+| [docs/SLITHER.md](docs/SLITHER.md) | static analysis, finding by finding |
 | [docs/DESIGN.md](docs/DESIGN.md) | attacks listed before the code, and what the reviews changed |
 | [docs/PRIVATE-CONNECTION.md](docs/PRIVATE-CONNECTION.md) | how the site hides who is looking |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | the server that keeps the demo alive |
