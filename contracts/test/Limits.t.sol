@@ -176,6 +176,38 @@ contract LimitsTest is VaultTest {
         }
     }
 
+    /// The secret steps too, for each day from today to 31 days ahead: declaration, private check, vote, resale, release.
+    function test_clock_of_the_secret_steps_from_today_to_31_days_ahead() public {
+        uint256 start = block.timestamp;
+        for (uint256 day; day <= 31; day++) {
+            uint256 snapshot = vm.snapshotState();
+            vm.warp(start + day * 1 days);
+            due = uint40(block.timestamp + 40 days);
+            _fourLoans();
+            _declare(L1, 20 * M, 40 * M);
+            assertEq(_outcome(_lend(L1, 30 * M)), NOT_COVERED); // above its own maximum
+            _send("removeDeclaration", L1, abi.encodeCall(vault.removeDeclaration, (L1)));
+            _send("checkCoverage", L2, abi.encodeCall(vault.checkCoverage, ()));
+            assertTrue(_holds());
+            _register(X1, 0, 50 * M);
+            _registerAt(X2, 0, 10 * M, 0, due);
+            _offer(X1, X2, 40 * M);
+            assertEq(_outcome(_buy(X2, X1, 40 * M, 40 * M)), DONE);
+            assertEq(_claim(Rank.Junior, X1), 0);
+            _request(5, 100);
+            _vote(L1, 50);
+            _vote(L2, 50);
+            _vote(L3, 50);
+            _vote(L4, 50);
+            assertTrue(_endVote());
+            assertEq(vault.coverageThreshold(), 95);
+            _repay(Rank.Senior, L1, ALL);
+            _close(Rank.Senior, L1);
+            assertEq(vault.lenders(Rank.Senior).length, 3);
+            vm.revertToState(snapshot);
+        }
+    }
+
     /// README example: five lenders, a 35% fall held by the reserve, then a 50% fall and a sale.
     function test_readme_example() public {
         address[5] memory l = [L1, L2, L3, L4, address(0x4005)];
