@@ -183,18 +183,19 @@ function enter(made: ReturnType<typeof guestAccounts>, seat: "lender" | "fund") 
   viewing = before = null;
   keys = { lender: open(made.lender), fund: open(made.fund), helpers: made.helpers.map((h) => open(h)) };
   use(keys[seat]);
-  void fuel().catch(() => {}); // in advance, so that the first action does not wait for it
+  void fuel(1n).catch(() => {}); // an empty account is filled in advance, so that the first action does not wait for it
   void reread().catch(() => {});
 }
 
 /** Passkey accounts start empty. The site gives them the test gas they need, against a small proof of work. */
-const HELPER_GAS = 700_000_000_000_000n; // 0.0007 tBNB: a first-rank loan (4.6M gas) and a vote (0.8M)
-const LOW = 1_200_000_000_000_000n; // 0.0012 tBNB: our largest transaction, a second-rank loan (8.8M gas), with its margin
+const LEND_GAS = 300_000_000_000_000n; // 0.0003 tBNB, for a test lender: a first-rank loan (1.7M gas on BSC testnet) with its margin
+const VOTE_GAS = 80_000_000_000_000n; // and a vote (0.4M)
 let filling: Promise<void> | null = null;
-const fuel = () => (filling ??= fill().finally(() => (filling = null)));
-async function fill() {
+/** Asks for test gas if the account in use has less than `need`, so that little is left behind in throwaway accounts. */
+const fuel = async (need: bigint) => { await filling?.catch(() => {}); await (filling = fill(need).finally(() => (filling = null))); };
+async function fill(need: bigint) {
   const s = session;
-  if (!s || s.reader || typeof s.signer === "string" || (await client.getBalance({ address: s.address })) >= LOW) return;
+  if (!s || s.reader || typeof s.signer === "string" || (await client.getBalance({ address: s.address })) >= need) return;
   if (local) return void (await (client as any).request({ method: "anvil_setBalance", params: [s.address, "0xde0b6b3a7640000"] }));
   const day = Math.floor(Date.now() / 864e5);
   let nonce = 0;
@@ -202,15 +203,22 @@ async function fill() {
   const answer = await fetch("/api/gas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: s.address, day, nonce }) });
   const { error } = (await answer.json().catch(() => ({}))) as { error?: string };
   if (!answer.ok) throw new Error(error ?? "The test gas could not be sent. Try again in a minute, or connect a wallet.");
-  for (let n = 0; n < 20 && (await client.getBalance({ address: s.address })) < LOW; n++) await new Promise((r) => setTimeout(r, 1_500));
+  for (let n = 0; n < 60 && (await client.getBalance({ address: s.address })) < need; n++) await new Promise((r) => setTimeout(r, 500));
 }
 
-/** Test gas for a test lender, taken from the account in use. */
-async function share(to: Session, least: bigint) {
-  if ((await client.getBalance({ address: to.address })) >= least) return;
-  await fuel();
+/** Brings a test lender to this much test gas, taken from the account in use. */
+async function share(to: Session, amount: bigint) {
+  const lacks = amount - (await client.getBalance({ address: to.address }));
+  if (lacks <= 0n) return;
+  await fuel(lacks + 21_000n * (await gasPrice()));
   const from = session!;
-  await client.waitForTransactionReceipt({ hash: await from.wallet.sendTransaction({ to: to.address, value: HELPER_GAS, gas: 21_000n, account: from.signer, chain } as never) });
+  await client.waitForTransactionReceipt({ hash: await from.wallet.sendTransaction({ to: to.address, value: lacks, gas: 21_000n, account: from.signer, chain } as never) });
+}
+let price: { at: number; value: Promise<bigint> } | null = null;
+/** The price of gas, asked at most every 30 seconds. */
+function gasPrice() {
+  if (!price || Date.now() - price.at > 30_000) price = { at: Date.now(), value: client.getGasPrice().catch((e) => { price = null; throw e; }) };
+  return price.value;
 }
 
 const tries = new Map<string, number>();
@@ -466,10 +474,11 @@ function books(id: string | null) {
 const LOOKING = "You are only looking. Open a test account to act.";
 async function transact(address: Address, abi: Abi, functionName: string, args: unknown[], s = session!) {
   if (s.reader) throw new Error(LOOKING);
-  if (s === session) await fuel();
   const request = { address, abi, functionName, args, account: s.signer } as never;
-  const gas = await client.estimateContractGas(request);
-  const hash = await s.wallet.writeContract({ ...(request as object), chain, gas: (gas * 13n) / 10n } as never);
+  // A test lender has just enough for its loan. The others keep a larger margin.
+  const gas = ((await client.estimateContractGas(request)) * (keys?.helpers.includes(s) ? 11n : 13n)) / 10n;
+  if (s === session && typeof s.signer !== "string") await fuel((gas * (await gasPrice()) * 11n) / 10n);
+  const hash = await s.wallet.writeContract({ ...(request as object), chain, gas } as never);
   const receipt = await client.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error("The transaction failed onchain. Nothing moved.");
   return receipt;
@@ -623,15 +632,15 @@ async function supply(list: Session[]) {
     await transact(underlying, erc20Abi, "approve", [factory.cash, total]);
     for (const h of poor) await transact(factory.cash, wrapperAbi, "wrap", [h.address, HELPER_CASH]);
   }
-  for (const h of list) await share(h, HELPER_GAS - HELPER_GAS / 10n);
+  for (const h of list) await share(h, LEND_GAS);
 }
 /** The fund in use sends an offer at 2% to a lender played by the page, which answers with this amount. An offer still open is used again. */
-async function lendAs(h: Session, v: Address, amount: bigint, due: number) {
+async function lendAs(h: Session, v: Address, amount: bigint, due: number, ready = encryptAs(h, v, amount)) {
   const now = await chainTime(), position = await read<any>(v, vaultAbi, "position", [0, h.address]);
   let terms: bigint | number | undefined = find(v)?.raw.terms.find((t: any) => !t.used && t.rank === 0 && t.due > now && same(t.lender, h.address))?.n;
   if (terms === undefined) terms = named((await transact(v, vaultAbi, "proposeTerms", [0, h.address, 0, position.due || due, ...(await encrypt(v, 200n))])).logs, v, "TermsProposed").args.termsId;
   if (!(await read<boolean>(factory.cash, assetAbi, "isOperator", [h.address, v]))) await transact(factory.cash, assetAbi, "setOperator", [v, now + 30 * 86_400], h);
-  return transact(v, vaultAbi, "lend", [terms, ...(await encryptAs(h, v, amount))], h);
+  return transact(v, vaultAbi, "lend", [terms, ...(await ready)], h);
 }
 /** Waits for the transactions these accounts already sent, whose answer may have been lost. Then reads the chain again. */
 async function caughtUp(...list: Session[]) {
@@ -684,10 +693,12 @@ const story = {
     const h = cast()[who], v = own(), done = already("Lend", h.address);
     let handle = done?.outcome as string | undefined, receipt: Awaited<ReturnType<typeof transact>> | null = null;
     if (!handle) {
+      const ready = encryptAs(h, v, cashUnits(thousands)); // at the same time as the test dollars
+      ready.catch(() => {});
       step("Giving the lender test dollars");
       await supply([h]);
       step("Encrypting and lending");
-      receipt = await lendAs(h, v, cashUnits(thousands), await until(60));
+      receipt = await lendAs(h, v, cashUnits(thousands), await until(60), ready);
       handle = named(receipt.logs, v, "OperationRecorded").args.outcome as string;
     }
     step("Reading the outcome");
@@ -724,7 +735,7 @@ const api: any = {
   guest: () => (guest && !!keys) || (!account && hasGuest()), enterGuest(seat: "lender" | "fund") { guest = true; enter(guestAccounts(), seat); }, story,
   passkey: (create: boolean, seat: "lender" | "fund") => passkey(create, seat),
   /** Changes the account in use. With a wallet, both seats are the same account. */
-  play(seat: Seat) { if (viewing) return; if (!keys || seat === "public" || same(account, keys[seat].address)) return; use(keys[seat]); void fuel().catch(() => {}); void reread().catch(() => {}); },
+  play(seat: Seat) { if (viewing) return; if (!keys || seat === "public" || same(account, keys[seat].address)) return; use(keys[seat]); void fuel(1n).catch(() => {}); void reread().catch(() => {}); },
   leave() { if (guest) forgetGuest(); guest = false; keys = null; viewing = before = null; use(null); void reread().catch(() => {}); },
   name: (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`,
   error: (e: unknown) => {
@@ -798,7 +809,7 @@ const api: any = {
       const [p, voted] = await Promise.all([read<any>(v, vaultAbi, "position", [0, h.address]), read<boolean>(v, vaultAbi, "hasVoted", [round, h.address])]);
       if (!p.admitted || voted) continue;
       step("The test lenders are voting");
-      if (!local) await share(h, HELPER_GAS / 4n);
+      if (!local) await share(h, VOTE_GAS);
       await transact(v, vaultAbi, "voteOnException", await encryptAs(h, v, 0n), h);
     }
   },

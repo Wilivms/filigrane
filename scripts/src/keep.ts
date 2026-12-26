@@ -41,7 +41,7 @@ const budget: Budget = new Budget(limits, 3, () => balance > DEMO_COST);
 const TAP: Address = "0xCA08454bF445905FDbf5e8F28cca20f8F420dDaC";
 const TAP_LEVEL = parseEther("0.012");
 /** Under this, app/api/gas.js refuses to give. */
-const TAP_EMPTY = parseEther("0.0026");
+const TAP_EMPTY = parseEther("0.0019");
 
 const started = Date.now();
 const crank = crankActor();
