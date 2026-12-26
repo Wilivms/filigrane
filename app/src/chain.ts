@@ -493,7 +493,7 @@ async function allow(token: Address, vault: Address, step: Step) {
 async function topUp(units: bigint, step: Step) {
   const handle = await read<string>(factory.cash, assetAbi, "confidentialBalanceOf", [account!]);
   await decrypt([{ handle, contract: factory.cash }]);
-  if ((value(handle) ?? 0n) < units) await mintCash(units > 200_000n * BigInt(CASH) ? units : 200_000n * BigInt(CASH), step);
+  if ((value(handle) ?? 0n) < units) { const sums = [200_000n, 1_000_000n].map((n) => n * BigInt(CASH)); await mintCash(sums.find((n) => n >= units) ?? units, step); } // a round sum, since wrapping is public
 }
 async function mintCash(units: bigint, step: Step) {
   step("Getting test dollars");
@@ -504,6 +504,8 @@ async function mintCash(units: bigint, step: Step) {
   await transact(factory.cash, wrapperAbi, "wrap", [account!, units]);
 }
 
+/** 1,000 BTC, or 100,000 ETH or BNB: more than any test deposit, so the public mint says nothing about it. */
+const ROUND = 10n ** 11n;
 const cashUnits = (thousands: number) => BigInt(Math.round(thousands * K * CASH));
 
 /** An encrypted operation. It succeeds onchain either way, so its real outcome is decrypted afterwards. */
@@ -604,24 +606,53 @@ async function answer(vault: Address, name: string, args: unknown[], from: Addre
 }
 const own = () => api.own as Address;
 const named = (logs: readonly any[], v: Address, name: string) => logs.filter((l) => same(l.address, v)).map((l) => { try { return decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }) as any; } catch { return null; } }).find((e) => e?.eventName === name);
-/** Test dollars and a little gas for lenders played by the page. The account in use, a fund, pays. */
-async function supply(list: Session[], amount: bigint) {
-  if (local) { for (const h of list) { await (client as any).request({ method: "anvil_setBalance", params: [h.address, "0xde0b6b3a7640000"] }); await transact(factory.cash, assetAbi, "mint", [h.address, amount]); } return; }
-  const underlying = await read<Address>(factory.cash, wrapperAbi, "underlying"), total = amount * BigInt(list.length);
-  await transact(underlying, erc20Abi, "mint", [session!.address, total]);
-  await transact(underlying, erc20Abi, "approve", [factory.cash, total]);
-  for (const h of list) {
-    await transact(factory.cash, wrapperAbi, "wrap", [h.address, amount]);
-    await share(h, HELPER_GAS - HELPER_GAS / 10n);
+/** The same round sum for every test lender: it is wrapped in public, so it must say nothing about the loan. */
+const HELPER_CASH = 200_000n * BigInt(CASH);
+/** Test dollars and a little gas for lenders played by the page. The account in use, a fund, pays. Safe to call again. */
+async function supply(list: Session[]) {
+  const poor: Session[] = [];
+  for (const h of list) if ((await read<string>(factory.cash, assetAbi, "confidentialBalanceOf", [h.address])) === ZERO) poor.push(h);
+  if (local) {
+    for (const h of poor) await transact(factory.cash, assetAbi, "mint", [h.address, HELPER_CASH]);
+    for (const h of list) await (client as any).request({ method: "anvil_setBalance", params: [h.address, "0xde0b6b3a7640000"] });
+    return;
   }
+  if (poor.length) {
+    const underlying = await read<Address>(factory.cash, wrapperAbi, "underlying"), total = HELPER_CASH * BigInt(poor.length);
+    await transact(underlying, erc20Abi, "mint", [session!.address, total]);
+    await transact(underlying, erc20Abi, "approve", [factory.cash, total]);
+    for (const h of poor) await transact(factory.cash, wrapperAbi, "wrap", [h.address, HELPER_CASH]);
+  }
+  for (const h of list) await share(h, HELPER_GAS - HELPER_GAS / 10n);
 }
-/** The fund in use sends an offer at 2% to a lender played by the page, which answers with this amount. */
+/** The fund in use sends an offer at 2% to a lender played by the page, which answers with this amount. An offer still open is used again. */
 async function lendAs(h: Session, v: Address, amount: bigint, due: number) {
-  const position = await read<any>(v, vaultAbi, "position", [0, h.address]);
-  const offer = await transact(v, vaultAbi, "proposeTerms", [0, h.address, 0, position.due || due, ...(await encrypt(v, 200n))]);
-  const terms = named(offer.logs, v, "TermsProposed").args.termsId, money = await encryptAs(h, v, amount);
-  await transact(factory.cash, assetAbi, "setOperator", [v, (await chainTime()) + 30 * 86_400], h);
-  return transact(v, vaultAbi, "lend", [terms, ...money], h);
+  const now = await chainTime(), position = await read<any>(v, vaultAbi, "position", [0, h.address]);
+  let terms: bigint | number | undefined = find(v)?.raw.terms.find((t: any) => !t.used && t.rank === 0 && t.due > now && same(t.lender, h.address))?.n;
+  if (terms === undefined) terms = named((await transact(v, vaultAbi, "proposeTerms", [0, h.address, 0, position.due || due, ...(await encrypt(v, 200n))])).logs, v, "TermsProposed").args.termsId;
+  if (!(await read<boolean>(factory.cash, assetAbi, "isOperator", [h.address, v]))) await transact(factory.cash, assetAbi, "setOperator", [v, now + 30 * 86_400], h);
+  return transact(v, vaultAbi, "lend", [terms, ...(await encryptAs(h, v, amount))], h);
+}
+/** Waits for the transactions these accounts already sent, whose answer may have been lost. Then reads the chain again. */
+async function caughtUp(...list: Session[]) {
+  const count = (address: Address, blockTag: "latest" | "pending") => client.getTransactionCount({ address, blockTag });
+  for (let n = 0; n < 20 && (await Promise.all(list.map(async (s) => (await count(s.address, "latest")) < (await count(s.address, "pending"))))).some(Boolean); n++) await new Promise((r) => setTimeout(r, 1_000));
+  await running?.catch(() => {});
+  await refresh();
+}
+/** An operation of the vault in use that is already onchain: a step whose answer was lost must not be done twice. */
+const already = (kind: string, who: Address) => find(api.own)?.raw.operations.find((o: any) => KINDS[o.kind] === kind && same(o.actor, who));
+/** Decrypts the outcome of an operation. Throws if it cannot be read: the visitor can try again. */
+async function outcomeOf(handle: string, contract: Address, s = session!) {
+  for (let n = 0; n < 8 && !s.clear.has(handle); n++) { s.refused.delete(handle); await decrypt([{ handle, contract }], s); if (!s.clear.has(handle)) await new Promise((r) => setTimeout(r, 3_000)); }
+  if (!s.clear.has(handle)) throw new Error("The transaction went through, but its outcome cannot be read yet. Try again in a moment.");
+  return Number(s.clear.get(handle));
+}
+/** The receipt of a recent operation, found again from its encrypted outcome. */
+async function receiptOf(v: Address, outcome: string) {
+  const last = await client.getBlockNumber(), logs = await client.getLogs({ address: v, fromBlock: last > 9_000n ? last - 9_000n : 0n, toBlock: last });
+  const log = logs.find((l) => { try { const e = decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }) as any; return e.eventName === "OperationRecorded" && e.args.outcome === outcome; } catch { return false; } });
+  return log ? client.getTransactionReceipt({ hash: log.transactionHash! }) : null;
 }
 
 // ---------------------------------------------------------------- the story of the Play page
@@ -631,26 +662,39 @@ const cast = () => ({ fund: keys!.fund, lenderA: keys!.lender, lenderB: keys!.he
 type Cast = "fund" | "lenderA" | "lenderB";
 const story = {
   start() { if (!guest || !keys) { guest = true; enter(guestAccounts(), "fund"); } else if (!same(account, keys.fund.address)) use(keys.fund); },
-  /** The fund opens a vault and pledges test BTC. */
+  /** The fund opens a vault and pledges test BTC. Every part of a step that is already onchain is skipped, so it can be tried again. */
   async pledge(thousands: number, step: Step) {
     story.start();
-    await running?.catch(() => {}); await refresh();
-    if (!api.own) { step("Opening the vault"); await transact(factory.address, factoryAbi, "createVault", [true]); await running; await refresh(); }
-    return api.deposit(0, thousands, step);
+    await caughtUp(cast().fund);
+    if (!api.own) {
+      step("Opening the vault");
+      await transact(factory.address, factoryAbi, "createVault", [true]);
+      for (let n = 0; n < 8 && !api.own; n++) { await running?.catch(() => {}); await refresh(); if (!api.own) await new Promise((r) => setTimeout(r, 1_000)); }
+      if (!api.own) throw new Error("The vault is open, but this page cannot see it yet. Try again in a moment.");
+    }
+    const done = already("Deposit", session!.address);
+    if (!done) return api.deposit(0, thousands, step);
+    step("Reading the outcome");
+    return outcomeOf(done.outcome, own());
   },
   /** One of the lenders answers an offer of the fund. Returns what the chain shows, and the outcome that only two accounts can read. */
   async lend(who: "lenderA" | "lenderB", thousands: number, step: Step) {
     story.start();
-    const h = cast()[who], v = own(), units = cashUnits(thousands);
-    step("Giving the lender test dollars");
-    await supply([h], units);
-    step("Encrypting and lending");
-    const receipt = await lendAs(h, v, units, await until(60)), handle = named(receipt.logs, v, "OperationRecorded").args.outcome as string;
+    await caughtUp(cast().fund, cast()[who]);
+    const h = cast()[who], v = own(), done = already("Lend", h.address);
+    let handle = done?.outcome as string | undefined, receipt: Awaited<ReturnType<typeof transact>> | null = null;
+    if (!handle) {
+      step("Giving the lender test dollars");
+      await supply([h]);
+      step("Encrypting and lending");
+      receipt = await lendAs(h, v, cashUnits(thousands), await until(60));
+      handle = named(receipt.logs, v, "OperationRecorded").args.outcome as string;
+    }
     step("Reading the outcome");
-    for (let n = 0; n < 8 && !h.clear.has(handle); n++) { h.refused.delete(handle); await decrypt([{ handle, contract: v }], h); if (!h.clear.has(handle)) await new Promise((r) => setTimeout(r, 3_000)); }
-    if (!h.clear.has(handle)) throw new Error("The loan went through, but its outcome cannot be read yet. Try again in a moment.");
+    const out = await outcomeOf(handle, v, h);
+    receipt ??= await receiptOf(v, handle).catch(() => null);
     await running; await refresh();
-    return { out: Number(h.clear.get(handle)), seen: { hash: receipt.transactionHash, gas: Number(receipt.gasUsed), events: receipt.logs.length } };
+    return { out, seen: receipt && { hash: receipt.transactionHash, gas: Number(receipt.gasUsed), events: receipt.logs.length } };
   },
   /** What one of the three can read in the vault. Amounts in thousands of dollars, null if this account cannot read them. */
   async see(who: Cast) {
@@ -697,12 +741,12 @@ const api: any = {
     await allow(factory.cash, o.v, step);
     return operate(o.v, step, o.rank === 1 ? "lend" : "register", [o.n], cashUnits(thousands));
   },
-  /** Collateral is worthless and free on testnet, so the missing part is minted first. */
+  /** Collateral is worthless and free on testnet, so it is minted first if needed: a round sum, since a mint is public. */
   async deposit(i: number, thousands: number, step: Step) {
     const token = factory.assets[i]!.token, units = unitsOf(i, thousands), handle = await read<string>(token, assetAbi, "confidentialBalanceOf", [account!]);
     await decrypt([{ handle, contract: token }]);
     const held = value(handle) ?? 0n;
-    if (held < units) { step(`Getting test ${db.assets[i]}`); await transact(token, assetAbi, "mint", [account!, units - held]); }
+    if (held < units) { step(`Getting test ${db.assets[i]}`); await transact(token, assetAbi, "mint", [account!, units < ROUND ? ROUND : 10n ** BigInt(String(units).length)]); }
     await allow(token, own(), step);
     return operate(own(), step, "deposit", [i], units);
   },
@@ -735,9 +779,11 @@ const api: any = {
   },
   /** Three more first-rank lenders, played by the page: a vote needs four. Their accounts come from the same passkey. */
   async practice(step: Step) {
-    const v = own(), list = keys!.helpers.slice(0, api.missing().lenders), amount = 2_000n * BigInt(CASH), due = await until(60);
+    await caughtUp(session!, ...keys!.helpers);
+    const v = own(), lent = new Set(find(v)!.raw.positions.filter((p: any) => p.rank === 0 && value(p.claim) !== 0n).map((p: any) => p.who.toLowerCase()));
+    const list = keys!.helpers.filter((h) => !lent.has(h.address.toLowerCase())).slice(0, api.missing().lenders), amount = 2_000n * BigInt(CASH), due = await until(60);
     step("Creating the lenders");
-    await supply(list, amount);
+    await supply(list);
     for (const [i, h] of list.entries()) {
       step(`Lender ${i + 1} of ${list.length} is lending`);
       await lendAs(h, v, amount, due);

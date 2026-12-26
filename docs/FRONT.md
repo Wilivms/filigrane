@@ -306,3 +306,16 @@ Errors from the tokens (`ERC7984UnauthorizedSpender`: `setOperator` is missing) 
 | `await accessOf(address)` | its end date, 0 if there is none |
 
 The vault to show is `Model.featured`. In the view of a role, it is the only one in the lists. `Date.now()` follows the time of the chain in the whole page. The keys of the three viewers are public on purpose, see `deployments/viewers-97.json`. The server renews their access.
+
+## 11. Guest accounts and the story
+
+| Call | Result |
+|---|---|
+| `enterGuest(seat)` | opens accounts made by the page for this tab. A reload keeps them, `leave()` deletes them |
+| `guest()` | is the visitor using them, or about to after a reload? |
+| `await story.pledge(100, step)` | opens the vault if there is none, and deposits test BTC once. Returns the outcome, 1 if it went through |
+| `await story.lend("lenderA", 50, step)` | an offer, then a loan. Returns `{ out, seen }`: the outcome that only the fund and this lender can read, and what the chain shows (`hash`, `gas`, `events`; `null` if the transaction cannot be found again) |
+| `await story.see(who)` | what `"fund"`, `"lenderA"` or `"lenderB"` reads in the vault |
+| `await story.pry(who)` | one lender asks for the loan of the other. Same answer as `tryAs` |
+
+A step that failed can be called again: it looks at the chain first and only does what is missing. Lender B is the last test account of the visitor, and a vote uses the other three first.

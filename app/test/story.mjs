@@ -1,0 +1,129 @@
+/**
+ * The story of the Play page and the guest accounts, in a real browser on a local node. Transactions are really sent there.
+ *
+ *   npm run test:story -- http://localhost:8123       built for chain 31337, with a seeded demo
+ *
+ * ONLY=story, ONLY=lost or ONLY=vote runs one part.
+ */
+import { failed, page, rpc } from "./browser.mjs";
+
+if (!rpc) throw new Error("This test breaks things on purpose: run it on a local node.");
+
+/**
+ * `__lose`: transactions leave, but their answer never comes back, as when a phone loses its network at the wrong moment.
+ * It is the number of transactions that still go through normally. `__down` cuts the decryption service (browser.mjs).
+ */
+const CUT = `{const f=window.fetch.bind(window);window.__lose=null;window.fetch=async(i,o)=>{const b=String(o?.body??(i instanceof Request?await i.clone().text():''));const a=await f(i,o);if(/eth_sendRawTransaction/.test(b)&&window.__lose!==null){if(window.__lose>0)window.__lose--;else return new Response('{}',{status:503})}return a}}`;
+const STEPS = ["Pledge $100K", "Lend $50K", "Try to lend $40K"];
+const told = "(JSON.parse(sessionStorage.getItem('filigrane.story')||'{}').n||0)";
+const mine = "Model.db.loans.filter(l=>l.v===Model.own)";
+const ops = (kind) => `Model.db.ops.filter(o=>o.v===Model.own&&o.kind==='${kind}').length`;
+const loan = "Model.story.see('fund').then(x=>[x.collateral,x.lenderA,x.lenderB].map(Math.round).join())";
+const said = "document.querySelector('#play .tk .say').innerText"; // what the page answers
+const idle = "[...document.querySelectorAll('#play .tk .btn')].some(b=>!b.disabled)";
+
+async function reload(t) {
+  await t.cdp("Page.reload");
+  await t.sleep(500);
+  await t.until("window.Model?.loaded && Model.account()", 60);
+  await t.run(CUT);
+}
+async function step(t, n) {
+  await t.until(idle, 30);
+  await t.press(STEPS[n]);
+  return t.until(`${told}===${n + 1}`, 120);
+}
+
+// Lender A is owed its $50K and 2% of interest.
+
+/** The story from one end to the other, with a reload after each step. */
+async function story(t) {
+  const { check, run, until, press } = t;
+  await run(CUT);
+  await check("the fund pledges, without any account", step(t, 0));
+  const who = await run("JSON.stringify([Model.ME,Model.own])");
+  await reload(t);
+  await check("a reload keeps the accounts and the vault", (await run("JSON.stringify([Model.ME,Model.own])")) === who && /0x/.test(await run("Model.own")));
+  await check("Lender A lends", step(t, 1));
+  await reload(t);
+  await check("Lender B gets its answer", step(t, 2));
+  await reload(t);
+  await until(`${mine}.length===2`, 20);
+  const amounts = await run(loan);
+  await check(`Lender A is accepted and Lender B refused: ${amounts}`, amounts === "100,51,0");
+  await check("the page says so", until("/The loan was refused/.test(document.querySelector('#play').innerText)", 10));
+  await check("the vault is still the same", (await run("JSON.stringify([Model.ME,Model.own])")) === who);
+  await check("one deposit and two loans, no more", (await run(`[${ops("Deposit")},${ops("Lend")}].join()`)) === "1,2");
+  for (const w of ["lenderA", "lenderB"]) {
+    const seen = await run(`Model.story.see('${w}').then(x=>JSON.stringify(x))`), x = JSON.parse(seen);
+    await check(`${w} reads its loan and nothing else: ${seen}`, x[w] === (w === "lenderA" ? 51 : 0) && Object.entries(x).every(([k, v]) => k === w || v === null));
+    const pried = await run(`Model.story.pry('${w}').then(r=>JSON.stringify(r.said),e=>'ERROR '+e.message)`);
+    await check(`${w} is refused the loan of its rival: ${pried}`, !/ERROR|null/.test(pried));
+  }
+  await run("Model.leave()");
+  await check("signing out deletes the accounts and the story", (await run("Object.keys(sessionStorage).filter(k=>/^filigrane/.test(k)).join()")) === "");
+  await t.cdp("Page.reload"); await t.sleep(500); await until("window.Model?.loaded", 60); await t.sleep(1500);
+  await check("and a reload does not bring them back", run("!Model.account()&&!Model.guest()"));
+  await check("the page then starts from the first step", until(`/${STEPS[0].replace("$", "\\$")}/.test(document.querySelector('#play').innerText)`, 10));
+}
+
+/** Each step loses the network at the worst moment, then the visitor presses the button again. */
+async function lost(t) {
+  const { check, run, until, press } = t;
+  await run(CUT);
+  // The amount cannot be read after the transaction, or the answer to the transaction itself is lost.
+  const again = async (n, name, cut, mend) => {
+    await until(idle, 30);
+    await run(cut);
+    await run(`${said}=''`);
+    await press(STEPS[n]);
+    await check(`${name}: the step fails and says it`, (await until(`${idle}&&${said}`, 90)) && (await run(told)) === n);
+    console.log(`     ${await run(said)}`);
+    await run(mend);
+  };
+  await again(0, "the answer to the creation of the vault is lost", "window.__lose=0", "window.__lose=null");
+  await again(0, "the answer to the deposit is lost", "window.__lose=2", "window.__lose=null");
+  await again(0, "the outcome of the deposit cannot be read", "window.__down=true", "window.__down=false");
+  await check("then the pledge works", step(t, 0));
+  await check("one deposit", (await run(ops("Deposit"))) === 1);
+  await again(1, "the outcome of the loan cannot be read", "window.__down=true", "window.__down=false");
+  await reload(t);
+  await check("then Lender A lends, even after a reload", step(t, 1));
+  await again(2, "the answer to the offer is lost", "window.__lose=1", "window.__lose=null");
+  await again(2, "the answer to the loan is lost", "window.__lose=1", "window.__lose=null");
+  await check("then Lender B gets its answer", step(t, 2));
+  const amounts = await run(loan);
+  await check(`one loan each, the second refused: ${amounts}`, amounts === "100,51,0" && (await run(ops("Lend"))) === 2);
+  await check("each lender got one offer", (await run("Model.db.offers.filter(o=>o.v===Model.own).length")) === 0);
+  const seen = JSON.parse(await run("sessionStorage.getItem('filigrane.story')")).seen;
+  await check("both transactions can still be compared", seen[1]?.gas > 1e6 && seen[2]?.gas > 1e6 && /^0x/.test(seen[2]?.hash));
+}
+
+/** After the story, the same vault opens a vote. One of the test lenders fails on the way. */
+async function vote(t) {
+  const { check, run, until } = t;
+  await run(CUT);
+  for (const n of [0, 1, 2]) await step(t, n);
+  await until(`${mine}.length===2`, 20);
+  await check("three test lenders are missing", (await run("Model.missing().lenders")) === 3);
+  // Test money, then an offer, a right and a loan for each lender: the second loan is lost.
+  await run("window.__lose=8");
+  await check("the second test lender fails", /ERROR/.test(await run("Model.practice(()=>{}).then(String,e=>'ERROR '+e.message)")));
+
+  await run("window.__lose=null");
+  const again = await run("Model.practice(()=>{}).then(String,e=>'ERROR '+e.message)"), loans = await run(ops("Lend"));
+  await check(`pressing again adds the missing ones only: ${again}`, again === "1");
+  await check(`five lenders tried once each, the test lenders included: ${loans} loans`, loans === 5);
+  await check("the fund asks for an exception and the test lenders vote", (await run("Model.ask(5,2,()=>{}).then(String,e=>'ERROR '+e.message)")) === "1");
+  await run("Model.play('lender')");
+  await check("Lender A votes", (await run("Model.vote(Model.own??Model.db.loans.find(l=>l.who===Model.ME.lender).v,1,()=>{}).then(String,e=>'ERROR '+e.message)")) === "1");
+  const v = "Model.db.loans.find(l=>l.who===Model.ME.lender).v";
+  await t.pass(1200);
+  const end = await run(`Model.conclude(${v},()=>{}).then(String,e=>'ERROR '+e.message)`);
+  await check(`the exception is accepted: ${end}`, end === "1");
+}
+
+const only = process.env.ONLY, parts = { story, lost, vote };
+for (const [name, work] of Object.entries(parts)) if (!only || name === only) await page(0, work, "#play");
+console.log(failed ? `${failed} FAILED` : "ALL PASSED");
+process.exit(failed ? 1 : 0);

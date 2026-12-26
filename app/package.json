@@ -9,7 +9,8 @@
     "build": "node build.mjs",
     "check": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
-    "test:page": "node test/page.mjs"
+    "test:page": "node test/page.mjs",
+    "test:story": "node test/story.mjs"
   },
   "dependencies": {
     "@fontsource-variable/hanken-grotesk": "5.3.1",
