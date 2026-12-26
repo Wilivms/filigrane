@@ -3,7 +3,7 @@
  *
  *   npm run test:story -- http://localhost:8123       built for chain 31337, with a seeded demo
  *
- * ONLY=story, ONLY=lost, ONLY=vote, ONLY=large or ONLY=slow runs one part.
+ * ONLY=story, ONLY=lost, ONLY=vote, ONLY=large, ONLY=slow or ONLY=late runs one part.
  */
 import { ask, failed, page, rpc } from "./browser.mjs";
 
@@ -148,7 +148,22 @@ async function slow(t) {
   await check(`the deposit is onchain after ${seconds.toFixed(0)} s, while each decryption takes 9 more`, seconds < 8);
 }
 
-const only = process.env.ONLY, parts = { story, lost, vote, large, slow };
+/** The public node is made of several machines. Just after a transaction, the one that answers may not know it yet. */
+async function late(t) {
+  const { check, run, until, press } = t;
+  await run("{const f=window.fetch.bind(window);let at=0;window.__behind=0;window.fetch=async(i,o)=>{const b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(/eth_estimateGas|eth_fillTransaction/.test(b)&&Date.now()-at<1000){window.__behind++;const q=JSON.parse(b),e=x=>({jsonrpc:'2.0',id:x.id,error:{code:3,message:'execution reverted'}});return new Response(JSON.stringify(Array.isArray(q)?q.map(e):e(q)),{headers:{'content-type':'application/json'}})}const a=await f(i,o);if(/eth_sendRawTransaction/.test(b))at=Date.now();return a}}");
+  for (const n of [0, 1, 2]) await check(`${STEPS[n]}, with a node that is late`, step(t, n));
+  await check(`the node was late ${await run("window.__behind")} times`, (await run("window.__behind")) > 5);
+  // A real failure is still shown, and stays on the screen when the page reads the chain again.
+  await run("Model.leave()"); await t.cdp("Page.reload"); await t.sleep(500); await until("window.Model?.loaded", 60); await t.sleep(1000);
+  await run("Model.story.pledge=()=>Promise.reject(new Error('The network is down.'))");
+  await press(STEPS[0]);
+  await until(`/network is down/.test(${said})`, 10);
+  await run("Model.onchange()");
+  await check("a failure stays on the screen", run(`/network is down/.test(${said})`));
+}
+
+const only = process.env.ONLY, parts = { story, lost, vote, large, slow, late };
 for (const [name, work] of Object.entries(parts)) if (!only || name === only) await page(0, work, "#play");
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);

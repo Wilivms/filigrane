@@ -53,7 +53,12 @@ const rpcUrl = local ? "http://127.0.0.1:8545" : "https://bsc-testnet-rpc.public
 /** A block takes half a second. viem asks every four seconds by default, which a visitor waits for at each transaction. */
 const pollingInterval = local ? 200 : net.on ? 4_000 : 500;
 /** The public node spreads requests over several machines: after three more blocks, none of them answers with an older state. */
-const mined = (hash: Hex) => client.waitForTransactionReceipt({ hash, confirmations: local ? 1 : 3 });
+const mined = async (hash: Hex) => { const receipt = await client.waitForTransactionReceipt({ hash, confirmations: local ? 1 : 3 }); minedAt = Date.now(); return receipt; };
+let minedAt = 0;
+/** Some machines are later than that. Just after a transaction, an answer that ignores it is asked again. Nothing was sent when `late` matches. */
+async function steady<T>(act: () => Promise<T>, late: RegExp): Promise<T> {
+  for (;;) try { return await act(); } catch (error) { if (Date.now() - minedAt > 8_000 || !late.test(String((error as Error).message))) throw error; await new Promise((r) => setTimeout(r, 700)); }
+}
 const client = createPublicClient({ chain, pollingInterval, transport: http(rpcUrl, { batch: { batchSize: 40 }, retryCount: 4, timeout: WAIT }), batch: { multicall: local ? false : { batchSize: net.on ? 16_384 : 1_024 } } });
 /** The node above forgets receipts after a few hours. BNB Chain's own node keeps the two recorded loans. */
 const archive = local ? client : createPublicClient({ chain, transport: http("https://bsc-testnet.bnbchain.org", { retryCount: 4, timeout: WAIT }) });
@@ -193,7 +198,7 @@ function enter(made: ReturnType<typeof guestAccounts>, seat: "lender" | "fund") 
 }
 
 /** Passkey accounts start empty. The site gives them the test gas they need, against a small proof of work. */
-const LEND_GAS = 300_000_000_000_000n; // 0.0003 tBNB, for a test lender: a first-rank loan (1.7M gas on BSC testnet) with its margin
+const LEND_GAS = 330_000_000_000_000n; // 0.00033 tBNB, for a test lender: on BSC testnet a first-rank loan uses 1.7M gas, but the node asks for 2.5M and 10% more
 const VOTE_GAS = 80_000_000_000_000n; // and a vote (0.4M)
 let filling: Promise<void> | null = null;
 /** Asks for test gas if the account in use has less than `need`, so that little is left behind in throwaway accounts. */
@@ -218,7 +223,7 @@ async function share(to: Session, amount: bigint) {
   if (lacks <= 0n) return;
   await fuel(lacks + 21_000n * (await gasPrice()));
   const from = session!;
-  await mined(await from.wallet.sendTransaction({ to: to.address, value: lacks, gas: 21_000n, account: from.signer, chain } as never));
+  await mined(await steady(() => from.wallet.sendTransaction({ to: to.address, value: lacks, gas: 21_000n, account: from.signer, chain } as never), /insufficient funds|exceeds the balance|nonce too low|lower than the current nonce/i));
 }
 let price: { at: number; value: Promise<bigint> } | null = null;
 /** The price of gas, asked at most every 30 seconds. */
@@ -481,10 +486,10 @@ const LOOKING = "You are only looking. Open a test account to act.";
 async function transact(address: Address, abi: Abi, functionName: string, args: unknown[], s = session!) {
   if (s.reader) throw new Error(LOOKING);
   const request = { address, abi, functionName, args, account: s.signer } as never;
-  // A test lender has just enough for its loan. The others keep a larger margin.
-  const gas = ((await client.estimateContractGas(request)) * (keys?.helpers.includes(s) ? 11n : 13n)) / 10n;
+  // A lender paid by the account in use has just enough for its loan. The others keep a larger margin.
+  const gas = ((await steady(() => client.estimateContractGas(request), /revert|insufficient funds|exceeds/i)) * (keys && s !== session ? 11n : 13n)) / 10n;
   if (s === session && typeof s.signer !== "string") await fuel((gas * (await gasPrice()) * 11n) / 10n);
-  const hash = await s.wallet.writeContract({ ...(request as object), chain, gas } as never);
+  const hash = await steady(() => s.wallet.writeContract({ ...(request as object), chain, gas } as never), /insufficient funds|exceeds the balance|nonce too low|lower than the current nonce/i);
   const receipt = await mined(hash);
   if (receipt.status !== "success") throw new Error("The transaction failed onchain. Nothing moved.");
   return receipt;
