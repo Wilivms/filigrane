@@ -22,6 +22,9 @@ Result on 26 December 2026:
 | Zama SDK | **missing**: no entry for chain 56 in the version we use (3.10.0) |
 | A confidential dollar | **missing** |
 | Confidential BTC, ETH and BNB | **missing** |
+| ML-DSA-65 verifier at `0x71` (Hooke upgrade), only for post-quantum accounts | **absent** on 27 December 2026: nothing answers there. We found no date for it. On BSC testnet it is active |
+
+Without that verifier, creating a post-quantum account fails and says `VerifierMissing`. The vaults do not need it. `npm run preflight` asks it with a real signature.
 
 The contracts being there does not mean that the service is open: we did not ask the mainnet relayer for a decryption.
 

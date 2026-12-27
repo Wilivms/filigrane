@@ -93,6 +93,27 @@ The story costs 0.0014 tBNB. The site gives 0.0021 once, so that no step runs ou
 
 The server goes on after the visitor has left: it checks the coverage of the vault about once an hour, and stops two hours after its last operation ([why](OPERATIONS.md#money)). For a story played and left there, that is two checks, 0.00015 tBNB.
 
+## A post-quantum account
+
+Measured on 27 December 2026, in one vault, with the same calls ([postquantum-97.json](../deployments/postquantum-97.json)).
+
+| Action | Ordinary account | Post-quantum account | More |
+|---|---|---|---|
+| Loan | [1,669,019](https://testnet.bscscan.com/tx/0x9db4d5773755ac7b72c736802d1373782f207030dfe40493068fc5a47bd67970) | [1,806,633](https://testnet.bscscan.com/tx/0x0fbcfa87e04e7e2af760eb19fcf0b05cb1b918ac61929a1d9e5840aadeef45ec) | 137,614 |
+| `wrap` | [349,560](https://testnet.bscscan.com/tx/0xe02649c42a8c397069f2d5b9c172094181342c673c3e00001ff9d4f8f18213d5) | [487,008](https://testnet.bscscan.com/tx/0x131da4536b4a91eb851e9ff3d61375937464fc93e8bc0f0eb28e156f51198532) | 137,448 |
+| `setOperator` | [51,210](https://testnet.bscscan.com/tx/0x7a808db3054a5778f435357b4c581bac92890068547a6750de677ada83085c4e) | [237,550](https://testnet.bscscan.com/tx/0x92d3a9daf665baa90baed76ecd8f931c5116a8695d4aa157c4b816f79dc33ad4) | 186,340 |
+| `approve` | [46,904](https://testnet.bscscan.com/tx/0xe08036c9b78ae35780b3625214291f41dee6a6ebec06a12233d9f56ee9a79bc6) | [237,430](https://testnet.bscscan.com/tx/0x2875aa443032e4b9f6644bfeeb1ddcd2275b402d26202569ab8c0b90a46acddf) | 190,526 |
+
+An order carries a key of 1,952 bytes and a signature of 3,309. That is where the cost comes from: the check itself takes about 9,000 gas. No order costs less than about 237,000 gas, because the chain has a minimum price for so many bytes.
+
+The first order creates the account: with a vault, [7,556,959 gas](https://testnet.bscscan.com/tx/0xe7cc8889bc0c476c691dec7dc74b0bcc778da34ee9ccf2eac5c1d323671f091b) instead of 6.42 million. The factory took 1,551,186 gas.
+
+The extra cost does not depend on the action. The whole test suite, run once with ordinary accounts and once with post-quantum ones, makes 5,833 calls to 38 functions of the vault: the difference is 46,000 to 67,000 gas for every one of them, and the HCU limits hold. The suite uses a stand-in for the verifier and its signatures are mostly zeros, so on testnet the difference is larger, as above.
+
+A refused loan stays close to an accepted one: [1,778,724](https://testnet.bscscan.com/tx/0x60b7612c31c022b6f6cdb4c7b0d771a071f7f5e35c7d404c99f3f61a68526d7c) and 1,806,633 gas. They did not start from the same state: one is the first loan of the vault. From the same state, the gas is the same to the unit, once the price of the call data is removed (`test_a_refused_loan_carried_by_an_order_costs_the_same_gas`).
+
+**The gift of the site covers it.** Played from the site on BSC testnet, opening a vault, pledging, two offers, one loan and one refused loan cost 0.0011 tBNB for the fund and 0.0006 for the lender. Each receives 0.0021, so the gift did not change.
+
 ## Deployment
 
 17 transactions, 33,777,661 gas, 0.0034 tBNB.
