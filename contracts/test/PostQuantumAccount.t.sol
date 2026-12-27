@@ -22,6 +22,19 @@ contract OddVerifier {
     }
 }
 
+/// @dev Says yes to one length of input and no to the rest.
+contract YesTo {
+    uint256 private immutable LENGTH;
+
+    constructor(uint256 length) {
+        LENGTH = length;
+    }
+
+    fallback(bytes calldata input) external returns (bytes memory) {
+        return abi.encode(input.length == LENGTH ? 1 : 0);
+    }
+}
+
 /// @dev A target that notes what it received, fails on demand, or calls back with the next order of the account.
 contract Target {
     error No(uint256 why);
@@ -30,6 +43,7 @@ contract Target {
     uint256 public gasSeen;
     uint256 public received;
     bytes public callback;
+    bool public open;
 
     function hit() external payable {
         gasSeen = gasleft();
@@ -45,6 +59,15 @@ contract Target {
         callback = data;
     }
 
+    function setOpen(bool open_) external {
+        open = open_;
+    }
+
+    function whenOpen() external {
+        require(open);
+        calls++;
+    }
+
     function callBack() external {
         (bool ok, bytes memory out) = msg.sender.call(callback);
         if (!ok) {
@@ -52,6 +75,15 @@ contract Target {
                 revert(add(out, 32), mload(out))
             }
         }
+    }
+}
+
+/// @dev Carries an order in a state that it arranges for it.
+contract Arranger {
+    function carry(Target target, address account, bytes calldata call) external returns (bool ok) {
+        target.setOpen(true);
+        (ok,) = account.call(call);
+        target.setOpen(false);
     }
 }
 
@@ -249,6 +281,57 @@ contract PostQuantumAccountTest is VaultTest {
         account.execute(order, key, signature);
     }
 
+    /// An order that failed is still a signed order: whoever kept it can bring it back in a state they arrange. The owner
+    /// ends that with another order of the same number.
+    function test_a_failed_order_can_come_back_until_another_takes_its_number() public {
+        Order memory order = _hit();
+        order.data = abi.encodeCall(target.whenOpen, ());
+        bytes memory call = abi.encodeCall(account.execute, (order, key, _signed(order)));
+        (bool ok,) = address(account).call(call);
+        assertFalse(ok);
+        Arranger arranger = new Arranger();
+        uint256 snapshot = vm.snapshotState();
+        assertTrue(arranger.carry(target, address(account), call));
+        vm.revertToState(snapshot);
+        Order memory nothing = Order(address(account), 0, 30_000, order.nonce, block.timestamp, "");
+        account.execute(nothing, key, _signed(nothing));
+        assertFalse(arranger.carry(target, address(account), call));
+    }
+
+    /// Someone brings the order before the carrier. The carrier's transaction fails, and this event says that the order was
+    /// carried out all the same, so that nobody signs it a second time.
+    function test_the_event_names_the_order_that_was_carried_out() public {
+        Order memory order = _hit();
+        bytes memory signature = _signed(order);
+        vm.expectEmit(address(account));
+        emit PostQuantumAccount.Executed(1, address(target), account.hashOrder(order));
+        vm.prank(OUTSIDER);
+        account.execute(order, key, signature);
+        vm.prank(CARRIER);
+        vm.expectRevert(abi.encodeWithSelector(PostQuantumAccount.WrongNonce.selector, 2));
+        account.execute(order, key, signature);
+    }
+
+    /// The same with a large order and small steps: what the CALL itself costs, and the 1/63 that the EVM keeps, both count.
+    function test_the_carrier_cannot_shave_a_large_order() public {
+        Order memory order = _hit();
+        (order.gas, order.value) = (6_000_000, 1);
+        vm.deal(address(account), 1);
+        bytes memory call = abi.encodeCall(account.execute, (order, key, _signed(order)));
+        uint256 passed;
+        for (uint256 gas_ = 6_000_000; gas_ < 6_250_000; gas_ += 1_000) {
+            uint256 snapshot = vm.snapshotState();
+            vm.cool(address(target));
+            (bool ok,) = address(account).call{gas: gas_}(call);
+            if (ok) {
+                passed++;
+                assertGe(target.gasSeen(), order.gas - 200, "the call received less than what was signed");
+            }
+            vm.revertToState(snapshot);
+        }
+        assertGt(passed, 10);
+    }
+
     /// A carrier who pays for too little gas cannot turn an order into another result.
     function test_the_carrier_cannot_starve_an_order() public {
         Order memory order = _hit();
@@ -330,6 +413,13 @@ contract PostQuantumAccountTest is VaultTest {
         OddVerifier(MLDSA65.VERIFIER).set(abi.encode(1), false); // one that says yes to everything
         vm.expectRevert(PostQuantumAccount.VerifierMissing.selector);
         accounts.createAndExecute(order, other, signature);
+        // or to one of the two questions
+        for (uint256 i; i < 2; i++) {
+            vm.etch(MLDSA65.VERIFIER, address(new YesTo(i * 5293)).code);
+            vm.expectRevert(PostQuantumAccount.VerifierMissing.selector);
+            accounts.createAndExecute(order, other, signature);
+        }
+        vm.etch(MLDSA65.VERIFIER, type(OddVerifier).runtimeCode);
         OddVerifier(MLDSA65.VERIFIER).set(abi.encode(0), false); // one that never says yes
         vm.expectRevert(PostQuantumAccount.WrongSignature.selector);
         accounts.createAndExecute(order, other, signature);

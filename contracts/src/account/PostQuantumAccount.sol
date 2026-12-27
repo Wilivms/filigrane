@@ -21,8 +21,8 @@ struct Order {
 
 /// @title An account that obeys one ML-DSA-65 key and nothing else.
 /// @dev No owner, no upgrade, no recovery: a lost key is a lost account. Anyone may bring a signed order and pay its gas,
-///      without any power over it. An order that fails changes nothing and stays valid until its deadline, unless another
-///      order takes its number.
+///      without changing it. They choose the moment: an order that fails changes nothing, and whoever kept it can bring it
+///      again until its deadline, in a state they arrange. Another order with the same number ends it, even an empty one.
 contract PostQuantumAccount is EIP712, IERC1271, ReentrancyGuardTransient {
     error VerifierMissing();
     error OrderExpired(uint256 deadline);
@@ -31,7 +31,8 @@ contract PostQuantumAccount is EIP712, IERC1271, ReentrancyGuardTransient {
     error NotEnoughGas(uint256 needed);
     error NoContract(address target);
 
-    event Executed(uint256 indexed nonce, address indexed target);
+    /// @param order What was signed. If someone else brought the order first, this shows that it was carried out.
+    event Executed(uint256 indexed nonce, address indexed target, bytes32 order);
 
     bytes32 private constant ORDER =
         keccak256("Order(address target,uint256 value,uint256 gas,uint256 nonce,uint256 deadline,bytes data)");
@@ -62,7 +63,8 @@ contract PostQuantumAccount is EIP712, IERC1271, ReentrancyGuardTransient {
     {
         require(block.timestamp <= order.deadline, OrderExpired(order.deadline));
         require(order.nonce == nonce, WrongNonce(nonce));
-        require(_signed(hashOrder(order), publicKey, signature), WrongSignature());
+        bytes32 hash = hashOrder(order);
+        require(_signed(hash, publicKey, signature), WrongSignature());
         require(order.data.length == 0 || order.target.code.length != 0, NoContract(order.target));
         nonce = order.nonce + 1;
 
@@ -76,7 +78,7 @@ contract PostQuantumAccount is EIP712, IERC1271, ReentrancyGuardTransient {
                 revert(add(answer, 32), mload(answer))
             }
         }
-        emit Executed(order.nonce, order.target);
+        emit Executed(order.nonce, order.target, hash);
     }
 
     /// @notice What the key signs for an order.
