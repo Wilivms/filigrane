@@ -8,7 +8,8 @@ import { follow } from "./clock"; // then this: it gives the page the time of th
 import { isRefusal, relayerSaid, tryRival } from "./refusal";
 import { toBoth } from "./send";
 import { MINT_MAX, roundAsset, roundCash } from "./round";
-import { forgetGuest, guestAccounts, hasGuest, passkeyAccounts } from "./passkey";
+import type { Account as PostQuantum } from "./postquantum"; // loaded only if someone chooses it
+import { forgetGuest, guestAccounts, guestIsPostQuantum, hasGuest, keepKind, passkeyAccounts } from "./passkey";
 import { ZamaSDK } from "@zama-fhe/sdk";
 import { bscTestnet as zamaBscTestnet, hardhat as zamaLocal } from "@zama-fhe/sdk/chains";
 import { cleartext } from "@zama-fhe/sdk/cleartext";
@@ -47,7 +48,7 @@ const WAIT = net.on ? 60_000 : 10_000; // the mixnet adds about a second to each
 const VAULT_STATES = ["open", "confirming", "sale", "tallied", "settled"] as const;
 const KINDS = ["Deposit", "Withdraw", "Lend", "Register", "Repay", "Release", "Add cash", "Withdraw cash", "Buy", "Bid"];
 
-const config = (await (await fetch("deployment.json")).json()) as { chainId: number; factories: { demo: Factory; standard: Factory }; story: { vault?: Address; refused: Hex; accepted: Hex }; demo: { open: Address; all: Address[]; readers?: Record<Role, Address> } | null; viewers?: Record<Role, Hex> | null };
+const config = (await (await fetch("deployment.json")).json()) as { chainId: number; factories: { demo: Factory; standard: Factory }; story: { vault?: Address; refused: Hex; accepted: Hex }; demo: { open: Address; all: Address[]; readers?: Record<Role, Address> } | null; viewers?: Record<Role, Hex> | null; accounts?: { factory: Address; protocolConfig: Address } };
 const local = config.chainId === 31337;
 const chain = local ? foundry : bscTestnet;
 const rpcUrl = local ? "http://127.0.0.1:8545" : "https://bsc-testnet-rpc.publicnode.com";
@@ -84,6 +85,10 @@ interface Session {
   /** Contracts whose amounts this reader may decrypt. */
   may: Map<Address, Promise<boolean>>;
   signer: LocalAccount | Address;
+  /** A post-quantum account: `address` obeys only the key in here, and `signer` carries its orders and pays the gas. */
+  pq?: PostQuantum;
+  /** The creation of this account, while it is on its way. */
+  hello?: Promise<unknown>;
   wallet: ReturnType<typeof createWalletClient>;
   sdk: ZamaSDK;
   /** A handle always means the same value, so each one is decrypted once. */
@@ -95,6 +100,8 @@ interface Session {
   line?: Promise<unknown>;
   sent?: { nonce: number; at: number };
 }
+/** The account that pays the gas of a session. */
+const payer = (s: Session) => s.wallet.account!.address;
 let session: Session | null = null;
 let keys: { lender: Session; fund: Session; helpers: Session[] } | null = null;
 let account: Address | null = null;
@@ -158,6 +165,7 @@ async function viewAs(who: Role | Address | null) {
   } else if (who.startsWith("0x")) {
     if (!/^0x[0-9a-fA-F]{40}$/.test(who)) throw new Error("Enter an address.");
     if (!before) throw new Error("Sign in first, with the account that received the access.");
+    if (before.pq) throw new Error("A post-quantum account cannot open a shared account yet. Use an ordinary test account for this.");
     const next = open(before.signer, getAddress(who));
     const may = await mayRead(next, factory.cash).catch(() => { throw new Error("The access could not be checked. Try again in a minute."); });
     if (!may) throw new Error("This account did not give you access, or the access has ended.");
@@ -195,12 +203,26 @@ async function connect() {
   void reread().catch(() => {});
 }
 
-const passkey = async (create: boolean, seat: "lender" | "fund") => { const made = await passkeyAccounts(create); guest = false; enter(made, seat); };
+type Made = ReturnType<typeof guestAccounts>;
+const passkey = async (create: boolean, seat: "lender" | "fund", pq = false) => { const made = await passkeyAccounts(create), next = pq ? await postQuantum(made) : {}; guest = false; enter({ ...made, ...next }, seat); };
+/** The two seats of a visitor, held by post-quantum accounts. Their library is loaded here, so that nobody else waits for it. */
+async function postQuantum(made: Made) {
+  const { Account, keyFrom, standIn } = await import("./postquantum");
+  const zama = local ? zamaLocalStack : zamaBscTestnet, now = () => Math.floor((globalThis as any).chainNow() / 1000);
+  const network = { client: client as any, zama, ...config.accounts!, now };
+  const seat = async (name: "lender" | "fund"): Promise<Session> => {
+    const { seed, carrier } = made.postQuantum(name), key = keyFrom(seed), pq = await Account.open(network, local ? standIn(key) : key);
+    return { ...open(carrier), address: getAddress(pq.address), pq };
+  };
+  const [lender, fund] = await Promise.all([seat("lender"), seat("fund")]);
+  return { lender, fund };
+}
 /** Accounts made by the page, for someone who only wants to try. */
 let guest = false;
-function enter(made: ReturnType<typeof guestAccounts>, seat: "lender" | "fund") {
+function enter(made: { lender: LocalAccount | Session; fund: LocalAccount | Session; helpers: LocalAccount[] }, seat: "lender" | "fund") {
   viewing = before = null;
-  keys = { lender: open(made.lender), fund: open(made.fund), helpers: made.helpers.map((h) => open(h)) };
+  const seated = (x: LocalAccount | Session) => ("sdk" in x ? x : open(x));
+  keys = { lender: seated(made.lender), fund: seated(made.fund), helpers: made.helpers.map((h) => open(h)) };
   use(keys[seat]);
   void fuel(1n).catch(() => {}); // an empty account is filled in advance, so that the first action does not wait for it
   void reread().catch(() => {});
@@ -211,19 +233,18 @@ const LEND_GAS = 330_000_000_000_000n; // 0.00033 tBNB, for a test lender: on BS
 const VOTE_GAS = 80_000_000_000_000n; // and a vote (0.4M)
 let filling: Promise<void> | null = null;
 /** Asks for test gas if the account in use has less than `need`, so that little is left behind in throwaway accounts. */
-const fuel = async (need: bigint) => { await filling?.catch(() => {}); await (filling = fill(need).finally(() => (filling = null))); };
-async function fill(need: bigint) {
-  const s = session;
-  if (!s || s.reader || typeof s.signer === "string" || (await client.getBalance({ address: s.address })) >= need) return;
-  if (local) return void (await (client as any).request({ method: "anvil_setBalance", params: [s.address, "0xde0b6b3a7640000"] }));
+const fuel = async (need: bigint, who = session) => { await filling?.catch(() => {}); await (filling = fill(need, who).finally(() => (filling = null))); };
+async function fill(need: bigint, s: Session | null) {
+  if (!s || s.reader || typeof s.signer === "string" || (await client.getBalance({ address: payer(s) })) >= need) return;
+  if (local) return void (await (client as any).request({ method: "anvil_setBalance", params: [payer(s), "0xde0b6b3a7640000"] }));
   const day = Math.floor(Date.now() / 864e5);
   let nonce = 0;
-  while (BigInt(keccak256(toHex(`${s.address.toLowerCase()}:${day}:${nonce}`))) >> 240n) if (++nonce % 2_000 === 0) await new Promise((r) => setTimeout(r));
-  const answer = await fetch("/api/gas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: s.address, day, nonce }) });
+  while (BigInt(keccak256(toHex(`${payer(s).toLowerCase()}:${day}:${nonce}`))) >> 240n) if (++nonce % 2_000 === 0) await new Promise((r) => setTimeout(r));
+  const answer = await fetch("/api/gas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: payer(s), day, nonce }) });
   const { error, hash } = (await answer.json().catch(() => ({}))) as { error?: string; hash?: Hex };
   if (!answer.ok) throw new Error(error ?? "The test gas could not be sent. Try again in a minute, or connect a wallet.");
   if (hash) await mined(hash, 1); // a machine that does not see the gas yet is asked again
-  for (let n = 0; n < 60 && (await client.getBalance({ address: s.address })) < need; n++) await new Promise((r) => setTimeout(r, 500));
+  for (let n = 0; n < 60 && (await client.getBalance({ address: payer(s) })) < need; n++) await new Promise((r) => setTimeout(r, 500));
 }
 
 /** Brings a test lender to this much test gas, taken from the account in use. */
@@ -241,6 +262,21 @@ function gasPrice() {
   return price.value;
 }
 
+/** Creates a post-quantum account with an order that does nothing. After a failure, a minute goes by before the next try. */
+function create(s: Session) {
+  const made = inLine(s, async () => { if (!(await s.pq!.exists())) await carry(s, await s.pq!.hello()); });
+  made.catch(() => setTimeout(() => (s.hello = undefined), 60_000));
+  return made;
+}
+/** The same values, with permits that the key of the account signs: one for each contract. */
+async function readAsPostQuantum(s: Session, list: { handle: string; contract: Address }[]) {
+  // An offer can be waiting for a lender that has never acted: its account is created first, or nothing could be read.
+  if (!(await s.pq!.exists())) await (s.hello ??= create(s));
+  await Promise.all([...new Set(list.map((i) => i.contract))].map(async (contract) => {
+    const handles = list.filter((i) => i.contract === contract).map((i) => i.handle as Hex), values = await s.pq!.reader.read(contract, handles);
+    handles.forEach((h, n) => s.clear.set(h, values[n]!));
+  }));
+}
 const tries = new Map<string, number>();
 /** Decrypts what this account may read. A handle it may not read stays null. A failure is remembered, to be shown. */
 async function decrypt(items: { handle: string; contract: Address }[], s = session) {
@@ -255,6 +291,7 @@ async function decrypt(items: { handle: string; contract: Address }[], s = sessi
   if (!wanted.length) return void (s.failed = unsure);
   const ask = async (list: typeof wanted) => {
     const asked = list.map((i) => ({ encryptedValue: i.handle as Hex, contractAddress: i.contract }));
+    if (s.pq) return void (await readAsPostQuantum(s, list));
     const values = s.reader ? await s.sdk.decryption.delegatedDecryptValues(asked, s.address, { waitForPropagation: false }) : await s.sdk.decryption.decryptValues(asked);
     for (const i of list) s.clear.set(i.handle, BigInt(values[i.handle as Hex] as bigint | boolean));
   };
@@ -533,9 +570,27 @@ async function submit(s: Session, send: (nonce: { nonce?: number }) => Promise<H
     return hash;
   }, /insufficient funds|exceeds the balance|nonce too low|lower than the current nonce/i);
 }
+/** The same call, as an order signed by a post-quantum account. The next one waits until this one is confirmed: orders are numbered. */
+const order = (s: Session, address: Address, abi: Abi, functionName: string, args: unknown[]) => inLine(s, async () => {
+  const call = { address, abi, functionName, args };
+  const gas = (await steady(() => client.estimateContractGas({ ...call, account: s.address } as never), /revert/i)) * 12n / 10n;
+  return carry(s, await s.pq!.order(address, encodeFunctionData(call), gas));
+});
+async function carry(s: Session, signed: Awaited<ReturnType<PostQuantum["order"]>>) {
+  const carried = s.pq!.carry(signed);
+  await fuel((carried.gas * (await gasPrice()) * 11n) / 10n, s);
+  let failure: unknown = new Error("The transaction failed onchain. Nothing moved.");
+  let receipt = await submit(s, (nonce) => s.wallet.sendTransaction({ ...carried, account: s.signer, chain, ...nonce } as never)).then(((hash) => mined(hash))).catch((error) => { failure = error; return null; });
+  // Anyone can bring an order. If someone was faster, it was carried out all the same.
+  if (receipt?.status !== "success") receipt = await s.pq!.landed(signed).catch(() => null);
+  if (!receipt) throw failure;
+  s.pq!.done(signed);
+  return receipt;
+}
 const LOOKING = "You are only looking. Open a test account to act.";
 async function transact(address: Address, abi: Abi, functionName: string, args: unknown[], s = session!, { value = 0n, quick = false } = {}) {
   if (s.reader) throw new Error(LOOKING);
+  if (s.pq) return order(s, address, abi, functionName, args);
   const request = { address, abi, functionName, args, value, account: s.signer } as never;
   const hash = await inLine(s, async () => {
     // A lender paid by the account in use has just enough for its loan. The others keep a larger margin.
@@ -723,7 +778,7 @@ async function lendAs(h: Session, v: Address, amount: bigint, due: number, ready
 /** Waits for the transactions these accounts already sent, whose answer may have been lost. Then reads the chain again. */
 async function caughtUp(...list: Session[]) {
   const count = (address: Address, blockTag: "latest" | "pending") => client.getTransactionCount({ address, blockTag });
-  for (let n = 0; n < 20 && (await Promise.all(list.map(async (s) => (await count(s.address, "latest")) < (await count(s.address, "pending"))))).some(Boolean); n++) await new Promise((r) => setTimeout(r, 1_000));
+  for (let n = 0; n < 20 && (await Promise.all(list.map(async (s) => (await count(payer(s), "latest")) < (await count(payer(s), "pending"))))).some(Boolean); n++) await new Promise((r) => setTimeout(r, 1_000));
   await running?.catch(() => {});
   await refresh();
 }
@@ -776,7 +831,7 @@ async function certain() {
   if (!unsure) return;
   await Promise.allSettled(parts.values());
   const all = Object.values(cast()), count = (address: Address, blockTag: "latest" | "pending") => client.getTransactionCount({ address, blockTag });
-  for (let n = 0; n < 20 && (await Promise.all(all.map(async (s) => (await count(s.address, "latest")) < (await count(s.address, "pending"))))).some(Boolean); n++) await new Promise((r) => setTimeout(r, 1_000));
+  for (let n = 0; n < 20 && (await Promise.all(all.map(async (s) => (await count(payer(s), "latest")) < (await count(payer(s), "pending"))))).some(Boolean); n++) await new Promise((r) => setTimeout(r, 1_000));
   for (const s of all) s.sent = undefined;
   const vault = await read<Address>(factory.address, factoryAbi, "vaultOf", [cast().fund.address]);
   found = BigInt(vault) ? (await readVault(vault)).raw : null;
@@ -852,7 +907,7 @@ const lent = (who: Rival) => part(`loan ${who}`, () => operation("Lend", who, `L
 /** Starts what the next steps need. A failure here is not shown: the step that needs it tries again, and says what went wrong. */
 const prepareLenders = (...who: Rival[]) => { for (const w of who) if (!already("Lend", w)) for (const work of [offered(w), sealedBy(w), operator(`operator ${w}`, cast()[w], factory.cash)]) work.catch(() => {}); };
 const story = {
-  start() { if (!guest || !keys) { guest = true; traces = []; found = null; unsure = hasGuest(); enter(guestAccounts(), "fund"); } else if (!same(account, keys.fund.address)) use(keys.fund); },
+  start() { if (!guest || !keys || keys.fund.pq) { guest = true; keepKind(false); traces = []; found = null; unsure = hasGuest(); enter(guestAccounts(), "fund"); } else if (!same(account, keys.fund.address)) use(keys.fund); },
   plan: PLAN,
   /** What the public saw of this story, in order. `onsee` is called at each new line. */
   traces: () => traces, onsee: null as (() => void) | null,
@@ -899,6 +954,7 @@ const story = {
   },
   /** What one of the three can read in the vault. Amounts in thousands of dollars, null if this account cannot read them. */
   async see(who: Cast) {
+    if (keys?.fund.pq) story.start(); // the story has its own accounts, ordinary ones
     const s = cast()[who], v = await current(), rows = { collateral: v.raw.books[0][0] as string, lenderA: claimOf(v, "lenderA"), lenderB: claimOf(v, "lenderB") };
     const may = (k: string) => who === "fund" || k === who, handles = Object.entries(rows).filter(([k, h]) => h && may(k)).map(([, h]) => h!);
     await decrypt(handles.map((handle) => ({ handle, contract: v.id })), s);
@@ -908,6 +964,7 @@ const story = {
   },
   /** One lender really asks the network for the loan of the other. */
   async pry(who: Rival) {
+    if (keys?.fund.pq) story.start();
     const s = cast()[who], v = await current(), mine = claimOf(v, who) as Hex, other = claimOf(v, who === "lenderA" ? "lenderB" : "lenderA") as Hex;
     const ask = (h: Hex) => open(s.signer).sdk.decryption.decryptValues([{ encryptedValue: h, contractAddress: v.id }]);
     return tryRival(async () => (await ask(mine))[mine] as bigint, async () => { await ask(other); return { said: null }; });
@@ -926,8 +983,10 @@ const api: any = {
   state: (id: string | null) => find(id)?.state,
   kind: () => (keys ? "passkey" : account ? "wallet" : null),
   /** Accounts of this tab, without a passkey or a wallet. */
-  guest: () => (guest && !!keys) || (!account && hasGuest()), enterGuest(seat: "lender" | "fund") { guest = true; enter(guestAccounts(), seat); }, story,
-  passkey: (create: boolean, seat: "lender" | "fund") => passkey(create, seat),
+  guest: () => (guest && !!keys) || (!account && hasGuest()), async enterGuest(seat: "lender" | "fund", pq = false) { const made = guestAccounts(), next = pq ? await postQuantum(made) : {}; guest = true; keepKind(pq); enter({ ...made, ...next }, seat); }, story,
+  /** Whether this chain has post-quantum accounts, and whether the account in use is one. */
+  postQuantum: () => !!config.accounts, isPostQuantum: () => !!keys?.fund.pq,
+  passkey,
   /** Changes the account in use. With a wallet, both seats are the same account. */
   play(seat: Seat) { if (viewing) return; if (!keys || seat === "public" || same(account, keys[seat].address)) return; use(keys[seat]); void fuel(1n).catch(() => {}); void reread().catch(() => {}); },
   leave() { if (guest) forgetGuest(); guest = false; keys = null; viewing = before = null; use(null); void reread().catch(() => {}); },
@@ -1217,7 +1276,7 @@ const script = document.createElement("script");
 script.src = "app.js";
 document.body.append(script);
 while (!(await refresh().then(() => true, () => false))) await new Promise((r) => setTimeout(r, 2_000));
-if (hasGuest() && !account) api.enterGuest("fund"); // the same tab was reloaded
+if (hasGuest() && !account) void api.enterGuest("fund", !!config.accounts && guestIsPostQuantum()).catch(() => {}); // the same tab was reloaded
 setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, POLL);
 void wake();
 setInterval(wake, 180_000);

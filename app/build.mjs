@@ -1,5 +1,6 @@
 /** Builds the site into dist/. Usage: node build.mjs [chainId], 97 by default. It reads deployments/<chainId>.json. */
 import { build } from "esbuild";
+import { throughV2, CHANGES } from "./zama-v2.mjs";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const root = new URL("./", import.meta.url).pathname;
@@ -33,7 +34,11 @@ const demo = seeded && { open: seeded.open, all: [seeded.open, seeded.calm, ...s
 // Three keys that can only read this demo, so that a visitor sees real amounts with no account. Public on purpose.
 const viewersFile = `${root}../deployments/viewers-${chainId}.json`;
 const viewers = existsSync(viewersFile) ? JSON.parse(readFileSync(viewersFile, "utf8")).keys : null;
-writeFileSync(`${root}dist/deployment.json`, JSON.stringify({ chainId: Number(chainId), deploymentBlock, factories, story, demo, viewers }));
+// The factory of the post-quantum accounts. Without it, the site does not offer them.
+const accountsFile = `${root}../deployments/accounts-${chainId}.json`;
+const { factory, protocolConfig } = existsSync(accountsFile) ? JSON.parse(readFileSync(accountsFile, "utf8")) : {};
+const accounts = factory && { factory, protocolConfig };
+writeFileSync(`${root}dist/deployment.json`, JSON.stringify({ chainId: Number(chainId), deploymentBlock, factories, story, demo, viewers, accounts }));
 // Zama's public key files, the same for everyone. The private connection uses these copies instead of loading 5 MB through
 // the mixnet. The library checks them against the chain. If they cannot be copied, they go through the mixnet.
 const files = {};
@@ -53,13 +58,15 @@ mkdirSync(`${root}dist/zama`, { recursive: true });
 writeFileSync(`${root}dist/zama/files.json`, JSON.stringify(files));
 await build({ entryPoints: { encrypt: `${root}src/encrypt.ts` }, outdir: `${root}dist`, bundle: true, format: "esm", target: "es2022", minify: true, external: ["node:url"], logLevel: "warning" });
 /** Zama's SDK dates its permits with the clock of the visitor. It gets the time of the chain instead, see src/clock.ts. */
-let clocks = 0;
+let clocks = 0, changes = 0;
+/** The same pass lets the permits of a contract account through, see zama-v2.mjs. */
 const chainClock = {
-  name: "chain clock",
+  name: "chain clock and contract accounts",
   setup: (b) => b.onLoad({ filter: /node_modules\/@(zama-fhe|fhevm)\/.*\.js$/ }, ({ path }) => {
-    const code = readFileSync(path, "utf8"), found = code.split("Date.now()").length - 1;
+    const text = readFileSync(path, "utf8"), changed = throughV2(path, text), code = changed ?? text, found = code.split("Date.now()").length - 1;
     clocks += found;
-    return found ? { contents: code.replaceAll("Date.now()", "globalThis.chainNow()"), loader: "js" } : undefined;
+    if (changed !== null) changes++;
+    return found || changed !== null ? { contents: code.replaceAll("Date.now()", "globalThis.chainNow()"), loader: "js" } : undefined;
   }),
 };
 await build({
@@ -75,3 +82,4 @@ await build({
   logLevel: "warning",
 });
 if (!clocks) throw new Error("The SDK no longer reads Date.now(): check how it dates its permits.");
+if (changes !== CHANGES) throw new Error(`${changes} of ${CHANGES} changes made in the SDK: check zama-v2.mjs.`);

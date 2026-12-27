@@ -50,8 +50,14 @@ export function guestAccounts() {
   return derive(secret);
 }
 export const hasGuest = () => { try { return !!sessionStorage.getItem(GUEST); } catch { return false; } };
-export const forgetGuest = () => { try { sessionStorage.removeItem(GUEST); sessionStorage.removeItem("filigrane.story"); } catch { /* nothing was kept */ } };
+/** Which accounts this tab was using, so that a reload comes back to the same ones. */
+const KIND = "filigrane.guest.post-quantum";
+export const keepKind = (pq: boolean) => { try { if (pq) sessionStorage.setItem(KIND, "1"); else sessionStorage.removeItem(KIND); } catch { /* a reload then opens the ordinary ones */ } };
+export const guestIsPostQuantum = () => { try { return !!sessionStorage.getItem(KIND); } catch { return false; } };
+export const forgetGuest = () => { try { sessionStorage.removeItem(GUEST); sessionStorage.removeItem(KIND); sessionStorage.removeItem("filigrane.story"); } catch { /* nothing was kept */ } };
 function derive(secret: Uint8Array) {
   const key = (role: string): Hex => keccak256(concat([toHex(secret), toHex(`filigrane/${role}`)]));
-  return { lender: privateKeyToAccount(key("lender")), fund: privateKeyToAccount(key("fund")), helpers: [1, 2, 3, 4].map((n) => privateKeyToAccount(key(`helper ${n}`))) };
+  /** A seat held by a post-quantum account: the seed of its key, and the ordinary account that carries its orders. Nothing is shared between two seats. */
+  const postQuantum = (seat: "lender" | "fund") => ({ seed: key(`ml-dsa-65 ${seat}`), carrier: privateKeyToAccount(key(`carrier ${seat}`)) });
+  return { postQuantum, lender: privateKeyToAccount(key("lender")), fund: privateKeyToAccount(key("fund")), helpers: [1, 2, 3, 4].map((n) => privateKeyToAccount(key(`helper ${n}`))) };
 }

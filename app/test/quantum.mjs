@@ -1,0 +1,88 @@
+/**
+ * A visitor with post-quantum accounts, in a real browser: opens them, pledges, lends, is refused a second loan, reads its
+ * own amounts, and finds everything again after a reload. The site must be served at the address given, on a local node
+ * where `npm run accounts` was run, or on chain 97 (this uses the test gas of visitors).
+ *
+ *   npm run test:quantum -- http://localhost:8123       ONLY=phone, ONLY=wide or ONLY=passkey runs one part. SHOTS=folder keeps pictures.
+ */
+import { writeFileSync } from "node:fs";
+import { failed, page } from "./browser.mjs";
+
+const text = "document.querySelector('main').innerText";
+const work = (width, height) => async ({ run, until, check, cdp, sleep }) => {
+  await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 700 });
+  await sleep(300);
+  const shot = async (name) => process.env.SHOTS && writeFileSync(`${process.env.SHOTS}/${width}-${name}.png`, Buffer.from((await cdp("Page.captureScreenshot")).data, "base64"));
+  const fits = () => run("(()=>{const d=document.querySelector('#in');return d.scrollHeight<=d.clientHeight+1&&d.scrollWidth<=d.clientWidth&&document.documentElement.scrollWidth<=innerWidth})()");
+  const click = (what) => run(`document.querySelector('#in ${what}').click()`);
+  const step = async (name, code, wanted = 1) => { const from = Date.now(), out = await run(`(${code}).catch(e=>'ERROR '+Model.error(e)+' | '+e.message)`); return check(`${name}, ${((Date.now() - from) / 1000).toFixed(1)} s${out === wanted ? "" : `: ${out}`}`, out === wanted); };
+  const loaded = () => run("performance.getEntriesByType('resource').filter(r=>/postquantum/.test(r.name)).length");
+
+  await run("location.hash='borrow'");
+  await sleep(900);
+  await run("document.querySelector('#acc').click()");
+  await check("the dialog fits on the screen", fits());
+  await sleep(700); // the dialog has finished opening
+  await shot("dialog");
+  await check("the library is not loaded before the choice", (await loaded()) === 0);
+  await click("[data-kind=pq]");
+  await check("one sentence says what changes", run("/made to resist quantum computers/.test(document.querySelector('#in').innerText)"));
+  await check("the second dialog fits too", fits());
+  await shot("choice");
+  await click("[data-a=guest]");
+  if (!(await check("a post-quantum account opens", until("Model.isPostQuantum()&&Model.account()&&!document.querySelector('#in').open", 60)))) return;
+  const before = await run("JSON.stringify(Model.ME)"), { lender, fund } = JSON.parse(before);
+  await check("two different accounts", lender !== fund);
+  await run("Model.play('fund')");
+  await until("Model.loaded&&Model.account()===Model.ME.fund", 20);
+  await step("the fund opens its vault", "Model.open(true,()=>{})");
+  await step("it pledges $100K", "Model.deposit(0,100,()=>{})");
+  const offer = "Model.propose({to:Model.ME.lender,rank:1,days:60,rate:2},()=>{})", take = (k) => `(async()=>{const o=Model.db.offers.find(o=>o.to===Model.ME.lender);return Model.lend(o.id,${k},()=>{})})()`;
+  await step("it sends an offer to its lender", offer);
+  await run("Model.play('lender')");
+  await check("the lender sees the offer", until("Model.db.offers.some(o=>o.to===Model.ME.lender&&o.rate===2)", 60));
+  await step("the lender lends $50K", take(50));
+  await run("Model.play('fund')");
+  await until("Model.account()===Model.ME.fund", 5);
+  await step("the fund sends a second offer", offer);
+  await run("Model.play('lender')");
+  await until("Model.db.offers.some(o=>o.to===Model.ME.lender&&o.rate===2)", 60);
+  await step("$60K more is refused, and only the lender and the fund know", take(60), 2);
+  await run("location.hash='positions'");
+  const mine = "Model.db.loans.some(l=>l.who===Model.ME.lender&&Math.abs(l.claim-51)<.01)";
+  await check("the lender reads its loan with its interest", until(mine, 60));
+  await sleep(1500);
+  await shot("positions");
+  await run("location.reload()");
+  await sleep(1500);
+  await check("after a reload, the same accounts come back", until(`window.Model?.isPostQuantum?.()&&JSON.stringify(Model.ME)===${JSON.stringify(before)}`, 90));
+  await run("document.querySelector('#acc').click()");
+  await check("the dialog names them", until("/post-quantum accounts/.test(document.querySelector('#in').innerText)", 5));
+  await shot("account");
+  await click(".x");
+  await run("Model.play('lender')");
+  await check("and the lender reads its loan again", until(mine, 60));
+  await check("nothing failed", run(`!/could not be decrypted/.test(${text})`));
+  await run("Model.leave()");
+  await check("signing out forgets them", run("!sessionStorage.getItem('filigrane.guest')&&!sessionStorage.getItem('filigrane.guest.post-quantum')"));
+};
+/** The same passkey gives the same two accounts back, and they are not the ordinary ones. */
+async function passkey({ run, until, check }) {
+  const enter = async (kind, which) => {
+    await run("document.querySelector('#acc').click()");
+    if (kind) await run("document.querySelector('#in [data-kind=pq]').click()");
+    await run(`document.querySelector('#in [data-a=${which}]').click()`);
+    await check(`a passkey opens ${kind ? "post-quantum" : "ordinary"} accounts`, until(`Model.kind()==='passkey'&&!Model.guest()&&Model.isPostQuantum()===${kind}&&!document.querySelector('#in').open`, 30));
+    const me = await run("JSON.stringify(Model.ME)");
+    await run("Model.leave()");
+    return me;
+  };
+  const first = await enter(true, "new"), again = await enter(true, "old"), ordinary = await enter(false, "old");
+  await check("the same ones the next time", first === again);
+  await check("and not the ordinary ones", !Object.values(JSON.parse(ordinary)).some((a) => first.includes(a)));
+}
+const only = process.env.ONLY, sizes = { phone: [390, 780], wide: [1280, 800] };
+if (!only || only === "passkey") await page(0, passkey, "#lend");
+await Promise.all(Object.entries(sizes).filter(([name]) => !only || name === only).map(([, [w, h]]) => page(0, work(w, h), "#home")));
+console.log(failed ? `${failed} FAILED` : "ALL PASSED");
+process.exit(failed ? 1 : 0);
