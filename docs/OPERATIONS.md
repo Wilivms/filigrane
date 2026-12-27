@@ -59,6 +59,8 @@ Measured on the server:
 
 In that second hour, 16 vaults left by the visitors of the day cost 0.00122 more, one check each. They were then checked for a day after their last operation. That is why it is now two hours.
 
+Measured again with the two-hour rule, on 27 December 2026 from 00:11 to 01:11 UTC, asleep: one transaction in all, 0.00005 tBNB. The three newest vaults of visitors had two checks each, at their last operation and one hour later, then none.
+
 If no validator took the low price, the demo alone would cost up to twice as much.
 
 During the first of these hours the chain was read every five seconds, 708 times. A vote was open each time, and a sale 99.3% of the time: a new round takes about five seconds to open.
