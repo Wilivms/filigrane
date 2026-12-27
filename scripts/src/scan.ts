@@ -19,6 +19,7 @@ const PUBLIC: Record<string, string> = {
   assetId: "which asset", asset: "which asset", rank: "which rank", id: "number of an operation", kind: "kind of an operation", state: "state of the vault",
   termsId: "number of an offer", due: "due date of a loan", until: "end of a right", points: "points asked in a vote", round: "number of a round",
   voteEnds: "end of a vote", minimumBidBps: "lowest bid of a round, in % of the market", endsAt: "end of a round",
+  nonce: "number of an order", deadline: "end of an order", gas: "gas of an order", value: "test BNB sent by an order",
   bps: "test shock on the prices", shockBps: "test shock on the prices",
 };
 /** Amounts that are public by design. A secret amount found here is listed, and does not fail the scan. */
@@ -83,14 +84,26 @@ export function scan(sent: Sent[], secrets: Secret[], abis: Abi[]): Report {
     }
   };
 
-  for (const t of sent) {
-    const totals = new Set<bigint>();
+  /** The call, and the one inside if it carries the order of a post-quantum account. */
+  const read = (t: Sent, input: Hex, totals: Set<bigint>): string => {
     let call = "the call";
     try {
-      const { functionName, args } = decodeFunctionData({ abi, data: t.input }), item = abi.find((x) => x.type === "function" && x.name === functionName && x.inputs.length === (args?.length ?? 0)) as unknown as { inputs: AbiParameter[] };
+      const { functionName, args } = decodeFunctionData({ abi, data: input }), item = abi.find((x) => x.type === "function" && x.name === functionName && x.inputs.length === (args?.length ?? 0)) as unknown as { inputs: AbiParameter[] };
       call = functionName;
       walk(t, functionName, item.inputs.map((p, i) => (functionName === "settleSale" && !p.name ? { ...p, name: Object.keys(TOTALS)[i] } : p)), args, totals);
-    } catch { if (t.input !== "0x") report.leaks.push(`${t.step}: a call that cannot be decoded, so it cannot be checked  ${t.hash}`); }
+      const first = item.inputs[0] as (AbiParameter & { components?: AbiParameter[] }) | undefined;
+      if (first?.components && first.name === "order") {
+        const order = args![0] as { data: Hex };
+        walk(t, functionName, first.components, order, totals);
+        call = `${functionName} of ${read(t, order.data, totals)}`;
+      }
+    } catch { if (input !== "0x") report.leaks.push(`${t.step}: a call that cannot be decoded, so it cannot be checked  ${t.hash}`); }
+    return call;
+  };
+
+  for (const t of sent) {
+    const totals = new Set<bigint>();
+    const call = read(t, t.input, totals);
     if (t.value > 0n) seen("test BNB sent for gas", "gas of an account", t.value);
     search(t, call, t.input.slice(2).toLowerCase() + t.value.toString(16).padStart(16, "0"), totals);
     for (const l of t.logs) {

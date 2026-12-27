@@ -8,6 +8,8 @@ const abi = parseAbi([
   "function lend(uint256 termsId, bytes32 amount, bytes proof)",
   "function lendFor(uint256 termsId, uint64 hidden)",
   "function wrap(address to, uint256 amount)",
+  "struct Order { address target; uint256 value; uint256 gas; uint256 nonce; uint256 deadline; bytes data; }",
+  "function execute(Order order, bytes publicKey, bytes signature)",
   "function settleSale(uint64 proceeds, uint64[3] owed, bytes proof)",
   "event OperationRecorded(uint256 indexed id, uint8 kind, bytes32 amount)",
   "event TrivialEncrypt(address indexed caller, uint256 pt, uint8 toType, bytes32 result)",
@@ -43,6 +45,12 @@ test("an amount that the contract encrypts in clear is found, even a small one",
 });
 test("a clear number with an unknown name fails, whatever its value", () => {
   assert.equal(leaks(call("lendFor", [3n, 5n])).length, 1);
+});
+test("an order of a post-quantum account is opened, and what it carries is checked", () => {
+  const order = (name: string, args: unknown[]) => call("execute", [{ target: me, value: 0n, gas: 5n, nonce: 1n, deadline: 9n, data: encodeFunctionData({ abi, functionName: name, args } as never) }, "0x", "0x"]);
+  assert.deepEqual(leaks(order("lend", [3n, handle, "0x1234"])), []);
+  assert.equal(leaks(order("lendFor", [3n, 5n])).length, 1, "an unknown name, inside");
+  assert.equal(leaks(order("wrap", [me, loan])).length, 1);
 });
 test("the totals of a full sale are public by design", () => {
   const report = scan([call("settleSale", [900n, [loan, 0n, 0n], "0x"])], secrets, [ours]);
