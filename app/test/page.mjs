@@ -3,7 +3,7 @@
  *
  *   npm run test:page -- http://localhost:8123        the site must be served there, built for a chain with a seeded demo
  *
- * CHROME gives the path of the browser. ONLY=down, ONLY=rights, ONLY=bare, ONLY=early, ONLY=eyes, ONLY=passkey or ONLY=300 (one clock) runs one part.
+ * CHROME gives the path of the browser. ONLY=down, ONLY=rights, ONLY=bare, ONLY=early, ONLY=eyes, ONLY=phone, ONLY=passkey or ONLY=300 (one clock) runs one part.
  */
 import { failed, page } from "./browser.mjs";
 
@@ -69,6 +69,26 @@ async function bare({ run, until, check, press, cdp, sleep }) {
   await sleep(Math.max(0, 19_000 - (Date.now() - from)));
   await check("they take their place when they arrive", run("Scene.drawn===3"));
 }
+/** On a phone, what a visitor presses is on the first screen, together with the note that answers. */
+async function phone({ run, until, check, cdp }) {
+  const seen = "(e=>{const r=e.getBoundingClientRect();return r.top>=document.querySelector('header').offsetHeight-1&&r.bottom<=document.querySelector('#tabs').getBoundingClientRect().top})";
+  for (const [width, height] of [[393, 696], [360, 640]]) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
+    await run("Scene.onresize()");
+    for (const tab of ["home", "play", "lend", "borrow", "positions", "auctions", "attack"]) {
+      await run(`location.hash='${tab}'`);
+      await check(`${width} px, ${tab}: the first button and the note are on the first screen`, until(`document.body.dataset.p==='${tab}'&&[...document.querySelectorAll('#${tab} .btn')].filter(e=>e.offsetWidth).slice(0,1).some(${seen})&&${seen}(document.querySelector('#${tab} .slot'))`, 10));
+      await check(`${width} px, ${tab}: nothing goes past the edge`, run("document.documentElement.scrollWidth<=innerWidth"));
+    }
+  }
+  const tabs = "[...document.querySelectorAll('#tabs a')].filter(a=>a.offsetWidth).map(a=>a.textContent).join()";
+  await check("a visitor finds the story in the tabs", run(`/^Play,Lend,Borrow/.test(${tabs})`));
+  await run("location.hash='activity'");
+  await check("Activity starts with eight lines", until("document.querySelectorAll('#activity .tb [data-id]').length===8", 10));
+  await run("document.querySelector('[data-more]').click()");
+  await check("and shows the rest when asked", run("document.querySelectorAll('#activity .tb [data-id]').length===Model.db.ops.length"));
+  await cdp("Emulation.clearDeviceMetricsOverride");
+}
 /** The page is still reading every vault when the visitor changes eyes: that reading must not bring the other vaults back. */
 async function early({ run, until, check, press }) {
   const others = await run("Model.db.loans.some(l=>l.v!==Model.featured)");
@@ -113,6 +133,7 @@ async function passkey({ run, until, check, press }) {
 const only = process.env.ONLY, parts = { 0: looking, 20: looking, 300: looking, "-300": looking, down, rights, bare, early, passkey };
 // Alone and first: a transaction of another part moves the clock of a local node, and ends the vote and the sale.
 if (!only || only === "eyes") await page(0, eyes);
+if (!only || only === "phone") await page(0, phone, "#home");
 await Promise.all(Object.entries(parts).filter(([name]) => !only || name === only).map(([name, work]) => page(["down", "rights", "bare", "early"].includes(name) ? 0 : name === "passkey" ? 300 : Number(name), work)));
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);
