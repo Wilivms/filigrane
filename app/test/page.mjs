@@ -3,7 +3,7 @@
  *
  *   npm run test:page -- http://localhost:8123        the site must be served there, built for a chain with a seeded demo
  *
- * CHROME gives the path of the browser. ONLY=down, ONLY=rights, ONLY=bare, ONLY=early, ONLY=eyes, ONLY=phone, ONLY=passkey or ONLY=300 (one clock) runs one part.
+ * CHROME gives the path of the browser. ONLY=down, ONLY=rights, ONLY=bare, ONLY=early, ONLY=eyes, ONLY=phone, ONLY=wide, ONLY=passkey or ONLY=300 (one clock) runs one part.
  */
 import { failed, page } from "./browser.mjs";
 
@@ -89,6 +89,24 @@ async function phone({ run, until, check, cdp }) {
   await check("and shows the rest when asked", run("document.querySelectorAll('#activity .tb [data-id]').length===Model.db.ops.length"));
   await cdp("Emulation.clearDeviceMetricsOverride");
 }
+/** On a computer: the main button is in sight on a small laptop, the menu fits, and each page keeps to what it is about. */
+async function wide({ run, until, check, cdp }) {
+  for (const [width, height] of [[1440, 800], [1366, 650], [960, 700]]) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await run("Scene.onresize();location.hash='home'");
+    await check(`${width} x ${height}: the story starts without scrolling`, until("document.body.dataset.p==='home'&&document.querySelector('.who .btn').getBoundingClientRect().bottom<=innerHeight", 10));
+    await check(`${width} x ${height}: the menu fits`, run("(()=>{const [a,b,c]=['.logo','#tabs','#seat'].map(q=>document.querySelector(q).getBoundingClientRect());return a.right<=b.left&&b.right<=c.left+1&&document.documentElement.scrollWidth<=innerWidth})()"));
+  }
+  await run("location.hash='play'");
+  await check("the menu shows where the story is", until("document.querySelector('#tabs a[aria-current]')?.textContent==='Play'", 5));
+  await run("location.hash='activity'");
+  await check("Activity starts with twelve lines", until("document.querySelectorAll('#activity .tb [data-id]').length===12", 10));
+  await run("location.hash='attack'");
+  await check("neither loan is called refused before the guess", until("document.querySelectorAll('[data-g]').length===2&&!/refused/i.test([...document.querySelectorAll('[data-g]')].map(e=>e.innerText).join())", 20));
+  await run("document.querySelector('#attack [data-id=trace]').click()");
+  await check("the servers are listed with the attack that is about them", until("/Where the requests of this page went/.test(document.querySelector('#attack').innerText)", 5));
+  await cdp("Emulation.clearDeviceMetricsOverride");
+}
 /** The page is still reading every vault when the visitor changes eyes: that reading must not bring the other vaults back. */
 async function early({ run, until, check, press }) {
   const others = await run("Model.db.loans.some(l=>l.v!==Model.featured)");
@@ -134,6 +152,7 @@ const only = process.env.ONLY, parts = { 0: looking, 20: looking, 300: looking, 
 // Alone and first: a transaction of another part moves the clock of a local node, and ends the vote and the sale.
 if (!only || only === "eyes") await page(0, eyes);
 if (!only || only === "phone") await page(0, phone, "#home");
+if (!only || only === "wide") await page(0, wide, "#home");
 await Promise.all(Object.entries(parts).filter(([name]) => !only || name === only).map(([name, work]) => page(["down", "rights", "bare", "early"].includes(name) ? 0 : name === "passkey" ? 300 : Number(name), work)));
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);
