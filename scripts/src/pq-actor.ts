@@ -5,63 +5,63 @@
 import { existsSync, readFileSync } from "node:fs";
 import "./zama-v2.js"; // before the library is loaded
 import { encodeFunctionData, type Abi, type Address, type Hex, type TransactionReceipt } from "viem";
-import type { Key, Order, Reader } from "../../app/src/postquantum.js";
-import { abi, chainId, client, local, now, view, zamaChain, type Actor, type Handle } from "./chain.js";
+import type { Account, Order } from "../../app/src/postquantum.js";
+import { chainId, client, local, now, zamaChain, type Actor, type Handle } from "./chain.js";
 import { path } from "./paths.js";
 
 export const pq = await import("../../app/src/postquantum.js");
 const FILE = path(`deployments/accounts-${chainId}.json`);
 if (!existsSync(FILE)) throw new Error("deploy the accounts first: npm run accounts");
 export const accounts: { factory: Address; protocolConfig: Address } = JSON.parse(readFileSync(FILE, "utf8"));
-export const accountAbi = abi("PostQuantumAccount");
-export const accountFactoryAbi = abi("PostQuantumAccountFactory");
-
-/** An order is short-lived: if it fails or gets lost, nobody can bring it much later. */
-const LIFE = 600n;
 
 export class PostQuantumActor {
   private constructor(
     readonly name: string,
     /** Pays the gas. It has no power over the account. */
     readonly carrier: Actor,
-    readonly address: Address,
-    readonly key: Key,
-    private readonly reader: Reader,
+    readonly account: Account,
   ) {}
 
   static async open(name: string, carrier: Actor, seed: Hex): Promise<PostQuantumActor> {
-    const real = pq.keyFrom(seed);
-    const key = local ? pq.standIn(real) : real;
-    const address = await view<Address>(accounts.factory, accountFactoryAbi, "accountOf", [key.keyHash]);
-    let time = await now();
-    const started = Date.now();
-    const reader = new pq.Reader({ client: client as never, zama: zamaChain as never, protocolConfig: accounts.protocolConfig }, address, key, () => time + Math.floor((Date.now() - started) / 1000));
-    return new PostQuantumActor(name, carrier, address, key, reader);
+    const real = pq.keyFrom(seed), time = await now(), started = Date.now();
+    const network = { ...accounts, client: client as never, zama: zamaChain as never, now: () => time + Math.floor((Date.now() - started) / 1000) };
+    return new PostQuantumActor(name, carrier, await pq.Account.open(network, local ? pq.standIn(real) : real));
+  }
+
+  get address(): Address {
+    return this.account.address;
   }
 
   /** The carrier encrypts for the account: the network ties the amounts to the account, not to who sends them. */
   encrypt = (contract: Address, ...values: bigint[]) => this.carrier.encryptFor(this.address, contract, ...values);
 
   async order(address: Address, contractAbi: Abi, functionName: string, args: unknown[] = []): Promise<Order> {
-    const [gas, code] = await Promise.all([
-      client.estimateContractGas({ address, abi: contractAbi, functionName, args, account: this.address } as never),
-      client.getCode({ address: this.address }),
-    ]);
-    const nonce = code ? await view<bigint>(this.address, accountAbi, "nonce") : 0n;
-    const data = encodeFunctionData({ abi: contractAbi, functionName, args } as never);
-    return { target: address, value: 0n, gas: (gas * 12n) / 10n, nonce, deadline: BigInt(await now()) + LIFE, data };
+    const call = { address, abi: contractAbi, functionName, args } as const;
+    const gas = await client.estimateContractGas({ ...call, account: this.address } as never);
+    return this.account.order(address, encodeFunctionData(call as never), (gas * 12n) / 10n);
   }
-
-  sign = (order: Order) => this.key.sign(pq.hashOrder(chainId, this.address, order));
 
   /** The first order creates the account. */
   async send(address: Address, contractAbi: Abi, functionName: string, args: unknown[] = [], patience?: number): Promise<TransactionReceipt> {
-    const order = await this.order(address, contractAbi, functionName, args);
-    const signed = [order, this.key.publicKey, this.sign(order)];
-    const created = await client.getCode({ address: this.address });
-    if (created) return this.carrier.send(this.address, accountAbi, "execute", signed, patience);
-    return this.carrier.send(accounts.factory, accountFactoryAbi, "createAndExecute", signed, patience);
+    return this.bring(functionName, await this.order(address, contractAbi, functionName, args), patience);
   }
 
-  read = (contract: Address, ...handles: Handle[]): Promise<bigint[]> => this.reader.read(contract, handles);
+  /** The transaction of the carrier can fail because someone else brought the same order first. */
+  async bring(name: string, order: Order, patience?: number): Promise<TransactionReceipt> {
+    const receipt = await this.carrier.sendRaw(name, this.account.carry(order), patience).catch(async (error) => {
+      const found = await this.account.landed(order).catch(() => null);
+      if (!found) throw error;
+      return found;
+    });
+    this.account.done(order);
+    return receipt;
+  }
+
+  /** An account that has given no order yet is created first: only an account that exists can say that a permission is its own. */
+  async read(contract: Address, ...handles: Handle[]): Promise<bigint[]> {
+    if (!(await this.account.exists())) {
+      await this.bring("create the account", await this.account.hello());
+    }
+    return this.account.reader.read(contract, handles);
+  }
 }

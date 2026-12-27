@@ -184,6 +184,13 @@ export class Actor {
     return receipt;
   }
 
+  /** Sends a call that is already encoded, such as the signed order of a post-quantum account. */
+  async sendRaw(name: string, call: { to: Address; data: Hex; gas: bigint }, patience = PATIENCE) {
+    const receipt = await this.submit(async () => (price) => this.wallet.sendTransaction({ ...call, ...price } as never), patience);
+    if (receipt.status !== "success") throw new Reverted(name, receipt);
+    return receipt;
+  }
+
   /** Lets `reader` decrypt what this account can decrypt in one contract, until a date. Returns the transaction. */
   async share(contractAddress: Address, reader: Address, until: number): Promise<Hex> {
     return (await this.send(ACL, aclAbi, "delegateForUserDecryption", [reader, contractAddress, BigInt(until)])).transactionHash;

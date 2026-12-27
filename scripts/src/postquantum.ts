@@ -8,12 +8,12 @@
  * The transactions are written to deployments/postquantum-<chain>.json.
  */
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
-import { BaseError, concat, encodeFunctionData, hexToBytes, keccak256, stringToHex, toHex, type Abi, type Address, type Hex } from "viem";
-import { mnemonicToAccount } from "viem/accounts";
+import { readFileSync, writeFileSync } from "node:fs";
+import { BaseError, encodeFunctionData, hexToBytes, keccak256, stringToHex, toHex, type Abi, type Address, type Hex } from "viem";
 import { abi, Actor, chainId, client, deployment, events, local, now, vaultAbi, view, type Handle } from "./chain.js";
 import { path } from "./paths.js";
-import { accountAbi, accounts, PostQuantumActor, pq } from "./pq-actor.js";
+import { accounts, PostQuantumActor, pq } from "./pq-actor.js";
+import { seedOf } from "./pq-seed.js";
 import * as supply from "./supply.js";
 
 const factory = deployment.factories.demo;
@@ -37,18 +37,18 @@ async function note(step: string, by: string, hash: Hex, result?: string) {
   console.log(`  ${step} (${by})${result ? ` -> ${result}` : ""}  ${gasUsed} gas  ${hash}`);
 }
 
-/** The secret of a test account comes from the test phrase, so nothing new has to be kept. */
-const seedOf = (index: number) => {
-  const key = mnemonicToAccount(process.env.TESTNET_MNEMONIC!, { addressIndex: index }).getHdKey().privateKey!;
-  return keccak256(concat([toHex(key), stringToHex("filigrane/ml-dsa-65")]));
-};
+const secretOf = (index: number) => seedOf(process.env.TESTNET_MNEMONIC!, index);
+
+// A recording only proves something about the code that is really there.
+const { deployedBytecode } = JSON.parse(readFileSync(path("contracts/out/PostQuantumAccountFactory.sol/PostQuantumAccountFactory.json"), "utf8"));
+assert.equal(await client.getCode({ address: accounts.factory }), deployedBytecode.object, "the factory on this chain is not the one of this source: run npm run accounts");
 
 /** Two unused seats in a row. A fund has one vault for life, so each run takes new accounts. */
 async function seats() {
   for (let i = 5_000; ; i += 2) {
-    const fund = await PostQuantumActor.open("post-quantum fund", new Actor("carrier of the fund", i), seedOf(i));
+    const fund = await PostQuantumActor.open("post-quantum fund", new Actor("carrier of the fund", i), secretOf(i));
     if (await client.getCode({ address: fund.address })) continue;
-    return { fund, lender: await PostQuantumActor.open("post-quantum lender", new Actor("carrier of the lender", i + 1), seedOf(i + 1)) };
+    return { fund, lender: await PostQuantumActor.open("post-quantum lender", new Actor("carrier of the lender", i + 1), secretOf(i + 1)) };
   }
 }
 
@@ -56,7 +56,7 @@ const { fund, lender } = await seats();
 const ordinary = new Actor("ordinary lender", 2);
 console.log("fund", fund.address, "lender", lender.address);
 Object.assign(record, { fund: fund.address, lender: lender.address, ordinaryLender: ordinary.address });
-assert.notEqual(fund.key.publicKey, lender.key.publicKey);
+assert.notEqual(fund.account.key.publicKey, lender.account.key.publicKey);
 assert.notEqual(fund.carrier.address, lender.carrier.address);
 
 for (const [actor, amount] of [[fund.carrier, "0.0025"], [lender.carrier, "0.002"], [ordinary, "0.001"]] as const) {
@@ -128,24 +128,30 @@ const reason = async (to: Address, code: Abi, name: string, args: unknown[]) => 
   }
 };
 const order = await lender.order(cash, supply.assetAbi, "setOperator", [vault, 0]);
-const good = lender.sign(order);
+const good = lender.account.sign(order);
 const flipped = toHex(hexToBytes(good).map((b, i) => (i === 2_000 ? b ^ 1 : b)));
 const wrongSignature = keccak256(stringToHex("WrongSignature()")).slice(0, 10);
-const ask = (o: object, key: Hex, signature: Hex) => reason(lender.address, accountAbi, "execute", [o, key, signature]);
-assert.equal(await ask(order, lender.key.publicKey, good), "accepted", "the real verifier accepts the order");
+const ask = (o: object, key: Hex, signature: Hex) => reason(lender.address, pq.accountAbi, "execute", [o, key, signature]);
+assert.equal(await ask(order, lender.account.key.publicKey, good), "accepted", "the real verifier accepts the order");
 for (const [what, answer] of [
-  ["one bit of the signature", await ask(order, lender.key.publicKey, flipped)],
-  ["another target", await ask({ ...order, target: vault }, lender.key.publicKey, good)],
-  ["another gas", await ask({ ...order, gas: order.gas - 1n }, lender.key.publicKey, good)],
-  ["the key of another account", await ask(order, fund.key.publicKey, fund.sign(order))],
-  ["a shorter signature", await ask(order, lender.key.publicKey, good.slice(0, -2) as Hex)],
-  ["a read permission used as an order", await ask(order, lender.key.publicKey, lender.key.sign(pq.hashReadPermission(chainId, lender.address, pq.hashOrder(chainId, lender.address, order))))],
+  ["one bit of the signature", await ask(order, lender.account.key.publicKey, flipped)],
+  ["another target", await ask({ ...order, target: vault }, lender.account.key.publicKey, good)],
+  ["another gas", await ask({ ...order, gas: order.gas - 1n }, lender.account.key.publicKey, good)],
+  ["the key of another account", await ask(order, fund.account.key.publicKey, fund.account.sign(order))],
+  ["a shorter signature", await ask(order, lender.account.key.publicKey, good.slice(0, -2) as Hex)],
+  ["a read permission used as an order", await ask(order, lender.account.key.publicKey, lender.account.key.sign(pq.hashReadPermission(chainId, lender.address, pq.hashOrder(chainId, lender.address, order))))],
 ]) {
   assert.equal(answer, wrongSignature, what);
   console.log(`  refused by the chain: ${what}`);
 }
 
-await note("let the vault move the cash", fund.name, await supply.approve(fund, cash, vault));
+// Anyone can bring an order. Here a stranger brings it first: the transaction of the usual carrier fails, and the client finds
+// that the order was carried out, instead of signing it again.
+const early = await fund.order(cash, supply.assetAbi, "setOperator", [vault, due]), before = early.nonce;
+const stranger = await operator.sendRaw("an order brought by a stranger", fund.account.carry(early));
+assert.equal((await fund.bring("setOperator", early)).transactionHash, stranger.transactionHash, "the client finds the order that a stranger brought");
+assert.equal(await client.readContract({ address: fund.address, abi: pq.accountAbi, functionName: "nonce" }), before + 1n, "carried out once");
+await note("let the vault move the cash, brought by a stranger", fund.name, stranger.transactionHash);
 await operate(fund, "repay the ordinary lender", "repay", [0, ordinary.address], interest(small), DONE);
 save();
 console.log(`\nEvery check passed: ${log.length} transactions.`);
