@@ -5,7 +5,8 @@
  *   npm run preflight                         ends with an error while something is missing
  *   RPC_56=https://... npm run preflight      with another node
  */
-import { decodeFunctionResult, encodeFunctionData, parseAbi, type Address, type Hex } from "viem";
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+import { concat, decodeFunctionResult, encodeFunctionData, parseAbi, toHex, type Address, type Hex } from "viem";
 import * as zamaChains from "@zama-fhe/sdk/chains";
 import { reader } from "./readonly.js";
 
@@ -36,10 +37,10 @@ async function ask(to: Address, functionName: (typeof abi)[number]["name"]): Pro
 }
 
 let missing = 0;
-async function check(what: string, look: () => Promise<[boolean, string]>) {
+async function check(what: string, look: () => Promise<[boolean, string]>, needed = true) {
   const [ok, found] = await look().catch((e: Error): [boolean, string] => [false, `no answer: ${e.message.split("\n")[0]}`]);
-  if (!ok) missing++;
-  console.log(`${ok ? "ok     " : "MISSING"} ${what}: ${found}`);
+  if (!ok && needed) missing++;
+  console.log(`${ok ? "ok     " : needed ? "MISSING" : "absent "} ${what}: ${found}`);
 }
 
 const id = Number(await read("eth_chainId"));
@@ -73,6 +74,14 @@ console.log("\nConfidential tokens (ERC-7984) in Zama's registry");
 const tokens = Object.values(listed).filter((c) => c.chain === "bsc" && /confidential_(wrapper|token)/.test(c.type)), symbols = tokens.map((t) => t.symbol ?? "?");
 await check("a dollar to lend", async () => { const found = symbols.filter((s) => /USD/i.test(s)); return [found.length > 0, found.join(", ") || "none"]; });
 for (const asset of ["BTC", "ETH", "BNB"]) await check(`${asset} as collateral`, async () => { const found = symbols.filter((s) => s.toUpperCase().includes(asset)); return [found.length > 0, found.join(", ") || "none"]; });
+
+console.log("\nOnly for post-quantum accounts, which are optional");
+await check("ML-DSA-65 is verified at 0x71 (Hooke upgrade)", async () => {
+  const { publicKey, secretKey } = ml_dsa65.keygen(), message = new Uint8Array(32).fill(7), signature = ml_dsa65.sign(message, secretKey), other = message.map((b) => b ^ 1);
+  const answer = async (m: Uint8Array) => (await read("eth_call", { to: "0x0000000000000000000000000000000000000071", data: concat([toHex(publicKey), toHex(m), toHex(signature)]) }, "latest")) as Hex;
+  const [good, bad] = await Promise.all([answer(message), answer(other)]), word = (n: number) => toHex(n, { size: 32 });
+  return [good === word(1) && bad === word(0), good === "0x" ? "nothing answers there" : `a real signature gives ${Number(good)}, another message gives ${Number(bad)}`];
+}, false);
 
 console.log(missing ? `\n${missing} missing. Filigrane cannot run on chain 56 today.` : "\nEverything Filigrane needs is on chain 56. An audit comes first, see docs/MAINNET.md.");
 process.exit(missing ? 1 : 0);
