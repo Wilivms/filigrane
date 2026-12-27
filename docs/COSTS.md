@@ -62,6 +62,19 @@ The two loans are 128 gas apart. They did not start from the same state: a vote 
 
 The first loan of a vault has one more event, whatever the answer. On the Play page, that is the loan of Lender A.
 
+## Does the gas tell the amount?
+
+No. Measured on 27 December 2026 with `npm run test:gas` in `scripts`: six amounts from zero to 18 × 10¹⁸ units, really encrypted by Zama's network, each called from the same state. Nothing is sent.
+
+| | Gas for each of the six amounts, without the call data | With the call data |
+|---|---|---|
+| Deposit | 1,231,316 | 1,235,844 to 1,235,856 |
+| Withdraw | 1,612,534 | 1,617,062 to 1,617,074 |
+| Lend | 1,755,692 | 1,760,220 to 1,760,244 |
+| Repay | 1,495,866 | 1,500,738 to 1,500,774 |
+
+What is left comes from chance: a random ciphertext has a few zero bytes more or less, 12 gas each. The same amount encrypted twice moves as much. A bid was not measured, because no vault allowed one at that moment.
+
 ## A visitor
 
 Played three times on [the public site](https://filigrane-nu.vercel.app/#play) by new visitors who press each button at once, one of them at phone width:

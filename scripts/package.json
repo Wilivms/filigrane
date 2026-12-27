@@ -24,6 +24,7 @@
     "test:sleep": "tsx src/test-sleep.ts",
     "test:visitors": "tsx src/test-visitors.ts",
     "test:idle": "tsx src/test-idle.ts",
+    "test:gas": "tsx src/test-gas.ts",
     "test:encrypt": "tsx src/test-encrypt.ts",
     "check": "tsc --noEmit"
   },
