@@ -58,6 +58,7 @@ Press **Go on with this vault** at the end of the story, or press **Lender** or 
 | **Full sale** | Same pages, with new accounts | Deposit 100, then lend 60 in first rank for 4 minutes and leave it unpaid. A part would not be enough, so everything is sold. Collect your money in Positions |
 | **Read-only access** | Any seat, Activity | **Give a read-only access** to an auditor's address, until a date. A minute later, the auditor presses **Open one I received**, then **Fund** at the top to see the vault. It can read and never act |
 | **Resale of a loan** | Lender, Positions, Sell | Sell a second-rank loan at a secret price. The buyer must be another second-rank lender of this vault, with a loan that ends the same day, so this one needs a second person: the fund sends an offer to the lender address of each of you |
+| **Post-quantum account** | Any seat, when you open an account | **Post-quantum account**, then the same steps as above. Its signatures are made to resist quantum computers ([what that covers](SECURITY.md#post-quantum-accounts)) |
 | **Hidden visitor** | Attack | **Find out who is looking**, then turn on the [private connection](docs/PRIVATE-CONNECTION.md), which takes about a minute to open, and look again |
 
 The waiting times are those of the demo. The standard vaults give the fund a full day. A normal wallet works too, with your own test gas.
@@ -70,7 +71,7 @@ The waiting times are those of the demo. The standard vaults give the fund a ful
 | **Confidentiality** | Amounts, rates, votes, bids and declarations stay encrypted. A refused loan looks like an accepted one: same status, same events, 128 gas apart on 1.67M. The amount does not change the gas either ([measured from zero to the largest](docs/COSTS.md#does-the-gas-tell-the-amount)) | [who can see what](#would-it-break-if-the-data-were-public), [a refused loan](https://testnet.bscscan.com/tx/0xdaa0f5d95da25b43a3a19ea895bfb47714a2aaf28b7345d946206ee2c4f9fef0) and [the same one accepted](https://testnet.bscscan.com/tx/0x34f95395a671bcdca149bdfcd64a55528aa76bb587df8646c627d9731e803752) |
 | **End to end** | Loans, votes, outside debt, late payments, sealed sales and payouts, all from the site | [the story onchain](#proof-that-it-runs), [every feature](#then-test-every-feature) |
 | **Experience** | A first loan without wallet, account or gas. Amounts are typed and read in dollars | [Play the story](https://filigrane-nu.vercel.app/#play) |
-| **Mainnet readiness** | 178 contract tests, each known attack has one, random sequences checked against a plain copy of the rules, measured limits | [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md), [path to mainnet](#path-to-mainnet) |
+| **Mainnet readiness** | 203 contract tests, each known attack has one, random sequences checked against a plain copy of the rules, measured limits | [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md), [path to mainnet](#path-to-mainnet) |
 
 ## Proof that it runs
 
@@ -94,6 +95,7 @@ Yes. Lenders would see each other's book, and traders could target the fund's li
 
 - **FHE:** the contract must add up secrets from rivals who don't trust each other. A ZK proof alone doesn't do that.
 - **Onchain:** a loan and its claim are created in the same transaction, and nobody can renegotiate the payout order in a crisis. No agent sees everything.
+- **For the long term:** a chain keeps everything, and an account keeps the right to decrypt its old amounts. A lender or a fund can hold that right with an ML-DSA-65 key instead of an ordinary one ([a loan read that way](https://testnet.bscscan.com/tx/0x0fbcfa87e04e7e2af760eb19fcf0b05cb1b918ac61929a1d9e5840aadeef45ec), [limits](SECURITY.md#post-quantum-accounts)).
 
 **Built with Zama:** ERC-7984 confidential tokens, `FHE.select` for all-or-nothing loans, `FHE.mulDiv` for encrypted fees, per-user decryption, and KMS-verified public results.
 

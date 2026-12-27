@@ -1,6 +1,6 @@
 # Security
 
-Not audited by a professional firm. Do not use with real money. Reviews were made by AI agents that had not written the code: two on the first version, two on this one. What each found is fixed and tested, or listed below. The fixes of the last review were not reviewed again.
+Not audited by a professional firm. Do not use with real money. Reviews were made by AI agents that had not written the code: two on the first version, two on this one, one on the post-quantum account. What each found is fixed and tested, or listed below. The fixes of the last review were not reviewed again.
 
 ## Attacks already found and closed
 
@@ -53,6 +53,22 @@ Each one has a test in `contracts/test/`. Do not reopen them while refactoring.
 | A refusal is guessed from the events or the gas of the transaction | No branch depends on a secret: same events, same gas | `test_a_refusal_looks_like_a_success`, `test_a_refused_loan_costs_the_same_gas_as_an_accepted_one` |
 | Someone else's encrypted input is sent again | The input proof is tied to its sender and its contract | `test_attack_stolen_input` |
 
+Attacks on a post-quantum account, in [PostQuantumAccount.t.sol](contracts/test/PostQuantumAccount.t.sol). A local node has no ML-DSA verifier, so these tests use a stand-in, which proves nothing about signatures. The lines marked 97 were also asked to the real verifier of BSC testnet by `npm run postquantum`.
+
+| Attack | Defence | Test |
+|---|---|---|
+| The carrier changes the target, the value, the gas, the deadline or the data (97: target, gas) | The signature covers every field | `test_an_altered_order_is_refused` |
+| One bit of the signature is changed (97), or its length (97) | Exact lengths, then the verifier | `testFuzz_an_altered_signature_is_refused`, `test_a_shorter_or_longer_signature_or_key_is_refused` |
+| Another key signs (97) | The account keeps the hash of its key | `test_another_key_is_refused` |
+| An order is sent twice, late, on another chain, or to another account | Nonce, deadline, chain and account are signed | `test_a_replay_is_refused`, `test_an_expired_order_is_refused`, `test_an_order_for_another_chain_is_refused`, `test_an_order_for_another_account_is_refused` |
+| A read permission is used as an order (97), or an order as a read permission | Two types of message | `test_an_order_and_a_read_permission_never_replace_each_other` |
+| A read permission is used as a token approval | The account answers only for requests in Zama's decryption domain | `test_a_read_permission_is_good_for_zama_only` |
+| The verifier is missing, fails, or answers something odd | Anything but the exact word 1 is a refusal, and no account can be created | `test_an_odd_answer_of_the_verifier_is_a_refusal`, `test_no_account_without_a_verifier` |
+| The target calls the account back | One order at a time | `test_an_order_cannot_be_given_during_another` |
+| The carrier pays for too little gas, so that the call fails or does less | The call gets the signed gas or nothing happens | `test_the_carrier_cannot_starve_an_order`, `test_the_carrier_cannot_shave_a_large_order` |
+| Someone brings the order first, the carrier's transaction fails, and the owner signs it again (97) | The event names the order. The client looks for it before it reports a failure | `test_the_event_names_the_order_that_was_carried_out`, `npm run postquantum` |
+| Whoever breaks the ordinary key of a carrier computes the key of the account | The two keys are made apart from one secret. A reviewer found this fault in the test script, not in the site | [pq-seed.test.ts](scripts/test/pq-seed.test.ts) |
+
 ## Known limits
 
 **Money**
@@ -104,6 +120,29 @@ Each one has a test in `contracts/test/`. Do not reopen them while refactoring.
 - The route that gives test gas holds its own test key. The proof of work slows down someone who wants to empty it, and does not stop them. The server refills it, with a daily limit. Beyond it, passkey accounts wait for the next day, and the rest of the demo goes on.
 - The three test lenders of a practice vote are played by the page, with keys from the same passkey. They only show how a vote works: a real vote needs independent lenders.
 - The fund and lender accounts of one passkey receive gas from the same address, close in time.
+
+### Post-quantum accounts
+
+An optional contract account ([source](contracts/src/account/PostQuantumAccount.sol)) that obeys one ML-DSA-65 key (FIPS 204). The signature is checked by the verifier that BNB Chain has at `0x71`. It has no owner, no upgrade and no recovery.
+
+**Post-quantum:** the signature of every order, and the signature of every permission to decrypt. Zama's network reads the amounts of such an account only with the second one ([a loan read that way](https://testnet.bscscan.com/tx/0x0fbcfa87e04e7e2af760eb19fcf0b05cb1b918ac61929a1d9e5840aadeef45ec)). Amounts are encrypted with TFHE, which [Zama describes as quantum resistant](https://www.zama.org/post/zama-post-quantum-roadmap).
+
+**Not post-quantum today:**
+
+- Zama's proofs of encrypted inputs, and the signatures of its nodes and coprocessors. Zama plans them for early 2027. A forged attestation could give a wrong result.
+- The validators of BNB Smart Chain. Whoever breaks them can rewrite the chain.
+- The transaction that carries an order. Its ordinary key only pays the gas: whoever breaks it can take that gas or stop carrying, not act for the account or read its amounts.
+- **Ordinary accounts in the same vault.** The fund reads every loan it owes. If the fund has an ordinary key and that key is broken, the loans of a post-quantum lender are read through it. The same goes for a read-only access given to an ordinary address. The protection is complete only if everyone who may read an amount has such an account.
+- The passkey itself signs with an ordinary key. The accounts do not come from that signature, but from a secret of the passkey (PRF).
+
+**Limits:**
+
+- A lost key is a lost account.
+- An order that failed can be brought back by whoever kept it, at a moment they choose, until its deadline (10 minutes on the site). Another order with the same number ends it (`test_a_failed_order_can_come_back_until_another_takes_its_number`).
+- Reading depends on a limit chosen by Zama: a contract gets 250,000 gas to answer for a signature. A plain call with so many bytes needs 234,052 of them on BSC testnet, almost all for the bytes. A lower limit, or a dearer price for call data, would stop the readings of these accounts. Their orders would still work.
+- Zama's library does not support contract accounts yet. Five small changes are made in it when the site is built ([zama-v2.mjs](app/zama-v2.mjs)), and the build stops if the library no longer has the expected text. One of them skips a check of the library that can only recognise ordinary keys: the account is asked instead, before, and Zama's nodes ask it again.
+- The fund and the lender of one visitor have different keys and different carriers. Both carriers still receive their gas from the same address, close in time.
+- A post-quantum account cannot open a read-only access received from someone else yet. It can give one.
 
 **Read-only access**
 

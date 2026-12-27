@@ -71,6 +71,19 @@ The libraries are linked, not upgradeable. They exist because one contract would
 - **Stopped feed.** For new risk, that asset counts for zero. No shortfall is declared on an old price, and no missed payment while a feed stopped less than one alarm window ago. After that, or if a full sale is already open, the last valid price is used, and the minimum bid can go below 20%.
 - **Haircuts.** The first tier of each asset is what it was still worth at its worst within 48 hours, 99.9% of the time, since June 2021 (`research/backtest.py`), rounded down to 5 points. The next tiers are a judgement on market depth.
 
+## Post-quantum accounts
+
+Optional. The vaults do not know about them: such an account is an address like another, for the fund, a lender or a bidder.
+
+- **One key.** The account stores the hash of one ML-DSA-65 public key. The key and the signature come with each order and are checked at `0x71`. The caller chooses neither the key nor the verifier.
+- **An order** is signed for one chain, one account, a number, a deadline, a target, a value, an amount of gas and the data. A call that fails undoes everything, so the number is not used.
+- **Creation.** The address follows from the key. The account is created by its first order, so a chain that cannot check a real signature cannot create one.
+- **Reading.** The account answers `isValidSignature` (ERC-1271), only for Zama's decryption requests, signed as a type of their own. The site signs one permission per contract, valid for a day, kept in memory.
+- **No ERC-4337.** It would add a shared contract, a bundler and its own fees. Here any address can already bring an order and pay for it, and the test gas of the site pays that address. There is nothing left for it to do.
+- **No delegation to a temporary key.** Zama's `delegateUserDecryption` was the other way to read. It would put an ordinary key between the account and its amounts, and it was not needed: the network accepts the signature of the account.
+
+What it protects and what it does not: [SECURITY.md](../SECURITY.md#post-quantum-accounts).
+
 ## Limits
 
 | | Limit | Measured |

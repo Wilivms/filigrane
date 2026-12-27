@@ -312,7 +312,8 @@ The vault to show is `Model.featured`. In the view of a role, it is the only one
 
 | Call | Result |
 |---|---|
-| `enterGuest(seat)` | opens accounts made by the page for this tab. A reload keeps them, `leave()` deletes them |
+| `await enterGuest(seat, postQuantum)` | opens accounts made by the page for this tab. A reload keeps them, `leave()` deletes them. `postQuantum` is optional: with `true`, both seats are post-quantum accounts. `passkey(create, seat, postQuantum)` does the same with a passkey |
+| `postQuantum()`, `isPostQuantum()` | does this chain have post-quantum accounts, and is the one in use such an account? The rest of the calls do not change |
 | `guest()` | is the visitor using them, or about to after a reload? |
 | `await story.pledge(step)` | opens the vault if there is none, and deposits $100K of test BTC once. Ends when the transaction is confirmed. Returns what the chain shows of it: `{ what, hash, gas, events }`, or `null` if the transaction cannot be found again |
 | `await story.lend("lenderA", step)` | the same for a loan of $50K. `"lenderB"` tries $40K |
