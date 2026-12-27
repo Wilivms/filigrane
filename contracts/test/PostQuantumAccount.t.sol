@@ -438,6 +438,36 @@ contract PostQuantumAccountTest is VaultTest {
         assertEq(target.calls(), 2);
     }
 
+    /// A refused loan and an accepted one cost the same when an order carries them, from the same state.
+    function test_a_refused_loan_carried_by_an_order_costs_the_same_gas() public {
+        _deposit(0, 100e8);
+        _become(L1);
+        uint256 id = _propose(Rank.Senior, L1, 0, due, 0);
+        uint256 snapshot = vm.snapshotState();
+        (uint256 accepted, uint256 yes) = _lendGas(id, 1 * M);
+        vm.revertToState(snapshot);
+        (uint256 refused, uint256 no) = _lendGas(id, 90_000_000 * M);
+        assertEq(yes, DONE);
+        assertEq(no, NOT_COVERED);
+        assertEq(accepted, refused);
+    }
+
+    function _lendGas(uint256 id, uint64 x) private returns (uint256 used, uint256 outcome) {
+        (externalEuint64 h, bytes memory p) = _enc(L1, x);
+        PostQuantumAccount lender = PostQuantumAccount(payable(L1));
+        Order memory order = _order(lender, address(vault), abi.encodeCall(vault.lend, (id, h, p)));
+        bytes memory signature = _sign(_publicKey(L1), lender.hashOrder(order));
+        bytes memory data = abi.encodeCall(lender.execute, (order, _publicKey(L1), signature));
+        uint256 before = gasleft();
+        (bool ok, bytes memory out) = L1.call(data);
+        used = before - gasleft();
+        assertTrue(ok);
+        for (uint256 i; i < data.length; i++) {
+            used -= data[i] == 0 ? 4 : 16;
+        }
+        outcome = _outcome(abi.decode(abi.decode(out, (bytes)), (uint256)));
+    }
+
     // ---------------------------------------------------------------- read permissions
 
     function _zama() private view returns (bytes32) {
