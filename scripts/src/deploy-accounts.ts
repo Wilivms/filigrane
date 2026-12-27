@@ -1,0 +1,41 @@
+/**
+ * Deploys the factory of the post-quantum accounts and writes deployments/accounts-<chain>.json. The vaults and their
+ * factories are not touched. Usage, after `forge build` in contracts/: npm run accounts
+ */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { getAddress, type Abi, type Address, type Hex } from "viem";
+import { Actor, chainId, client, confirm, local, zamaChain } from "./chain.js";
+import { path } from "./paths.js";
+
+if (chainId !== 97 && chainId !== 31337) throw new Error("testnet only");
+mkdirSync(path("deployments/abi"), { recursive: true });
+const compiled = (name: string) => JSON.parse(readFileSync(path(`contracts/out/${name}.sol/${name}.json`), "utf8")) as { abi: Abi; bytecode: { object: Hex } };
+for (const name of ["PostQuantumAccount", "PostQuantumAccountFactory"])
+  writeFileSync(path(`deployments/abi/${name}.json`), JSON.stringify(compiled(name).abi, null, 2) + "\n");
+
+/** Zama's list of key epochs. Its library does not know the address on BNB Chain: the code of Zama's KMSVerifier has it. */
+async function protocolConfig(): Promise<Address> {
+  const slot = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc"; // ERC-1967
+  const code = await client.getCode({ address: getAddress(`0x${(await client.getStorageAt({ address: zamaChain.kmsContractAddress as Address, slot }))!.slice(-40)}`) });
+  for (const [, found] of code!.matchAll(/73([0-9a-f]{40})/g)) {
+    const address = getAddress(`0x${found}`);
+    const version = await client.readContract({ address, abi: [{ type: "function", name: "getVersion", stateMutability: "view", inputs: [], outputs: [{ type: "string" }] }], functionName: "getVersion" }).catch(() => "");
+    if (version.startsWith("ProtocolConfig")) return address;
+  }
+  throw new Error("Zama's ProtocolConfig was not found");
+}
+
+const operator = new Actor("operator", 0);
+if (local) {
+  // A local node has no ML-DSA verifier: a stand-in takes its address. It proves nothing about real signatures.
+  const { deployedBytecode } = JSON.parse(readFileSync(path("contracts/out/StandInVerifier.sol/StandInVerifier.json"), "utf8"));
+  await client.request({ method: "anvil_setCode", params: ["0x0000000000000000000000000000000000000071", deployedBytecode.object] } as never);
+}
+const { abi, bytecode } = compiled("PostQuantumAccountFactory");
+const hash = await operator.wallet.deployContract({ abi, bytecode: bytecode.object, args: [], ...(local ? {} : { gasPrice: 100_000_000n }) } as never);
+const receipt = await confirm(hash);
+if (receipt.status !== "success") throw new Error(`the deployment failed: ${hash}`);
+const output = { chainId, factory: receipt.contractAddress, transaction: hash, block: Number(receipt.blockNumber), protocolConfig: await protocolConfig() };
+writeFileSync(path(`deployments/accounts-${chainId}.json`), JSON.stringify(output, null, 2) + "\n");
+console.log(output, "gas", receipt.gasUsed);
+process.exit(0);

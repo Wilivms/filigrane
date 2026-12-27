@@ -82,7 +82,7 @@ if (!mnemonic) throw new Error("TESTNET_MNEMONIC is missing: run `npm run keys` 
 export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 // The stack written by contracts/script/LocalStack.s.sol signs for other gateway addresses than the SDK preset.
-const zamaLocalStack = {
+export const zamaLocalStack = {
   ...zamaLocal,
   gatewayChainId: 100733346448153,
   verifyingContractAddressInputVerification: "0x6189F6c0c3E40B4a3c72ec86262295D78d845297",
@@ -90,6 +90,7 @@ const zamaLocalStack = {
 } as const;
 
 /** Zama's list of who may read each encrypted value. */
+export const zamaChain = local ? zamaLocalStack : zamaBscTestnet;
 const ACL = (local ? zamaLocalStack : zamaBscTestnet).aclContractAddress as Address;
 const aclAbi = [
   { type: "function", name: "delegateForUserDecryption", stateMutability: "nonpayable", inputs: [{ type: "address" }, { type: "address" }, { type: "uint64" }], outputs: [] },
@@ -159,12 +160,15 @@ export class Actor {
   }
 
   /** Encrypts amounts for one contract. Only this actor can send them, and only to that contract. */
-  async encrypt(contractAddress: Address, ...values: bigint[]): Promise<Hex[]> {
-    if (!local) return seal(rpcUrl, contractAddress, this.address, values);
+  encrypt = (contractAddress: Address, ...values: bigint[]): Promise<Hex[]> => this.encryptFor(this.address, contractAddress, ...values);
+
+  /** The same for a contract account whose orders this actor carries. */
+  async encryptFor(userAddress: Address, contractAddress: Address, ...values: bigint[]): Promise<Hex[]> {
+    if (!local) return seal(rpcUrl, contractAddress, userAddress, values);
     const { encryptedValues, inputProof } = await this.sdk.encrypt({
       values: values.map((value) => ({ value, type: "euint64" as const })),
       contractAddress,
-      userAddress: this.address,
+      userAddress,
     });
     return [...encryptedValues, inputProof] as Hex[];
   }

@@ -7,6 +7,8 @@
   },
   "scripts": {
     "keys": "tsx src/keys.ts",
+    "accounts": "tsx src/deploy-accounts.ts",
+    "postquantum": "tsx src/postquantum.ts",
     "export": "tsx src/export.ts",
     "crank": "tsx src/crank.ts",
     "keep": "tsx src/keep.ts",
@@ -29,6 +31,8 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
+    "@fhevm/sdk": "0.13.9",
+    "@noble/post-quantum": "0.8.1",
     "@zama-fhe/sdk": "3.10.0",
     "viem": "2.58.15"
   },

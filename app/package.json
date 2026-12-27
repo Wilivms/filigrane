@@ -15,8 +15,10 @@
     "test:wake": "node test/wake.mjs"
   },
   "dependencies": {
+    "@fhevm/sdk": "0.13.9",
     "@fontsource-variable/hanken-grotesk": "5.3.1",
     "@fontsource/bodoni-moda": "6.0.0",
+    "@noble/post-quantum": "0.8.1",
     "@nymproject/mix-fetch": "3.1.2",
     "@zama-fhe/sdk": "3.10.0",
     "three": "0.128.0",
