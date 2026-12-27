@@ -32,7 +32,7 @@ const work = (width, height) => async ({ run, until, check, cdp, sleep }) => {
   await click("[data-a=guest]");
   if (!(await check("a post-quantum account opens", until("Model.isPostQuantum()&&Model.account()&&!document.querySelector('#in').open", 60)))) return;
   const before = await run("JSON.stringify(Model.ME)"), { lender, fund } = JSON.parse(before);
-  await check("two different accounts", lender !== fund);
+  await check(`two different accounts, fund ${fund}, lender ${lender}`, lender !== fund);
   await run("Model.play('fund')");
   await until("Model.loaded&&Model.account()===Model.ME.fund", 20);
   await step("the fund opens its vault", "Model.open(true,()=>{})");
