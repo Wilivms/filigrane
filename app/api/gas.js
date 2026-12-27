@@ -19,7 +19,7 @@ async function send(account, to, nonce) {
   const answers = await Promise.allSettled(nodes.map((n) => n.sendRawTransaction({ serializedTransaction })));
   const taken = answers.find((a) => a.status === "fulfilled");
   if (!taken) throw answers[0].reason;
-  return taken.value;
+  return { hash: taken.value, signed: serializedTransaction };
 }
 
 export async function check({ address, day, nonce }, now = Date.now()) {
@@ -44,8 +44,7 @@ export default async function handler(request, response) {
     for (let n = 0; ; n++)
       try {
         const nonce = (await client.getTransactionCount({ address: account.address, blockTag: "pending" })) + n;
-        const hash = await send(account, address, nonce);
-        return response.status(200).json({ sent: true, hash });
+        return response.status(200).json({ sent: true, ...(await send(account, address, nonce)) });
       } catch (error) { if (n === 3 || !/nonce|underpriced|already known/i.test(error.message)) throw error; }
   } catch (error) {
     console.error(error.shortMessage ?? error.message);

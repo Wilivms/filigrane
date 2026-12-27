@@ -6,7 +6,7 @@
 import { encryptWorker, net, record } from "./net"; // first: it replaces the fetch of the page
 import { follow } from "./clock"; // then this: it gives the page the time of the chain
 import { isRefusal, relayerSaid, tryRival } from "./refusal";
-import { toBoth } from "./send";
+import { insist, toBoth } from "./send";
 import { MINT_MAX, roundAsset, roundCash } from "./round";
 import type { Account as PostQuantum } from "./postquantum"; // loaded only if someone chooses it
 import { forgetGuest, guestAccounts, guestIsPostQuantum, hasGuest, keepKind, passkeyAccounts } from "./passkey";
@@ -55,7 +55,12 @@ const rpcUrl = local ? "http://127.0.0.1:8545" : "https://bsc-testnet-rpc.public
 /** A block takes half a second. viem asks every four seconds by default, which a visitor waits for at each transaction. */
 const pollingInterval = local ? 200 : net.on ? 4_000 : 500;
 /** The public node spreads requests over several machines: after three more blocks, none of them answers with an older state. */
-const mined = async (hash: Hex, confirmations = local ? 1 : 3) => { const receipt = await client.waitForTransactionReceipt({ hash, confirmations }); minedAt = Date.now(); return receipt; };
+const mined = async (hash: Hex, confirmations = local ? 1 : 3) => {
+  const receipt = await insist(client.waitForTransactionReceipt({ hash, confirmations }), () => nodes.again(hash));
+  nodes.forget(hash);
+  minedAt = Date.now();
+  return receipt;
+};
 let minedAt = 0;
 /** Some machines are later than that. Just after a transaction, an answer that ignores it is asked again. Nothing was sent when `late` matches. */
 async function steady<T>(act: () => Promise<T>, late: RegExp): Promise<T> {
@@ -66,7 +71,8 @@ const client = createPublicClient({ chain, pollingInterval, transport: http(rpcU
 const ARCHIVE = "https://bsc-testnet.bnbchain.org";
 const archive = local ? client : createPublicClient({ chain, transport: http(ARCHIVE, { retryCount: 4, timeout: WAIT }) });
 /** The transactions of the accounts of the page go to both nodes. */
-const sending = local ? http(rpcUrl, { retryCount: 4, timeout: WAIT }) : custom(toBoth(http(rpcUrl, { retryCount: 4, timeout: WAIT })({ chain }), http(ARCHIVE, { retryCount: 1, timeout: WAIT })({ chain })), { retryCount: 0 });
+const nodes = toBoth(http(rpcUrl, { retryCount: 4, timeout: WAIT })({ chain }), http(ARCHIVE, { retryCount: 1, timeout: WAIT })({ chain }));
+const sending = local ? http(rpcUrl, { retryCount: 4, timeout: WAIT }) : custom(nodes, { retryCount: 0 });
 const factory = config.factories.demo;
 const explorer = local ? null : "https://testnet.bscscan.com";
 
@@ -241,8 +247,9 @@ async function fill(need: bigint, s: Session | null) {
   let nonce = 0;
   while (BigInt(keccak256(toHex(`${payer(s).toLowerCase()}:${day}:${nonce}`))) >> 240n) if (++nonce % 2_000 === 0) await new Promise((r) => setTimeout(r));
   const answer = await fetch("/api/gas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: payer(s), day, nonce }) });
-  const { error, hash } = (await answer.json().catch(() => ({}))) as { error?: string; hash?: Hex };
+  const { error, hash, signed } = (await answer.json().catch(() => ({}))) as { error?: string; hash?: Hex; signed?: Hex };
   if (!answer.ok) throw new Error(error ?? "The test gas could not be sent. Try again in a minute, or connect a wallet.");
+  if (hash && signed) nodes.remember(hash, signed); // the page can send the gift again if a node loses it
   if (hash) await mined(hash, 1); // a machine that does not see the gas yet is asked again
   for (let n = 0; n < 60 && (await client.getBalance({ address: payer(s) })) < need; n++) await new Promise((r) => setTimeout(r, 500));
 }
