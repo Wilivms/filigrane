@@ -11,4 +11,6 @@ deployments/31337.*
 deployments/story-31337.json
 deployments/demo-31337.json
 deployments/viewers-31337.json
+deployments/accounts-31337.json
+deployments/postquantum-31337.json
 app/dist/

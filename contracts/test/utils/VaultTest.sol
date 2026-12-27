@@ -11,6 +11,7 @@ import {FiligraneVault} from "../../src/FiligraneVault.sol";
 import {TestAsset} from "../../src/testnet/TestAsset.sol";
 import "../../src/VaultTypes.sol";
 import {MockFeed} from "./MockFeed.sol";
+import {PostQuantum} from "./PostQuantum.sol";
 
 interface IACLView {
     function persistAllowed(bytes32 handle, address account) external view returns (bool);
@@ -18,7 +19,7 @@ interface IACLView {
 }
 
 /// @dev Shared setup. Every vault call goes through `_send`, which checks the HCU limits of that single transaction.
-abstract contract VaultTest is TestFhevm {
+abstract contract VaultTest is TestFhevm, PostQuantum {
     using LibEncryptedInput for EncryptedInput;
 
     uint64 internal constant M = 1e6;
@@ -106,8 +107,7 @@ abstract contract VaultTest is TestFhevm {
     function _send(string memory name, address who, bytes memory data) internal returns (bytes memory out) {
         resetHCU();
         bool ok;
-        vm.prank(who);
-        (ok, out) = address(vault).call(data);
+        (ok, out) = _call(who, data);
         if (!ok) {
             assembly {
                 revert(add(out, 32), mload(out))
@@ -123,10 +123,16 @@ abstract contract VaultTest is TestFhevm {
         if (depth > peakDepth) (peakDepth, peakDepthName) = (depth, name);
     }
 
+    /// @dev With POST_QUANTUM=true, everyone in the whole suite is a post-quantum account.
+    function _call(address who, bytes memory data) private returns (bool ok, bytes memory out) {
+        if (vm.envOr("POST_QUANTUM", false)) return _callByOrder(who, address(vault), data);
+        vm.prank(who);
+        return address(vault).call(data);
+    }
+
     /// @dev Expects the call to revert with this selector.
     function _fails(bytes4 selector, address who, bytes memory data) internal {
-        vm.prank(who);
-        (bool ok, bytes memory out) = address(vault).call(data);
+        (bool ok, bytes memory out) = _call(who, data);
         assertFalse(ok, "should revert");
         assertEq(bytes32(bytes4(out)), bytes32(selector), "wrong error");
     }

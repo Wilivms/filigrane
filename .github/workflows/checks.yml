@@ -32,6 +32,8 @@ jobs:
             done
           done
       - run: forge test --isolate
+      - name: The same tests when everyone holds a post-quantum account
+        run: POST_QUANTUM=true forge test --isolate --gas-limit 100000000000
       - name: Slither finds nothing serious (docs/SLITHER.md)
         run: pipx run --spec slither-analyzer==0.11.6 slither .
   scripts:
@@ -48,6 +50,8 @@ jobs:
           cache: npm
           cache-dependency-path: scripts/package-lock.json
       - run: npm ci
+      - run: npm ci # the scripts share the post-quantum account with the site
+        working-directory: app
       - run: npm run check
       - run: npm test
       - name: No secret amount is readable in the recorded story
