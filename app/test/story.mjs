@@ -169,8 +169,9 @@ async function slow(t) {
     await check("the page says that the answer is being decrypted", run("/Decrypting, \\d+\\ss|decrypting the answer/.test(document.querySelector('#play').innerText)"));
     await check("and shows what the public sees of the transaction", run("/Amount/.test(document.querySelector('#play').innerText)&&/Private/.test(document.querySelector('#play').innerText)&&/\\dM/.test(document.querySelector('#play').innerText)"));
   }
-  // The page sets its clock on the chain when it is wrong: here it moves by 100 seconds.
-  await run("{const now=Date.now;Date.now=()=>now()+1e5}");
+  // The page sets its clock on the chain when it is wrong: here it moves by 100 seconds. The time given to the permits stays the
+  // one of the chain, as in the real page: a permit signed after this would start in the future, and be refused for good.
+  await run("{const now=Date.now,chain=window.chainNow;Date.now=()=>now()+1e5;window.chainNow=()=>chain()-1e5}");
   await new Promise((r) => setTimeout(r, 1500));
   const shown = await run("Math.max(...[...document.querySelectorAll('#play [data-since]')].map(q=>Number(/\\d+/.exec(q.textContent))))"), real = (Date.now() - began) / 1000;
   await check(`the seconds shown are real ones, even when the clock moves: ${shown} for ${real.toFixed(0)}`, shown <= real + 1);
