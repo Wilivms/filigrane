@@ -1,6 +1,10 @@
-# Four design changes, and the attacks listed before writing them
+# Design changes, and the attacks listed before writing them
 
-Written on 25 December 2026, before the code. All four are built. The tests that prove each answer are listed in [SECURITY.md](../SECURITY.md), the measured limits in [SPEC.md](SPEC.md).
+Sections 1 to 4 were written on 25 December 2026, before their code, and are built. Sections 5 to 7 were written on 30 December 2026, before their code: they are a plan, not a description of what runs.
+
+## The first four
+
+All four are built. The tests that prove each answer are listed in [SECURITY.md](../SECURITY.md), the measured limits in [SPEC.md](SPEC.md).
 
 What changed between this plan and the code, after two rounds of independent review:
 
@@ -65,3 +69,117 @@ The tables below are the first plan, unchanged.
 | The viewer of lender A reads the loan of lender B | the relayer refuses |
 | A lender key ends up in the page | only viewer keys are published. A check compares them with the demo accounts |
 | Access that never ends | it always has an end date, and the server renews the ones of the demo |
+
+# Plan of 30 December 2026
+
+An independent review read this plan before any code. What it changed: the fund no longer reads why nothing was lent, each offer has a minimum, all refunds leave together, a new key must agree to join an account, the guard key cannot ask for a check, and each beat of the guardian carries a dummy when it has nothing to send.
+
+Encryption hides how much. The servers still see which lender looks at its position when prices fall, and that question alone says it is worried. So: Zama hides how much, Nym hides who asks.
+
+## 5. Blind tender
+
+**Rule.** The fund asks for a sum and a highest rate, both encrypted, with a public due date and a public closing time. Each admitted first-rank lender can make one offer: an encrypted amount, an encrypted rate and an encrypted least amount, the money locked. After the closing time, the contract serves the lowest rates first, checks the coverage of the whole, lends, and gives the rest back.
+
+### Steps
+
+| Call | Who | What |
+|---|---|---|
+| `openTender(due, closesAt, amount, rate)` | fund | one tender at a time, open for 7 days at most. `due` is later than the last moment of the count. No vote in progress |
+| `offerLoan(amount, rate, least)` | first-rank lender | locks the money. Refused if its position has a later due date than the tender |
+| `cancelTender()` | fund, before the closing time | everything is given back |
+| `countTender()` | anyone, during one proof window after the closing time | the next step of the count: who can take part, ranking, shares, interest, then the decision alone in the last transaction |
+| `refundTender(round)` | anyone | what was not lent goes back to every lender at once, zeros included: after the decision, a cancellation, a default of the vault, or that proof window without a decision |
+
+With 4 offers or fewer, two calls of `countTender` are enough. With 8, the ranking and the interest take their own transactions.
+
+### Choices
+
+- **Each lender earns the rate it asked.** One rate for all would tell every lender the rate of the last one served. The price of this choice: a lender has a reason to ask more than its true minimum, since it is paid what it writes.
+- **All or nothing on coverage.** If the total is not covered, nobody lends. Everyone, the fund included, reads one of two answers: lent, or not lent. "Too expensive", "not covered", "under your least amount", "above your own maximum" and "rate above the limit of the fund" are the same answer. A fund told "not covered" could keep no headroom, open tenders with a limit rate a little higher each time, and find the lowest rate without ever borrowing.
+- **A least amount.** An offer served for less than its own minimum is not served, and that part of the sum stays unlent. Without it, a fund could ask for a tiny sum and read a rate for nothing.
+- **The claims, the total debt and the money all move in the decision itself**, in one transaction for all lenders. The prototype decided first and lent later, lender by lender: a withdrawal, a vote or a sale could then come between the two, with a debt counted that no claim carried. The money goes to the fund as one transfer of the total. Refunds are a second transaction, the same for all: if each lender claimed its own, those who lost would come first. A transfer that the token refuses is skipped and can be tried again, so it blocks nobody.
+- **Ties.** The first offer wins.
+- **Declared maximum.** A lender with a live declaration takes part only if the debt would stay under its maximum with the tender filled at its limit rate. Testing the exact total at the end would let one lender with a low maximum cancel the tender of everyone.
+- **Direct loans wait during the count.** `lend`, `register` and `declareDebt` are refused between the closing time and the decision, one proof window at most. Otherwise the debt could rise after the maximums were tested. Exceptions cannot be requested, and no first-rank seat can be closed, while a tender is live.
+- **Dates.** After a decision, every position that took part has the due date of the tender, also those that got nothing: a date that moves only for the winners would name them. An offer can therefore move the date of its own position, only to a later one. The page must say it to a lender that still has a loan.
+- **Stopped feed.** The decision waits for live prices. If they do not come back in time, the tender ends and the money goes back.
+- **Money.** Rule 6 becomes: vault cash equals reserve + cure cash + bids not settled + tender money not lent and not given back.
+
+### Attacks
+
+| Attack or case | Answer |
+|---|---|
+| The fund opens tender after tender to learn the rates | it learns the rate of a lender only by borrowing at least its least amount, for the whole interest. An offer with a least amount of zero has no such protection |
+| A lender who is a friend of the fund makes offers to place the others | it learns if the cheaper offers filled the tender, one fact per tender, and its money is locked. The fund can tell it the sum asked: not solvable |
+| A lender offers at rate zero to test the coverage | "not lent" also means a sum of zero, an own maximum, or an earlier offer at zero. One uncertain bit per tender, less than `lend` gives today |
+| An offer of zero, or without the money | it moves nothing, counts for nothing, and its lender reads that nothing was locked |
+| An offer above the largest loan | same as without the money: the limit is public |
+| A rate above the limit of the fund | the money is locked all the same. The lender cannot learn the limit before the end |
+| Low maximum declared to cancel the tender of others | only the offer of that lender is left out |
+| The fund waits, or withdraws collateral, to make the decision fail | it can, as it can refuse a loan. It learns no rate, and every lender gets its money back |
+| Nobody finishes | anyone can. After one proof window the count stops for good and the refunds open: never both at the same second |
+| The fund cancels at the last second, again and again | **Not solved:** the money of the lenders waits for 7 days at most each time. They can stop answering |
+| The vault defaults during a tender | the opening of a sale ends the tender, refunds start at once |
+| A verdict is asked during the count to make it expire | the tender dies, the money comes back. Costs nothing to the others but time |
+| A vote and a tender together | impossible, in both directions |
+| A lender closes its seat with an offer in progress, the seat goes to someone else | closing is refused while the tender is live |
+| A lender has a loan with a later due date | its offer is refused at once: the date is public |
+| Junior claims fall late during the count | the decision counts them at that moment |
+| The result shows in the gas, the events or the status | same operations and same events whatever the values. Each lender gets one operation, and one transaction gives back every offer, even zero |
+| The result shows later | **Not solved:** a repayment names the lender it pays, and a request to close publishes if a position is empty. The fund repays in its own time |
+
+The public sees who took part and when, the due date, and that a decision was made. Never a sum, a rate or a result.
+
+## 6. Accounts that sign without sending
+
+**Rule.** A browser wallet sends its transactions through its own server, so outside Nym. Here the wallet only signs an order; the page carries it through Nym and any address pays the gas. The same contract, `SignedAccount`, obeys a passkey: its P-256 signature is checked by the verifier of BNB Chain at `0x100`, with the WebAuthn library of OpenZeppelin.
+
+- **Keys.** A key is a wallet address or a P-256 point. The address of the account follows from its first key. An order of the account can add a key or remove one, never the last one. Every key has full power, so a second passkey replaces a lost device. Eight keys at most.
+- **Orders** as in the post-quantum account: chain, account, number, deadline, target, value, imposed gas, data, no order inside another.
+- **Reading.** `isValidSignature` answers for Zama's decryption requests only. The request names the account that reads, so a wallet signs Zama's own readable message. A passkey signs a read permission, a type of its own.
+- **Guard key.** An ordinary key kept by the program of section 7. The owner writes in the account: the key, an end date, one vault, and which of three functions it may call: `confirmShortfall`, `confirmOverdue`, `collect`. Anyone can call `checkCoverage`, and through the account it would say who asked. Its orders have their own type and their own numbers, no value, and name no target: the target is the vault that the owner chose. The owner removes it with one order. The numbers of a guard never start again.
+- **Joining.** A new key signs that it joins this account before it is added. A new device reads the address of the account in the passkey itself, where the page wrote it when it made that second passkey, and checks that the account knows the key.
+- `PostQuantumAccount` does not change: its accounts exist, and their addresses follow from its code. The two contracts therefore share their ideas and not their code.
+
+| Attack or case | Answer |
+|---|---|
+| A guard key is stolen | it can ask for a verdict and collect what is due, to the account itself. No loan, no transfer, no right on a token, no key, no other target. The worst it can do is start a sale that a shortfall or a missed payment already allows, or ask too early and make the lender wait a grace period, if the owner gave it that function |
+| A guard uses the number of an owner's order to void it | separate numbers |
+| A guard order is taken for an owner order, or the reverse | two types, and a guard is not a key |
+| A guard after its date, or removed | refused by the contract, orders already signed included |
+| The guard makes the account sign for Zama | refused: only keys can |
+| A removed key uses an old order or read permission | orders: refused. **Limit:** what Zama already decrypted is out |
+| A thief of one key removes the others | **Limit:** every key has full power. Each one more is a backup and one more door |
+| Someone puts the key of a victim in its own account, for the victim to find and fund it | the new key must sign that it joins |
+| A key added by a carrier | keys change only through an order that the account sends to itself |
+| A second key that is not a key: a point outside the curve, a dirty address, the same key twice | refused |
+| The last key is removed | refused |
+| A signature of a passkey for another site | the browser signs only for the site that made the key. The contract does not check the name of the site |
+| A passkey used without a finger or a code | the flag of the user check is required |
+| A second valid form of the same signature | the number is used, nothing to replay |
+| A chain without the verifier | the library then checks in Solidity: same answer for an order, perhaps too slow for the gas that Zama gives to a reading |
+| The wallet company sees the order | **Limit:** a wallet can contact its own servers when it opens or shows a signature. What MetaMask does will be measured and written in PRIVATE-CONNECTION.md |
+
+## 7. Guardian
+
+**Rule.** A Node program that the lender runs at home. It watches one vault day and night, entirely through Nym, and acts with the guard key only.
+
+- **Fixed rhythm.** Each beat sends the same requests, in the same order, at the same times, whatever the answers: public state, own handles, then a decryption, even of a value already known. A failed request is not sent again before the next beat. What an answer means is decided locally, and an action waits for the next beat. Each beat also sends one message of the size of a transaction: the action, or a question without effect of the same size.
+- **Reading** through the read-only access of section 4, with a key of its own.
+- **Actions.** Ask for a check, for the proof of a shortfall, for the proof of a missed payment, collect after a sale. Each has a threshold in the settings, a trial mode that signs and sends nothing, and a line in a local log.
+- **It finishes what it starts.** After a request, it also brings the proofs and counts the bids: anyone can, so the address that pays the gas does it.
+- **It asks at the right time.** It reads every check since the kept answer, and asks for the verdict only if all of them were short: one covered answer would mean a refusal and a grace period lost.
+- **A check is asked on age, never on price.** A guardian that asked for a check when prices fall would say on the chain what Nym hides. It asks when the last public check is older than the setting.
+- **No AI model in the decision.** Sending the amounts to a model would reveal them, and a rule that a person can read is enough.
+- **If Nym fails**, it stops, tries again and says so on the computer. It has no direct path.
+- **No public identity.** It would say whom it protects.
+
+| Attack or case | Answer |
+|---|---|
+| An observer of the network compares a calm day and a bad day | same requests, sizes and times until an action. A test compares both |
+| An observer of the chain sees that this lender has a guardian | yes: the right to read is a public transaction, and so is the guard key. The rhythm hides the worry, not the existence |
+| An observer of the chain sees the action | yes: a request for a verdict is public, with or without a guardian |
+| A server lies about the state | an action needs the same answer from several beats, the contract tests everything again, and a wrong request costs its gas and one wait |
+| The guard acts twice | it reads the state of the chain before each action, and the numbers of the account do not repeat |
+| The computer is stolen | a guard key and a reading key, both with an end date. Never a key of the account |
+| A connection goes around Nym in Node | a hook on every new socket stops the program at the first one that is not a Nym gateway or its directory. It detects, it does not prevent: written so |
