@@ -10,9 +10,10 @@
 <link rel="preload" as="fetch" crossorigin href="img/front.webp"><link rel="preload" as="fetch" crossorigin href="img/back.webp">
 <link rel="preload" as="image" href="img/boxes.webp"><link rel="preload" as="image" href="img/large.webp">
 <script>
-/* With the private connection on, the browser itself refuses every request that would go around it: this page may only reach
-   its own files, Nym's directory (https) and Nym's entry gateways (wss). Set before anything else loads. */
-try { if (localStorage.getItem('filigrane.private') === '1') { const m = document.createElement('meta'); m.httpEquiv = 'Content-Security-Policy'; m.content = "connect-src 'self' blob: data: wss: https://validator.nymtech.net https://rpc.nymtech.net https://nymvpn.com https://nym-frontdoor.vercel.app https://nym-frontdoor.global.ssl.fastly.net https://nymvpn-frontdoor.global.ssl.fastly.net"; document.head.append(m); } } catch (e) { }
+/* With the private connection on, the browser itself refuses what would go around it. This page may only load its own files,
+   ask Nym's directory for the list of its nodes, and open a socket to port 9001, the one of Nym's entry gateways. Set before
+   anything else loads. No policy stops WebRTC, so it is removed. test/leaks.mjs tries every way out for real. */
+try { if (localStorage.getItem('filigrane.private') === '1') { const m = document.createElement('meta'); m.httpEquiv = 'Content-Security-Policy'; m.content = "default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'none'; form-action 'none'; base-uri 'none'; connect-src 'self' blob: data: wss://*:9001 https://validator.nymtech.net"; document.head.append(m); for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection']) delete window[k]; } } catch (e) { }
 </script>
 <style>
 @font-face{font-family:'Bodoni Moda';font-weight:600;font-display:swap;src:url(lib/bodoni.woff2) format('woff2')}@font-face{font-family:'Hanken Grotesk';font-weight:400 600;font-display:swap;src:url(lib/hanken.woff2) format('woff2')}

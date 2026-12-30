@@ -1,7 +1,8 @@
 /**
  * One door for every request of the page. By default it is the browser's own fetch. With the private connection on, every
  * request to another server goes through the Nym mixnet, and nothing falls back to the open internet: if the mixnet is
- * down, the request fails. index.html also adds a content security policy, so the browser itself blocks what would go around.
+ * down, the request fails. index.html also adds a content security policy, so the browser itself blocks what would go around
+ * (test/leaks.mjs tries every way out, and names the two that no policy covers).
  * Import this file before anything that makes requests.
  */
 export const PRIVATE_KEY = "filigrane.private";
