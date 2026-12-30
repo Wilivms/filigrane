@@ -104,6 +104,8 @@ Attacks on a post-quantum account, in [PostQuantumAccount.t.sol](contracts/test/
 
 **Private connection**
 
+- The browser enforces it with a content security policy, checked by 25 real attempts ([leaks.mjs](app/test/leaks.mjs)). Until 30 December 2026 that policy only covered requests: a picture, a script, a font, a frame, WebRTC or a socket to any server could have gone around it. The site used none of these.
+- Two things stay possible, because no page can forbid them: a connection opened in advance (`preconnect`) and WebRTC taken from an empty frame. A socket to port 9001 of any server also passes, since the gateways change all the time. It takes a script inside the page to use them, and only the files of the site can run there.
 - It hides the internet address of a visitor from the nodes, from Zama's relayer and from the route that gives test gas. Accounts, dates and kinds of operation stay public onchain.
 - The host of the site still sees who downloads the page. A copy run on your own computer avoids that.
 - A browser wallet uses its own connection for its transactions. Only passkey accounts are covered from end to end.
