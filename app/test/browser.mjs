@@ -23,9 +23,9 @@ export async function pass(seconds) {
   await ask("evm_mine");
 }
 
-/** `clock`: seconds the page is ahead of the chain. `first`: code that runs before the page. */
-export async function page(clock, work, at = "#positions", first = "") {
-  const port = next++, profile = mkdtempSync(join(tmpdir(), "filigrane-")), chrome = spawn(path, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=1280,900", "about:blank"], { stdio: "ignore" });
+/** `clock`: seconds the page is ahead of the chain. `first`: code that runs before the page. `ready`: wait until the chain is read. */
+export async function page(clock, work, at = "#positions", first = "", ready = true) {
+  const port = next++, profile = mkdtempSync(join(tmpdir(), "filigrane-")), chrome = spawn(path, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, ...(process.env.NETLOG ? [`--log-net-log=${process.env.NETLOG}`, "--net-log-capture-mode=Default"] : []), "--window-size=1280,900", "about:blank"], { stdio: "ignore" });
   try {
     let tab;
     for (let i = 0; i < 60 && !tab; i++) { await sleep(250); tab = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === "page")).catch(() => null); }
@@ -48,6 +48,7 @@ export async function page(clock, work, at = "#positions", first = "") {
     // contract that plays it on a local node.
     await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `{const now=Date.now.bind(Date);Date.now=()=>now()+${Math.round(clock * 1000 + ahead)};const f=window.fetch.bind(window);window.fetch=async(i,o)=>{if(window.__down){const u=String(i instanceof Request?i.url:i),b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(/user-decrypt/.test(u)||/901f8942346f7ab3a01f6d7613119bca447bb030/i.test(b)&&/eth_call/.test(b))return new Response('{}',{status:503});}return f(i,o)}}${first}` });
     await cdp("Page.navigate", { url: `${base}/${at}` });
+    if (!ready) return void (await until("document.readyState==='complete'", 30), await work({ run, until, check, press, cdp, sleep, pass }), ws.close());
     // The chain is often read before the page is drawn, which also takes the fonts and the pictures of the note.
     if (!(await check("the page reads the chain", until("window.Model?.loaded", 60)))) return;
     if (!(await check("the page is drawn", until(`document.body.dataset.p===${JSON.stringify(at.slice(1) || "home")}`, 30)))) return;

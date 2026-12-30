@@ -13,7 +13,8 @@
     "test:page": "node test/page.mjs",
     "test:story": "node test/story.mjs",
     "test:wake": "node test/wake.mjs",
-    "test:quantum": "node test/quantum.mjs"
+    "test:quantum": "node test/quantum.mjs",
+    "test:leaks": "node test/leaks.mjs"
   },
   "dependencies": {
     "@fhevm/sdk": "0.13.9",
