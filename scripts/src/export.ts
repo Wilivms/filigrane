@@ -43,7 +43,7 @@ async function factory(tx: Tx) {
 
 const [standard, demo] = created("FiligraneFactory");
 if (!standard || !demo) throw new Error("Two factories expected in the broadcast file");
-const libraries = ["Setup", "Loans", "Treasury", "Consent", "Defaults", "Sale", "Resale", "Lots", "Declarations"];
+const libraries = ["Setup", "Loans", "Treasury", "Consent", "Defaults", "Sale", "Resale", "Lots", "Declarations", "Tenders"];
 const output = {
   chainId,
   deploymentBlock: Math.min(...blocks),

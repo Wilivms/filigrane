@@ -1,16 +1,21 @@
 /**
- * Deploys the factory of the post-quantum accounts and writes deployments/accounts-<chain>.json. The vaults and their
- * factories are not touched. Usage, after `forge build` in contracts/: npm run accounts
+ * Deploys the factory of one kind of account and writes deployments/accounts-<chain>.json. The vaults, their factories
+ * and the other kind are not touched. Usage, after `forge build` in contracts/:
+ *   npm run accounts -- postquantum     ML-DSA keys
+ *   npm run accounts -- signed          wallets that sign without sending, and passkeys
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { getAddress, type Abi, type Address, type Hex } from "viem";
 import { Actor, chainId, client, confirm, local, zamaChain } from "./chain.js";
 import { path } from "./paths.js";
 
 if (chainId !== 97 && chainId !== 31337) throw new Error("testnet only");
+const kind = process.argv[2];
+if (kind !== "postquantum" && kind !== "signed") throw new Error("which accounts? postquantum or signed");
+const contract = kind === "signed" ? "SignedAccount" : "PostQuantumAccount";
 mkdirSync(path("deployments/abi"), { recursive: true });
 const compiled = (name: string) => JSON.parse(readFileSync(path(`contracts/out/${name}.sol/${name}.json`), "utf8")) as { abi: Abi; bytecode: { object: Hex } };
-for (const name of ["PostQuantumAccount", "PostQuantumAccountFactory"])
+for (const name of [contract, `${contract}Factory`])
   writeFileSync(path(`deployments/abi/${name}.json`), JSON.stringify(compiled(name).abi, null, 2) + "\n");
 
 /** Zama's list of key epochs. Its library does not know the address on BNB Chain: the code of Zama's KMSVerifier has it. */
@@ -26,16 +31,18 @@ async function protocolConfig(): Promise<Address> {
 }
 
 const operator = new Actor("operator", 0);
-if (local) {
+if (local && kind === "postquantum") {
   // A local node has no ML-DSA verifier: a stand-in takes its address. It proves nothing about real signatures.
   const { deployedBytecode } = JSON.parse(readFileSync(path("contracts/out/StandInVerifier.sol/StandInVerifier.json"), "utf8"));
   await client.request({ method: "anvil_setCode", params: ["0x0000000000000000000000000000000000000071", deployedBytecode.object] } as never);
 }
-const { abi, bytecode } = compiled("PostQuantumAccountFactory");
+const { abi, bytecode } = compiled(`${contract}Factory`);
 const hash = await operator.wallet.deployContract({ abi, bytecode: bytecode.object, args: [], ...(local ? {} : { gasPrice: 100_000_000n }) } as never);
 const receipt = await confirm(hash);
 if (receipt.status !== "success") throw new Error(`the deployment failed: ${hash}`);
-const output = { chainId, factory: receipt.contractAddress, transaction: hash, block: Number(receipt.blockNumber), protocolConfig: await protocolConfig() };
-writeFileSync(path(`deployments/accounts-${chainId}.json`), JSON.stringify(output, null, 2) + "\n");
+const file = path(`deployments/accounts-${chainId}.json`);
+const made = { factory: receipt.contractAddress, transaction: hash, block: Number(receipt.blockNumber) };
+const output = { ...(existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}), chainId, protocolConfig: await protocolConfig(), ...(kind === "signed" ? { signed: made } : made) };
+writeFileSync(file, JSON.stringify(output, null, 2) + "\n");
 console.log(output, "gas", receipt.gasUsed);
 process.exit(0);

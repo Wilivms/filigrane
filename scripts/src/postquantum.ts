@@ -9,10 +9,10 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { BaseError, encodeFunctionData, hexToBytes, keccak256, stringToHex, toHex, type Abi, type Address, type Hex } from "viem";
+import { BaseError, encodeFunctionData, hashTypedData, hexToBytes, keccak256, stringToHex, toHex, type Abi, type Address, type Hex } from "viem";
 import { abi, Actor, chainId, client, deployment, events, local, now, vaultAbi, view, type Handle } from "./chain.js";
 import { path } from "./paths.js";
-import { accounts, PostQuantumActor, pq } from "./pq-actor.js";
+import { accounts, PostQuantumActor, pq, signing } from "./pq-actor.js";
 import { seedOf } from "./pq-seed.js";
 import * as supply from "./supply.js";
 
@@ -128,18 +128,18 @@ const reason = async (to: Address, code: Abi, name: string, args: unknown[]) => 
   }
 };
 const order = await lender.order(cash, supply.assetAbi, "setOperator", [vault, 0]);
-const good = lender.account.sign(order);
+const good = await lender.account.sign(order);
 const flipped = toHex(hexToBytes(good).map((b, i) => (i === 2_000 ? b ^ 1 : b)));
 const wrongSignature = keccak256(stringToHex("WrongSignature()")).slice(0, 10);
-const ask = (o: object, key: Hex, signature: Hex) => reason(lender.address, pq.accountAbi, "execute", [o, key, signature]);
+const ask = (o: object, key: Hex, signature: Hex) => reason(lender.address, pq.KIND.abi, "execute", [o, key, signature]);
 assert.equal(await ask(order, lender.account.key.publicKey, good), "accepted", "the real verifier accepts the order");
 for (const [what, answer] of [
   ["one bit of the signature", await ask(order, lender.account.key.publicKey, flipped)],
   ["another target", await ask({ ...order, target: vault }, lender.account.key.publicKey, good)],
   ["another gas", await ask({ ...order, gas: order.gas - 1n }, lender.account.key.publicKey, good)],
-  ["the key of another account", await ask(order, fund.account.key.publicKey, fund.account.sign(order))],
+  ["the key of another account", await ask(order, fund.account.key.publicKey, await fund.account.sign(order))],
   ["a shorter signature", await ask(order, lender.account.key.publicKey, good.slice(0, -2) as Hex)],
-  ["a read permission used as an order", await ask(order, lender.account.key.publicKey, lender.account.key.sign(pq.hashReadPermission(chainId, lender.address, pq.hashOrder(chainId, lender.address, order))))],
+  ["a read permission used as an order", await ask(order, lender.account.key.publicKey, await lender.account.key.sign(signing.permissionOf(pq.KIND, chainId, lender.address, hashTypedData(signing.orderOf(pq.KIND, chainId, lender.address, order)))))],
 ]) {
   assert.equal(answer, wrongSignature, what);
   console.log(`  refused by the chain: ${what}`);
@@ -148,9 +148,9 @@ for (const [what, answer] of [
 // Anyone can bring an order. Here a stranger brings it first: the transaction of the usual carrier fails, and the client finds
 // that the order was carried out, instead of signing it again.
 const early = await fund.order(cash, supply.assetAbi, "setOperator", [vault, due]), before = early.nonce;
-const stranger = await operator.sendRaw("an order brought by a stranger", fund.account.carry(early));
+const stranger = await operator.sendRaw("an order brought by a stranger", await fund.account.carry(early));
 assert.equal((await fund.bring("setOperator", early)).transactionHash, stranger.transactionHash, "the client finds the order that a stranger brought");
-assert.equal(await client.readContract({ address: fund.address, abi: pq.accountAbi, functionName: "nonce" }), before + 1n, "carried out once");
+assert.equal(await client.readContract({ address: fund.address, abi: pq.KIND.abi, functionName: "nonce" }), before + 1n, "carried out once");
 await note("let the vault move the cash, brought by a stranger", fund.name, stranger.transactionHash);
 await operate(fund, "repay the ordinary lender", "repay", [0, ordinary.address], interest(small), DONE);
 save();

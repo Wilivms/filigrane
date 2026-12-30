@@ -5,11 +5,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import "./zama-v2.js"; // before the library is loaded
 import { encodeFunctionData, type Abi, type Address, type Hex, type TransactionReceipt } from "viem";
-import type { Account, Order } from "../../app/src/postquantum.js";
+import type { Account, Order } from "../../app/src/account.js";
 import { chainId, client, local, now, zamaChain, type Actor, type Handle } from "./chain.js";
 import { path } from "./paths.js";
 
 export const pq = await import("../../app/src/postquantum.js");
+export const signing = await import("../../app/src/account.js");
 const FILE = path(`deployments/accounts-${chainId}.json`);
 if (!existsSync(FILE)) throw new Error("deploy the accounts first: npm run accounts");
 export const accounts: { factory: Address; protocolConfig: Address } = JSON.parse(readFileSync(FILE, "utf8"));
@@ -23,9 +24,9 @@ export class PostQuantumActor {
   ) {}
 
   static async open(name: string, carrier: Actor, seed: Hex): Promise<PostQuantumActor> {
-    const real = pq.keyFrom(seed), time = await now(), started = Date.now();
+    const time = await now(), started = Date.now();
     const network = { ...accounts, client: client as never, zama: zamaChain as never, now: () => time + Math.floor((Date.now() - started) / 1000) };
-    return new PostQuantumActor(name, carrier, await pq.Account.open(network, local ? pq.standIn(real) : real));
+    return new PostQuantumActor(name, carrier, await signing.Account.open(network, pq.KIND, pq.keyFrom(seed, local)));
   }
 
   get address(): Address {
@@ -48,7 +49,7 @@ export class PostQuantumActor {
 
   /** The transaction of the carrier can fail because someone else brought the same order first. */
   async bring(name: string, order: Order, patience?: number): Promise<TransactionReceipt> {
-    const receipt = await this.carrier.sendRaw(name, this.account.carry(order), patience).catch(async (error) => {
+    const receipt = await this.carrier.sendRaw(name, await this.account.carry(order), patience).catch(async (error) => {
       const found = await this.account.landed(order).catch(() => null);
       if (!found) throw error;
       return found;
@@ -62,6 +63,6 @@ export class PostQuantumActor {
     if (!(await this.account.exists())) {
       await this.bring("create the account", await this.account.hello());
     }
-    return this.account.reader.read(contract, handles);
+    return this.account.reader.read(handles.map((handle) => ({ contract, handle })));
   }
 }
