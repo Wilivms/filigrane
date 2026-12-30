@@ -248,12 +248,26 @@ abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
     }
 
     function _offerData(address who, uint64 x, uint64 bps, uint64 least) internal returns (bytes memory) {
+        return _offerData(who, x, bps, least, vault.tenderRound(), false);
+    }
+
+    /// @param move The lender accepts that its open position takes the later due date of the tender.
+    function _offerData(address who, uint64 x, uint64 bps, uint64 least, uint32 round, bool move)
+        internal
+        returns (bytes memory)
+    {
         TypedValue[] memory v = new TypedValue[](3);
         (v[0], v[1], v[2]) = (tvUint64(x), tvUint64(bps), tvUint64(least));
         EncryptedInput memory e = encryptValues(v, address(vault), who);
         return abi.encodeCall(
-            vault.offerLoan, (e.externalEuint64At(0), e.externalEuint64At(1), e.externalEuint64At(2), e.inputProof())
+            vault.offerLoan,
+            (round, move, e.externalEuint64At(0), e.externalEuint64At(1), e.externalEuint64At(2), e.inputProof())
         );
+    }
+
+    /// @dev The same, for a position that may have another date.
+    function _offerMoving(address who, uint64 x, uint64 bps, uint64 least) internal returns (uint256) {
+        return _id(_send("offerLoan", who, _offerData(who, x, bps, least, vault.tenderRound(), true)));
     }
 
     function _offerLoan(address who, uint64 x, uint64 bps, uint64 least) internal returns (uint256) {
@@ -263,7 +277,7 @@ abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
     /// @dev Every step up to the decision. Returns the id of the operation of the fund; those of the lenders follow.
     function _countTender() internal returns (uint256 id) {
         Tender memory t = vault.tender(vault.tenderRound());
-        if (block.timestamp < t.closesAt) vm.warp(t.closesAt);
+        if (!t.complete && block.timestamp < t.closesAt) vm.warp(t.closesAt);
         id = vault.operationsCount();
         while (vault.tender(vault.tenderRound()).phase == TenderPhase.Open) {
             string memory name =

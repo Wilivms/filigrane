@@ -84,7 +84,8 @@ library Book {
 
     /// @dev Meanwhile no other debt can be added: the maximums of the lenders have been tested, or will be.
     function tenderCounting(VaultState storage s) internal view returns (bool) {
-        return tenderLive(s) && block.timestamp >= s.tenders[s.tenderRound].closesAt;
+        Tender storage t = s.tenders[s.tenderRound];
+        return tenderLive(s) && (t.complete || block.timestamp >= t.closesAt);
     }
 
     function endTender(VaultState storage s) internal {

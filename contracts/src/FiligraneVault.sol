@@ -161,7 +161,7 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         return Tenders.open(_s, due, closesAt, amount, rateBps, proof);
     }
 
-    /// @notice Only before its closing time.
+    /// @notice Only before its closing time and its decision.
     function cancelTender() external onlyBorrower {
         Tenders.cancel(_s);
     }
@@ -194,14 +194,18 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
     }
 
     /// @notice One offer in the tender in progress: an amount, locked now, a rate and the least amount accepted.
-    /// @dev After the decision, the caller's position has the due date of the tender, served or not.
-    function offerLoan(externalEuint64 amount, externalEuint64 rateBps, externalEuint64 least, bytes calldata proof)
-        external
-        nonReentrant
-        inState(State.Open)
-        returns (uint256 operationId)
-    {
-        return Tenders.offer(_s, amount, rateBps, least, proof);
+    /// @param round The tender that the caller has read: its due date is part of the price.
+    /// @param moveDate Needed if the caller's position is open with an earlier due date. After the decision it has the
+    ///        date of the tender, served or not, also for an older loan.
+    function offerLoan(
+        uint32 round,
+        bool moveDate,
+        externalEuint64 amount,
+        externalEuint64 rateBps,
+        externalEuint64 least,
+        bytes calldata proof
+    ) external nonReentrant inState(State.Open) returns (uint256 operationId) {
+        return Tenders.offer(_s, round, moveDate, amount, rateBps, least, proof);
     }
 
     function voteOnException(externalEuint64 minimumBps, bytes calldata proof) external inState(State.Open) {
@@ -281,7 +285,8 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         Defaults.check(_s);
     }
 
-    /// @notice Next step of the count of a tender, from its closing time and for one proof window.
+    /// @notice Next step of the count of a tender, from its closing time, or once every first-rank lender has made an
+    ///         offer, until one proof window after its closing time.
     function countTender() external nonReentrant inState(State.Open) {
         Tenders.count(_s);
     }

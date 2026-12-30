@@ -92,14 +92,15 @@ contract TenderTest is VaultTest {
         }
     }
 
+    /// What must be covered is the whole sum at the limit rate, not at the rates of the offers.
     function test_the_interest_counts_in_coverage() public {
         uint256 snapshot = vm.snapshotState();
-        _openTender(230 * M, 2000, due);
-        _offerLoan(L1, 230 * M, 400, 0); // 239.2
+        _openTender(230 * M, 400, due); // 239.2
+        _offerLoan(L1, 230 * M, 300, 0);
         assertEq(_amount(_countTender()), 230 * M);
         vm.revertToState(snapshot);
-        _openTender(230 * M, 2000, due);
-        _offerLoan(L1, 230 * M, 500, 0); // 241.5
+        _openTender(230 * M, 500, due); // 241.5
+        _offerLoan(L1, 230 * M, 300, 0);
         assertEq(_amount(_countTender()), 0);
     }
 
@@ -126,6 +127,117 @@ contract TenderTest is VaultTest {
         assertEq(_amount(id), 50 * M);
         assertEq(_amount(id + 2), 0);
         assertEq(_claim(Rank.Senior, L1), 0);
+    }
+
+    /// The last lender that could answer closes the tender. Until then, nobody can count, and the fund can cancel.
+    function test_the_tender_closes_when_every_lender_has_answered() public {
+        _openTender(60 * M, 1000, due);
+        uint256 closes = vault.tender(1).closesAt;
+        for (uint256 i; i < 3; i++) {
+            _offerLoan(_seat(i), 30 * M, 100, 0);
+        }
+        assertFalse(vault.tender(1).complete);
+        _count(IVaultErrors.NoTender.selector);
+        _offerLoan(_seat(3), 30 * M, 100, 0);
+        assertTrue(vault.tender(1).complete);
+        // Someone who arrives now is too late, and the count keeps the whole time that was announced.
+        address late = _seat(6);
+        _fund(late, 100 * M);
+        _admit(late);
+        _fails(IVaultErrors.TooLate.selector, late, _offerData(late, M, 0, 0));
+        uint256 snapshot = vm.snapshotState();
+        vm.warp(closes + 1 hours - 1);
+        _fails(IVaultErrors.TenderInProgress.selector, OUTSIDER, abi.encodeCall(vault.refundTender, (1)));
+        assertEq(_amount(_countTender()), 60 * M);
+        vm.revertToState(snapshot);
+        vm.warp(closes + 1 hours);
+        _count(IVaultErrors.NoTender.selector);
+        _refundTender(1);
+        vm.revertToState(snapshot);
+        uint256 id = _countTender(); // at once
+        assertLt(block.timestamp, closes);
+        assertEq(_amount(id), 60 * M);
+    }
+
+    /// All the lenders have answered and a price stops: the decision cannot come. The fund still has its way out until
+    /// the closing time, also in the middle of the count, and learns nothing from it.
+    function test_the_fund_can_leave_a_complete_tender_that_cannot_be_decided() public {
+        _openTender(60 * M, 1000, due);
+        uint64 before = _cashOf(L1);
+        for (uint256 i; i < 4; i++) {
+            _offerLoan(_seat(i), 30 * M, 100, 0);
+        }
+        feeds[1].setBroken(true);
+        vault.countTender();
+        _count(IVaultErrors.StalePrice.selector);
+        vm.prank(FUND);
+        vault.cancelTender();
+        _refundTender(1);
+        assertEq(_cashOf(L1), before);
+        feeds[1].setBroken(false);
+        _openTender(60 * M, 1000, due);
+        for (uint256 i; i < 4; i++) {
+            _offerLoan(_seat(i), 30 * M, 100, 0);
+        }
+        assertEq(_amount(_countTender()), 60 * M);
+    }
+
+    /// An offer that is not served takes the place of nobody. Otherwise one lender could void every tender for free: the
+    /// whole sum at rate zero, with a least amount that can never be reached.
+    function test_an_offer_that_is_not_served_blocks_nobody() public {
+        _openTender(60 * M, 1000, due);
+        _offerLoan(L1, 60 * M, 0, ALL);
+        _offerLoan(L2, 40 * M, 100, 0);
+        _offerLoan(L3, 40 * M, 200, 0);
+        uint256 id = _countTender();
+        assertEq(_amount(id), 60 * M);
+        assertEq(_amount(id + 1), 0);
+        assertEq(_amount(id + 2), 40 * M);
+        assertEq(_amount(id + 3), 20 * M);
+    }
+
+    /// The fund asks for less than the least amount of a lender, and friends offer around it: whatever their rate, what
+    /// they get does not depend on the rate of that lender.
+    function test_friends_cannot_measure_a_rate_without_borrowing() public {
+        uint256 snapshot = vm.snapshotState();
+        for (uint64 rate = 700; rate <= 760; rate += 30) {
+            _openTender(9 * M, 2000, due);
+            _offerLoan(L1, 50 * M, 730, 10 * M);
+            _offerLoan(L2, 9 * M, rate, 0);
+            uint256 id = _countTender();
+            assertEq(_amount(id + 1), 0);
+            assertEq(_amount(id + 2), 9 * M);
+            vm.revertToState(snapshot);
+            _openTender(20 * M, 2000, due);
+            _offerLoan(L1, 50 * M, 730, 10 * M);
+            _offerLoan(L3, 19 * M, 0, 0); // one friend takes nearly everything, another one probes the rest
+            _offerLoan(L2, 1 * M, rate, 0);
+            id = _countTender();
+            assertEq(_amount(id + 1), 0);
+            assertEq(_amount(id + 3), 1 * M);
+            vm.revertToState(snapshot);
+        }
+    }
+
+    /// The due date is part of the price: an offer is good for the tender that its lender has read, and no other.
+    function test_an_offer_does_not_land_in_another_tender() public {
+        _openTender(60 * M, 1000, uint40(block.timestamp + 10 days));
+        bytes memory data = _offerData(L1, 60 * M, 100, 0);
+        _send("cancelTender", FUND, abi.encodeCall(vault.cancelTender, ()));
+        _fails(IVaultErrors.NoTender.selector, L1, data);
+        _openTender(60 * M, 1000, uint40(block.timestamp + 364 days));
+        _fails(IVaultErrors.NoTender.selector, L1, data);
+    }
+
+    /// A fund could postpone the loan that it owes tomorrow with a tender for nothing.
+    function test_an_old_loan_is_not_postponed_without_a_clear_yes() public {
+        uint40 soon = uint40(block.timestamp + 1 days);
+        _lendAt(L1, 100 * M, 100, soon);
+        _openTender(0, 0, uint40(block.timestamp + 365 days));
+        _fails(IVaultErrors.DifferentTerms.selector, L1, _offerData(L1, 50 * M, 500, 0));
+        _offerLoan(L2, 50 * M, 500, 0);
+        _countTender();
+        assertEq(vault.position(Rank.Senior, L1).due, soon);
     }
 
     // ---------------------------------------------------------------- odd offers
@@ -250,8 +362,8 @@ contract TenderTest is VaultTest {
         }
         uint256 closes = vault.tender(1).closesAt;
         vm.warp(closes);
-        _send("countTender", OUTSIDER, abi.encodeCall(vault.countTender, ())); // ready for the decision
-        assertEq(uint256(vault.tender(1).step), uint256(CountStep.Decide));
+        _send("countTender", OUTSIDER, abi.encodeCall(vault.countTender, ())); // all are served, nothing is decided
+        assertEq(uint256(vault.tender(1).step), uint256(CountStep.Price));
         uint256 snapshot = vm.snapshotState();
 
         // The last second of the count: no refund yet.
@@ -325,7 +437,7 @@ contract TenderTest is VaultTest {
         // Paid by the partial sale, L1 left the queue of the late lenders. A new loan brings it back.
         assertTrue(vault.position(Rank.Senior, L1).served);
         _openTender(20 * M, 500, due);
-        _offerLoan(L1, 20 * M, 100, 0);
+        _offerMoving(L1, 20 * M, 100, 0);
         _countTender();
         assertEq(_claim(Rank.Senior, L1), 20_200_000);
         assertFalse(vault.position(Rank.Senior, L1).served);
@@ -513,11 +625,13 @@ contract TenderTest is VaultTest {
         assertEq(vault.position(Rank.Senior, L2).due, due);
         assertEq(vault.position(Rank.Senior, L3).due, 0);
         _openTender(30 * M, 500, due - 1);
-        _fails(IVaultErrors.DifferentTerms.selector, L2, _offerData(L2, 30 * M, 0, 0));
+        bytes memory earlier = _offerData(L2, 30 * M, 0, 0, vault.tenderRound(), true);
+        _fails(IVaultErrors.DifferentTerms.selector, L2, earlier); // never to an earlier date
         _offerLoan(L3, M, 0, 0);
         _countTender();
         _openTender(30 * M, 500, due + 1);
-        _offerLoan(L2, 30 * M, 0, 0); // without closing its empty position, which would say that it was not served
+        _fails(IVaultErrors.DifferentTerms.selector, L2, _offerData(L2, 30 * M, 0, 0)); // only with a clear yes
+        _offerMoving(L2, 30 * M, 0, 0); // without closing its empty position, which would say that it was not served
         _countTender();
         assertEq(_claim(Rank.Senior, L2), 30 * M);
         assertEq(vault.position(Rank.Senior, L2).due, due + 1);
@@ -576,7 +690,7 @@ contract TenderTest is VaultTest {
             _readers(euint64.unwrap(o.least), who, who, "least");
             if (euint64.unwrap(o.claim) == 0) continue;
             _readers(euint64.unwrap(o.wanted), address(0), address(0), "wanted");
-            _readers(euint64.unwrap(o.ahead), address(0), address(0), "ahead");
+            _readers(euint8.unwrap(o.place), address(0), address(0), "place");
             _readers(euint64.unwrap(o.part), address(0), address(0), "part, before coverage");
             _readers(euint64.unwrap(o.claim), address(0), address(0), "claim, before coverage");
         }
@@ -656,6 +770,21 @@ contract TenderTest is VaultTest {
         }
     }
 
+    /// The fund keeps the headroom it wants, and a friend offers around the lender it wants to measure. If the answer
+    /// depended on who was served, a fund could find a rate exactly and never borrow from that lender.
+    function test_the_answer_does_not_depend_on_who_is_served() public {
+        _withdraw(0, 100 * M);
+        _withdraw(1, 100 * M);
+        _withdraw(2, 81_250_000); // 15 left
+        for (uint64 friend = 700; friend <= 760; friend += 30) {
+            uint32 round = _openTender(20 * M, 2000, due);
+            _offerLoan(L1, 50 * M, 730, 11 * M);
+            _offerLoan(L2, 10 * M, friend, 0); // 10 lent if it comes first, 20 if it does not
+            assertEq(_amount(_countTender()), 0);
+            _refundTender(round);
+        }
+    }
+
     // ---------------------------------------------------------------- random tenders against a plain copy
 
     struct Plain {
@@ -688,16 +817,16 @@ contract TenderTest is VaultTest {
             o[i].x = g % 5 == 0 ? 0 : (g >> 8) % (120 * M);
             o[i].rate = (g >> 40) % 12 * 200; // often equal, sometimes above 20%
             o[i].least = (g >> 60) % 3 == 0 ? (g >> 64) % (60 * M) : 0;
-            _offerLoan(_seat(i), uint64(o[i].x), uint64(o[i].rate), uint64(o[i].least));
             if ((g >> 100) % 4 == 0) {
                 uint256 maximum = (g >> 104) % 2 == 0 ? most : most == 0 ? 0 : most - 1;
                 _declare(_seat(i), 0, uint64(maximum));
                 o[i].out = maximum < most;
             }
+            _offerLoan(_seat(i), uint64(o[i].x), uint64(o[i].rate), uint64(o[i].least));
         }
         _setPrice(int256(60 + (seed >> 80) % 60));
         (uint256 lent, uint256 owed) = _plain(o, asked, limit);
-        bool covered = (old + owed) * 100 <= 240 * M * (60 + (seed >> 80) % 60);
+        bool covered = most * 100 <= 240 * M * (60 + (seed >> 80) % 60);
         uint256 id = _countTender();
         _refundTender(1);
         assertEq(_amount(id), covered ? lent : 0, "lent");
@@ -712,22 +841,22 @@ contract TenderTest is VaultTest {
         assertEq(_cashOf(address(vault)), 0);
     }
 
-    /// @dev Lowest rate first, then first come. Each offer sees the sum of all the cheaper ones, served or not.
+    /// @dev Lowest rate first, then first come. An offer that would get less than its least amount is passed over.
     function _plain(Plain[] memory o, uint256 asked, uint256 limit) internal pure returns (uint256 lent, uint256 owed) {
-        for (uint256 i; i < o.length; i++) {
-            if (_out(o[i], limit)) continue;
-            uint256 ahead;
-            for (uint256 j; j < o.length; j++) {
-                if (_out(o[j], limit) || i == j) continue;
-                if (o[j].rate < o[i].rate || (o[j].rate == o[i].rate && j < i)) ahead += o[j].x;
+        bool[] memory seen = new bool[](o.length);
+        for (uint256 turn; turn < o.length; turn++) {
+            uint256 best = o.length;
+            for (uint256 i; i < o.length; i++) {
+                if (!seen[i] && (best == o.length || o[i].rate < o[best].rate)) best = i;
             }
-            uint256 room = ahead < asked ? asked - ahead : 0;
-            uint256 part = o[i].x < room ? o[i].x : room;
-            if (part < o[i].least) part = 0;
-            o[i].part = part;
-            o[i].claim = part + part * o[i].rate / 10_000;
+            seen[best] = true;
+            Plain memory p = o[best];
+            uint256 part = p.x < asked - lent ? p.x : asked - lent;
+            if (_out(p, limit) || part < p.least) continue;
+            p.part = part;
+            p.claim = part + part * p.rate / 10_000;
             lent += part;
-            owed += o[i].claim;
+            owed += p.claim;
         }
     }
 

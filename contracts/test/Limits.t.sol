@@ -126,29 +126,8 @@ contract LimitsTest is VaultTest {
 
     /// Eight offers with a declaration each, seven second-rank claims past their date and an exception in force.
     function test_limits_of_a_tender_with_every_seat_taken() public {
-        uint40 later = due + 60 days;
-        for (uint256 i; i < 8; i++) {
-            if (i > 3) _fund(_senior(i), 1000 * M);
-            if (i > 2) _fund(_junior(i), 1000 * M);
-            _lendAt(_senior(i), 5 * M, 200, later);
-            _registerAt(_junior(i), uint8(i % 3), 5 * M, 200, i == 7 ? later : due);
-        }
-        _addCash(3 * M);
-        vm.warp(due - 2 days);
-        _request(10, 100);
-        for (uint256 i; i < 8; i++) {
-            _vote(_senior(i), 90);
-        }
-        assertTrue(_endVote());
-        vm.warp(due - 90 minutes);
-        uint32 round = _openTender(60 * M, 1500, later + 1);
-        for (uint256 i; i < 8; i++) {
-            _declare(_senior(i), M, 1000 * M);
-            _declare(_junior(i), M, 1000 * M);
-            _offerLoan(_senior(i), 10 * M, uint64(100 * (8 - i)), M);
-        }
-        vm.warp(block.timestamp + 1 hours);
-        for (uint256 i; i < 5; i++) {
+        uint32 round = _fullTender(8);
+        for (uint256 i; i < 4; i++) {
             _send(string.concat("countTender ", vm.toString(i)), OUTSIDER, abi.encodeCall(vault.countTender, ()));
         }
         vm.warp(due);
@@ -160,6 +139,43 @@ contract LimitsTest is VaultTest {
         _refundTender(round);
         assertEq(_cashOf(_senior(0)), 995 * M);
         _printCosts();
+    }
+
+    /// The same with four offers: two transactions then do everything.
+    function test_limits_of_a_tender_counted_in_two_calls() public {
+        uint32 round = _fullTender(4);
+        _send("countTender, all the places", OUTSIDER, abi.encodeCall(vault.countTender, ()));
+        vm.warp(due);
+        uint256 id = _countTender();
+        assertEq(_amount(id), 40 * M);
+        _refundTender(round);
+        _printCosts();
+    }
+
+    /// @dev Every seat and every declaration taken, and `offers` offers whose closing time has come.
+    function _fullTender(uint256 offers) internal returns (uint32 round) {
+        uint40 later = due + 60 days;
+        for (uint256 i; i < 8; i++) {
+            if (i > 3) _fund(_senior(i), 1000 * M);
+            if (i > 2) _fund(_junior(i), 1000 * M);
+            _lendAt(_senior(i), 5 * M, 200, later);
+            _registerAt(_junior(i), uint8(i % 3), 5 * M, 200, due);
+        }
+        _addCash(3 * M);
+        vm.warp(due - 2 days);
+        _request(10, 100);
+        for (uint256 i; i < 8; i++) {
+            _vote(_senior(i), 90);
+        }
+        assertTrue(_endVote());
+        vm.warp(due - 90 minutes);
+        round = _openTender(60 * M, 1500, later + 1);
+        for (uint256 i; i < 8; i++) {
+            _declare(_senior(i), M, 1000 * M);
+            _declare(_junior(i), M, 1000 * M);
+            if (i < offers) _offerMoving(_senior(i), 10 * M, uint64(100 * (8 - i)), M);
+        }
+        if (block.timestamp < vault.tender(round).closesAt) vm.warp(vault.tender(round).closesAt);
     }
 
     /// @dev Highest cost of each function in this test, for the table of docs/SPEC.md.

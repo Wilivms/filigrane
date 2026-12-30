@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {FHE, ebool, euint16, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, ebool, euint8, euint16, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {IVaultEvents} from "../interfaces/IVaultEvents.sol";
 import {Book} from "./Book.sol";
@@ -29,10 +30,9 @@ import {
 /// @dev Nobody reads why an offer was not served, the fund included. Told "not covered", a fund without headroom could
 ///      raise its limit rate tender after tender and find the lowest rate for free.
 library Tenders {
-    /// @dev Up to this many offers, one transaction prepares everything and a second one decides.
-    uint256 private constant FEW = 4;
-    /// @dev Rows of the ranking done first with more offers: 18 of the 28 pairs of eight offers.
-    uint256 private constant FIRST_ROWS = 3;
+    /// @dev Places served in one transaction. Up to this many offers, one transaction serves them all and a second one
+    ///      does the interest and the decision.
+    uint256 private constant PLACES = 4;
 
     // ---------------------------------------------------------------- opening and offers
 
@@ -69,35 +69,56 @@ library Tenders {
     ///        ask for a tiny sum and read a rate almost for nothing.
     function offer(
         VaultState storage s,
+        uint32 round,
+        bool moveDate,
         externalEuint64 amount,
         externalEuint64 rateBps,
         externalEuint64 least,
         bytes calldata proof
     ) external returns (uint256) {
-        Tender storage t = s.tenders[s.tenderRound];
-        require(Book.tenderLive(s), IVaultErrors.NoTender());
-        require(block.timestamp < t.closesAt, IVaultErrors.TooLate());
-        Position storage p = s.positions[Rank.Senior][msg.sender];
-        require(p.admitted, IVaultErrors.NotLender());
-        require(p.due <= t.due, IVaultErrors.DifferentTerms(p.due, p.asset));
-        TenderOffer storage o = s.tenderOffers[s.tenderRound][msg.sender];
-        require(!FHE.isInitialized(o.locked), IVaultErrors.AlreadyBid());
-        require(s.loanCount < MAX_LOANS, IVaultErrors.TooManyLoans());
-        s.loanCount++;
-        t.lenders.push(msg.sender);
-
-        euint64 asked = FHE.fromExternal(amount, proof);
+        TenderOffer storage o = _enter(s, round, moveDate);
         // One more than the maximum stays above any limit: a rate is never brought down to one its lender did not ask.
         euint64 rate = FHE.min(FHE.fromExternal(rateBps, proof), MAX_INTEREST_BPS + 1);
         o.rate = FHE.allow(FHE.allowThis(FHE.asEuint16(rate)), msg.sender);
         o.least = Book.share(FHE.fromExternal(least, proof), msg.sender);
+        return _lock(s, o, FHE.fromExternal(amount, proof));
+    }
+
+    /// @param round Named by the lender: the fund could otherwise replace the tender by one with a much later due date.
+    function _enter(VaultState storage s, uint32 round, bool moveDate) private returns (TenderOffer storage o) {
+        require(round == s.tenderRound && Book.tenderLive(s), IVaultErrors.NoTender());
+        Tender storage t = s.tenders[round];
+        require(!Book.tenderCounting(s), IVaultErrors.TooLate());
+        Position storage p = s.positions[Rank.Senior][msg.sender];
+        require(p.admitted, IVaultErrors.NotLender());
+        require(_dateFits(p.due, t.due, moveDate), IVaultErrors.DifferentTerms(p.due, p.asset));
+        o = s.tenderOffers[round][msg.sender];
+        require(!FHE.isInitialized(o.locked), IVaultErrors.AlreadyBid());
+        require(s.loanCount < MAX_LOANS, IVaultErrors.TooManyLoans());
+        s.loanCount++;
+        t.lenders.push(msg.sender);
+        // Everyone who could answer has answered: there is nothing left to wait for.
+        if (t.lenders.length == s.lenders[Rank.Senior].length) {
+            t.complete = true;
+            emit IVaultEvents.TenderCounted(round, CountStep.Rank);
+        }
+    }
+
+    function _lock(VaultState storage s, TenderOffer storage o, euint64 asked) private returns (uint256) {
         euint64 x = FHE.select(FHE.le(asked, MAX_LOAN), asked, FHE.asEuint64(0));
         euint64 moved = Book.pull(s.cash, msg.sender, address(this), x);
         o.locked = Book.share(moved, msg.sender);
         return Book.record(s, Kind.TenderOffer, msg.sender, address(0), moved, FHE.asEbool(true), FHE.eq(moved, asked));
     }
 
-    /// @notice The fund gives up before the closing time. Nothing was counted, so it has learned nothing.
+    /// @dev Only its lender can move the date of a position, and only to a later one. The contract cannot tell in public
+    ///      if an old loan is still owed, so it asks for a clear yes.
+    function _dateFits(uint40 current, uint40 next, bool moveDate) private pure returns (bool) {
+        return current == 0 || current == next || (moveDate && current < next);
+    }
+
+    /// @notice The fund gives up before the closing time, even if an early count has begun: nobody can read what the count
+    ///         keeps before its decision, so the fund has learned nothing.
     function cancel(VaultState storage s) external {
         require(Book.tenderLive(s), IVaultErrors.NoTender());
         require(block.timestamp < s.tenders[s.tenderRound].closesAt, IVaultErrors.TooLate());
@@ -106,26 +127,34 @@ library Tenders {
 
     // ---------------------------------------------------------------- count
 
-    /// @notice The next step of the count. Anyone can call it, from the closing time and for one proof window.
+    /// @notice The next step of the count. Anyone can call it, from the closing time or the last possible offer, until one
+    ///         proof window after the closing time.
     /// @dev The steps are cut so that each transaction stays under the HCU limits with eight offers.
     function count(VaultState storage s) external {
         require(Book.tenderCounting(s), IVaultErrors.NoTender());
         Tender storage t = s.tenders[s.tenderRound];
         uint256 n = t.lenders.length;
         if (n == 0) return Book.endTender(s);
+        bool few = n <= PLACES;
+        if (few && t.step == CountStep.Price) _prepare(s, t, n);
         if (t.step == CountStep.Decide) return _decide(s, t);
         do {
             _prepare(s, t, n);
-        } while (n <= FEW && t.step != CountStep.Decide);
+        } while (few && t.step != CountStep.Price);
         emit IVaultEvents.TenderCounted(s.tenderRound, t.step);
     }
 
     function _prepare(VaultState storage s, Tender storage t, uint256 n) private {
-        if (t.step == CountStep.Check) _check(s, t, n);
-        else if (t.step == CountStep.Rank) _rank(s, t, 0, FIRST_ROWS);
-        else if (t.step == CountStep.RankRest) _rank(s, t, FIRST_ROWS, n);
-        else if (t.step == CountStep.Share) _share(s, t, n);
-        else _price(s, t, n);
+        if (t.step == CountStep.Rank) {
+            _check(s, t, n);
+            _rank(s, t, n);
+        } else if (t.step == CountStep.Serve) {
+            _serve(s, t, 0, Math.min(PLACES, n));
+        } else if (t.step == CountStep.ServeRest) {
+            if (n > PLACES) _serve(s, t, PLACES, n);
+        } else {
+            _price(s, t, n);
+        }
         t.step = CountStep(uint8(t.step) + 1);
     }
 
@@ -145,62 +174,96 @@ library Tenders {
         }
     }
 
-    /// @dev `ahead`: the sum of the cheaper offers. Between equal rates, the first offer goes first.
-    function _rank(VaultState storage s, Tender storage t, uint256 from, uint256 to) private {
-        uint256 n = t.lenders.length;
-        if (to > n) to = n;
-        euint64 zero = FHE.asEuint64(0);
-        euint64[] memory ahead = new euint64[](n);
-        euint64[] memory wanted = new euint64[](n);
+    /// @dev Lowest rate first. Between equal rates, the first offer goes first.
+    function _rank(VaultState storage s, Tender storage t, uint256 n) private {
+        euint8[] memory place = new euint8[](n);
         euint16[] memory rate = new euint16[](n);
         for (uint256 i; i < n; i++) {
-            TenderOffer storage o = _offer(s, t, i);
-            (wanted[i], rate[i]) = (o.wanted, o.rate);
-            ahead[i] = from == 0 ? zero : o.ahead;
+            rate[i] = _offer(s, t, i).rate;
+            place[i] = FHE.asEuint8(uint8(n - 1 - i)); // as if all the later offers were cheaper
         }
-        for (uint256 i = from; i < to; i++) {
+        for (uint256 i; i < n; i++) {
             for (uint256 j = i + 1; j < n; j++) {
-                ebool first = FHE.le(rate[i], rate[j]);
-                ahead[j] = FHE.add(ahead[j], FHE.select(first, wanted[i], zero));
-                ahead[i] = FHE.add(ahead[i], FHE.select(first, zero, wanted[j]));
+                euint8 first = FHE.asEuint8(FHE.le(rate[i], rate[j]));
+                place[i] = FHE.sub(place[i], first);
+                place[j] = FHE.add(place[j], first);
+            }
+            _offer(s, t, i).place = FHE.allowThis(place[i]);
+        }
+        t.left = t.asked;
+    }
+
+    /// @dev One place after the other. An offer that would get less than its least amount gets nothing and takes nothing
+    ///      from the next ones: otherwise one lender could void every tender for free, and friends of the fund could
+    ///      measure a rate without borrowing.
+    function _serve(VaultState storage s, Tender storage t, uint256 from, uint256 to) private {
+        uint256 n = t.lenders.length;
+        euint64 zero = FHE.asEuint64(0);
+        euint64 left = t.left;
+        euint64[] memory parts = new euint64[](n);
+        for (uint256 i; i < n; i++) {
+            parts[i] = from == 0 ? zero : _offer(s, t, i).part;
+        }
+        for (uint256 k = from; k < to; k++) {
+            ebool[] memory here = new ebool[](n);
+            euint64 part = _partAt(s, t, uint8(k), here, left);
+            left = FHE.sub(left, part);
+            for (uint256 i; i < n; i++) {
+                parts[i] = FHE.select(here[i], part, parts[i]);
             }
         }
         for (uint256 i; i < n; i++) {
-            _offer(s, t, i).ahead = FHE.allowThis(ahead[i]);
+            _offer(s, t, i).part = FHE.allowThis(parts[i]);
         }
+        t.left = FHE.allowThis(left);
     }
 
-    function _share(VaultState storage s, Tender storage t, uint256 n) private {
-        for (uint256 i; i < n; i++) {
+    /// @param here Filled with, for each offer, whether it has this place.
+    function _partAt(VaultState storage s, Tender storage t, uint8 place, ebool[] memory here, euint64 left)
+        private
+        returns (euint64)
+    {
+        euint64 zero = FHE.asEuint64(0);
+        (euint64 wanted, euint64 least) = (zero, zero);
+        for (uint256 i; i < here.length; i++) {
             TenderOffer storage o = _offer(s, t, i);
-            euint64 room = FHE.sub(t.asked, FHE.min(o.ahead, t.asked));
-            euint64 part = FHE.min(o.wanted, room);
-            o.part = FHE.allowThis(FHE.select(FHE.ge(part, o.least), part, FHE.asEuint64(0)));
+            here[i] = FHE.eq(o.place, place);
+            wanted = FHE.select(here[i], o.wanted, wanted);
+            least = FHE.select(here[i], o.least, least);
         }
+        euint64 part = FHE.min(wanted, left);
+        return FHE.select(FHE.ge(part, least), part, zero);
     }
 
-    /// @dev Each lender earns the rate it asked.
+    /// @dev Each lender earns the rate it asked. The claims are added two by two: one after the other, eight of them
+    ///      would pass the depth limit of a transaction.
     function _price(VaultState storage s, Tender storage t, uint256 n) private {
-        euint64 lent = FHE.asEuint64(0);
-        euint64 owed = lent;
+        euint64[] memory sums = new euint64[](n);
         for (uint256 i; i < n; i++) {
             TenderOffer storage o = _offer(s, t, i);
-            euint64 claim = FHE.add(o.part, FHE.div(FHE.mul(o.part, FHE.asEuint64(o.rate)), 10_000));
-            o.claim = FHE.allowThis(claim);
-            lent = FHE.add(lent, o.part);
-            owed = FHE.add(owed, claim);
+            sums[i] = FHE.add(o.part, FHE.div(FHE.mul(o.part, FHE.asEuint64(o.rate)), 10_000));
+            o.claim = FHE.allowThis(sums[i]);
         }
-        (t.lent, t.owed) = (FHE.allowThis(lent), FHE.allowThis(owed));
+        for (; n > 1; n = (n + 1) / 2) {
+            for (uint256 i; i < n / 2; i++) {
+                sums[i] = FHE.add(sums[2 * i], sums[2 * i + 1]);
+            }
+            if (n % 2 == 1) sums[n / 2] = sums[n - 1];
+        }
+        t.owed = FHE.allowThis(sums[0]);
+        t.lent = FHE.allowThis(FHE.sub(t.asked, t.left));
     }
 
     // ---------------------------------------------------------------- decision
 
     /// @dev All or nothing: the claims, the total debt and the money move here, for every lender, or nothing does. Waits
     ///      for live prices: otherwise anyone could use a short silence of a feed to void a tender.
+    ///      What must be covered is the whole sum at the limit rate, both known by the fund. Tested on what was really
+    ///      served, the answer would tell who was served, and friends of the fund could measure a rate without borrowing.
     function _decide(VaultState storage s, Tender storage t) private {
         t.phase = TenderPhase.Decided;
         Need memory need = Risk.toCover(s);
-        need.debt = FHE.add(need.debt, t.owed);
+        need.debt = FHE.add(need.debt, t.most);
         ebool covered = Risk.coversNow(s, StalePolicy.Revert, s.cureCash, need);
         euint64 zero = FHE.asEuint64(0);
         Book.setDebt(s, Rank.Senior, FHE.add(s.debt[uint256(Rank.Senior)], FHE.select(covered, t.owed, zero)));

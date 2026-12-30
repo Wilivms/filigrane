@@ -361,7 +361,7 @@ contract ModelTest is VaultTest {
             uint256 h = uint256(keccak256(abi.encode(g, k)));
             if (!vault.position(Rank.Senior, S[k]).admitted || loans[S[k]].due > date || h % 4 == 0) continue;
             o[k] = Bidding((h >> 8) % (60 * M), (h >> 40) % 8 * 300, (h >> 60) % 3 * 10 * M, 0, 0, true);
-            uint256 id = _offerLoan(S[k], uint64(o[k].x), uint64(o[k].rate), uint64(o[k].least));
+            uint256 id = _offerMoving(S[k], uint64(o[k].x), uint64(o[k].rate), uint64(o[k].least));
             if (o[k].x > wallet[S[k]]) o[k].x = 0;
             assertEq(_amount(id), o[k].x, "locked");
         }
@@ -370,14 +370,15 @@ contract ModelTest is VaultTest {
             if (vault.tender(round).lenders.length > 0) _refundTender(round);
             return;
         }
-        vm.warp(block.timestamp + 1 hours);
+        Tender memory t = vault.tender(round);
+        if (!t.complete && block.timestamp < t.closesAt) vm.warp(t.closesAt);
         _countModel(o, asked, limit);
         uint256 owed;
         uint256 lent;
         for (uint256 k; k < 4; k++) {
             (lent, owed) = (lent + o[k].part, owed + o[k].claim);
         }
-        bool covered = _fits(held, outside, cure, owed);
+        bool covered = _fits(held, outside, cure, asked + asked * limit / 10_000);
         _countTender();
         covered && lent > 0 ? accepted[19]++ : refused[19]++;
         for (uint256 k; k < 4; k++) {
@@ -401,14 +402,18 @@ contract ModelTest is VaultTest {
             Promise memory p = promises[S[k]];
             if (o[k].rate > limit || (block.timestamp < p.until && debt > p.maximum)) o[k].x = 0;
         }
-        for (uint256 k; k < 4; k++) {
-            uint256 ahead;
+        uint256 left = asked;
+        bool[4] memory seen;
+        for (uint256 turn; turn < 4; turn++) {
+            uint256 k = 4;
             for (uint256 j; j < 4; j++) {
-                if (o[j].rate < o[k].rate || (o[j].rate == o[k].rate && j < k)) ahead += o[j].x;
+                if (!seen[j] && (k == 4 || o[j].rate < o[k].rate)) k = j;
             }
-            uint256 part = Math.min(o[k].x, asked - Math.min(ahead, asked));
+            seen[k] = true;
+            uint256 part = Math.min(o[k].x, left);
             if (part < o[k].least) part = 0;
             (o[k].part, o[k].claim) = (part, part + part * o[k].rate / 10_000);
+            left -= part;
         }
     }
 

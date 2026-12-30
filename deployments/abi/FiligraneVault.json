@@ -405,6 +405,13 @@
   },
   {
     "type": "function",
+    "name": "cancelTender",
+    "inputs": [],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "cancelTerms",
     "inputs": [
       {
@@ -513,6 +520,13 @@
   {
     "type": "function",
     "name": "confirmShortfall",
+    "inputs": [],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "countTender",
     "inputs": [],
     "outputs": [],
     "stateMutability": "nonpayable"
@@ -929,6 +943,50 @@
   },
   {
     "type": "function",
+    "name": "offerLoan",
+    "inputs": [
+      {
+        "name": "round",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "moveDate",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "amount",
+        "type": "bytes32",
+        "internalType": "externalEuint64"
+      },
+      {
+        "name": "rateBps",
+        "type": "bytes32",
+        "internalType": "externalEuint64"
+      },
+      {
+        "name": "least",
+        "type": "bytes32",
+        "internalType": "externalEuint64"
+      },
+      {
+        "name": "proof",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "operationId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "offerOf",
     "inputs": [
       {
@@ -979,6 +1037,45 @@
       }
     ],
     "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "openTender",
+    "inputs": [
+      {
+        "name": "due",
+        "type": "uint40",
+        "internalType": "uint40"
+      },
+      {
+        "name": "closesAt",
+        "type": "uint40",
+        "internalType": "uint40"
+      },
+      {
+        "name": "amount",
+        "type": "bytes32",
+        "internalType": "externalEuint64"
+      },
+      {
+        "name": "rateBps",
+        "type": "bytes32",
+        "internalType": "externalEuint64"
+      },
+      {
+        "name": "proof",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "round",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
     "stateMutability": "nonpayable"
   },
   {
@@ -1211,6 +1308,19 @@
         "internalType": "uint256"
       }
     ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "refundTender",
+    "inputs": [
+      {
+        "name": "round",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "outputs": [],
     "stateMutability": "nonpayable"
   },
   {
@@ -1578,6 +1688,166 @@
     "inputs": [],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "tender",
+    "inputs": [
+      {
+        "name": "round",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct Tender",
+        "components": [
+          {
+            "name": "phase",
+            "type": "uint8",
+            "internalType": "enum TenderPhase"
+          },
+          {
+            "name": "step",
+            "type": "uint8",
+            "internalType": "enum CountStep"
+          },
+          {
+            "name": "due",
+            "type": "uint40",
+            "internalType": "uint40"
+          },
+          {
+            "name": "closesAt",
+            "type": "uint40",
+            "internalType": "uint40"
+          },
+          {
+            "name": "complete",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "rate",
+            "type": "bytes32",
+            "internalType": "euint16"
+          },
+          {
+            "name": "asked",
+            "type": "bytes32",
+            "internalType": "euint64"
+          },
+          {
+            "name": "most",
+            "type": "bytes32",
+            "internalType": "euint64"
+          },
+          {
+            "name": "left",
+            "type": "bytes32",
+            "internalType": "euint64"
+          },
+          {
+            "name": "lent",
+            "type": "bytes32",
+            "internalType": "euint64"
+          },
+          {
+            "name": "owed",
+            "type": "bytes32",
+            "internalType": "euint64"
+          },
+          {
+            "name": "lenders",
+            "type": "address[]",
+            "internalType": "address[]"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "tenderOffer",
+    "inputs": [
+      {
+        "name": "round",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "lender",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct TenderOffer",
+        "components": [
+          {
+            "name": "refunded",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "rate",
+            "type": "bytes32",
+            "internalType": "euint16"
+          },
+          {
+            "name": "locked",
+            "type": "bytes32",
+            "internalType": "euint64"
+          },
+          {
+            "name": "least",
+            "type": "bytes32",
+            "internalType": "euint64"
+          },
+          {
+            "name": "wanted",
+            "type": "bytes32",
+            "internalType": "euint64"
+          },
+          {
+            "name": "place",
+            "type": "bytes32",
+            "internalType": "euint8"
+          },
+          {
+            "name": "part",
+            "type": "bytes32",
+            "internalType": "euint64"
+          },
+          {
+            "name": "claim",
+            "type": "bytes32",
+            "internalType": "euint64"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "tenderRound",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -2288,6 +2558,88 @@
   },
   {
     "type": "event",
+    "name": "TenderCounted",
+    "inputs": [
+      {
+        "name": "round",
+        "type": "uint32",
+        "indexed": true,
+        "internalType": "uint32"
+      },
+      {
+        "name": "next",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "enum CountStep"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "TenderEnded",
+    "inputs": [
+      {
+        "name": "round",
+        "type": "uint32",
+        "indexed": true,
+        "internalType": "uint32"
+      },
+      {
+        "name": "decided",
+        "type": "bool",
+        "indexed": false,
+        "internalType": "bool"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "TenderOpened",
+    "inputs": [
+      {
+        "name": "round",
+        "type": "uint32",
+        "indexed": true,
+        "internalType": "uint32"
+      },
+      {
+        "name": "due",
+        "type": "uint40",
+        "indexed": false,
+        "internalType": "uint40"
+      },
+      {
+        "name": "closesAt",
+        "type": "uint40",
+        "indexed": false,
+        "internalType": "uint40"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "TenderRefunded",
+    "inputs": [
+      {
+        "name": "round",
+        "type": "uint32",
+        "indexed": true,
+        "internalType": "uint32"
+      },
+      {
+        "name": "offers",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "TermsCancelled",
     "inputs": [
       {
@@ -2506,6 +2858,11 @@
   },
   {
     "type": "error",
+    "name": "NoTender",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "NoVoteInProgress",
     "inputs": []
   },
@@ -2585,6 +2942,11 @@
         "internalType": "uint256"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "TenderInProgress",
+    "inputs": []
   },
   {
     "type": "error",

@@ -90,10 +90,9 @@ enum TenderPhase {
 
 /// @notice What the next `countTender` does.
 enum CountStep {
-    Check, // who can take part
-    Rank,
-    RankRest,
-    Share, // how much each one lends
+    Rank, // who can take part, and in what order
+    Serve, // the first places
+    ServeRest,
     Price, // interest
     Decide
 }
@@ -212,9 +211,11 @@ struct Tender {
     CountStep step;
     uint40 due; // of every loan it makes
     uint40 closesAt;
+    bool complete; // every admitted lender has answered: the count can start before the closing time
     euint16 rate; // highest rate, readable by the fund
     euint64 asked; // readable by the fund
     euint64 most; // the debt it would add if it were filled at its highest rate
+    euint64 left; // not served yet: readable by nobody
     euint64 lent; // before the test of coverage: readable by nobody, like `owed`
     euint64 owed;
     address[] lenders; // in the order of their offers
@@ -227,7 +228,7 @@ struct TenderOffer {
     euint64 locked; // the money of the offer, then what goes back
     euint64 least;
     euint64 wanted; // zero if the offer cannot take part
-    euint64 ahead; // sum of the cheaper offers
+    euint8 place; // how many offers come before it
     euint64 part; // served if the total is covered
     euint64 claim; // with interest
 }
