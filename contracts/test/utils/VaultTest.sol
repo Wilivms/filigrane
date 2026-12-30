@@ -12,6 +12,7 @@ import {TestAsset} from "../../src/testnet/TestAsset.sol";
 import "../../src/VaultTypes.sol";
 import {MockFeed} from "./MockFeed.sol";
 import {PostQuantum} from "./PostQuantum.sol";
+import {Signers} from "./Signers.sol";
 
 interface IACLView {
     function persistAllowed(bytes32 handle, address account) external view returns (bool);
@@ -19,7 +20,7 @@ interface IACLView {
 }
 
 /// @dev Shared setup. Every vault call goes through `_send`, which checks the HCU limits of that single transaction.
-abstract contract VaultTest is TestFhevm, PostQuantum {
+abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
     using LibEncryptedInput for EncryptedInput;
 
     uint64 internal constant M = 1e6;
@@ -123,9 +124,11 @@ abstract contract VaultTest is TestFhevm, PostQuantum {
         if (depth > peakDepth) (peakDepth, peakDepthName) = (depth, name);
     }
 
-    /// @dev With POST_QUANTUM=true, everyone in the whole suite is a post-quantum account.
+    /// @dev With POST_QUANTUM=true, everyone in the whole suite is a post-quantum account. With SIGNED=true, an account
+    ///      whose wallet only signs.
     function _call(address who, bytes memory data) private returns (bool ok, bytes memory out) {
         if (vm.envOr("POST_QUANTUM", false)) return _callByOrder(who, address(vault), data);
+        if (vm.envOr("SIGNED", false)) return _callSigned(who, address(vault), data);
         vm.prank(who);
         return address(vault).call(data);
     }
@@ -228,6 +231,49 @@ abstract contract VaultTest is TestFhevm, PostQuantum {
         _send("requestClose", who, abi.encodeCall(vault.requestClose, (r, who)));
         (bool empty, bytes memory proof) = decryptPublicWithSignatures(vault.position(r, who).closeCheck);
         _send("closePosition", OUTSIDER, abi.encodeCall(vault.closePosition, (r, who, empty, proof)));
+    }
+
+    // ---------------------------------------------------------------- tender
+
+    /// @dev Takes offers for one hour.
+    function _openTender(uint64 x, uint64 maxBps, uint40 due_) internal returns (uint32) {
+        TypedValue[] memory v = new TypedValue[](2);
+        (v[0], v[1]) = (tvUint64(x), tvUint64(maxBps));
+        EncryptedInput memory e = encryptValues(v, address(vault), FUND);
+        uint40 closesAt = uint40(block.timestamp + 1 hours);
+        bytes memory data = abi.encodeCall(
+            vault.openTender, (due_, closesAt, e.externalEuint64At(0), e.externalEuint64At(1), e.inputProof())
+        );
+        return abi.decode(_send("openTender", FUND, data), (uint32));
+    }
+
+    function _offerData(address who, uint64 x, uint64 bps, uint64 least) internal returns (bytes memory) {
+        TypedValue[] memory v = new TypedValue[](3);
+        (v[0], v[1], v[2]) = (tvUint64(x), tvUint64(bps), tvUint64(least));
+        EncryptedInput memory e = encryptValues(v, address(vault), who);
+        return abi.encodeCall(
+            vault.offerLoan, (e.externalEuint64At(0), e.externalEuint64At(1), e.externalEuint64At(2), e.inputProof())
+        );
+    }
+
+    function _offerLoan(address who, uint64 x, uint64 bps, uint64 least) internal returns (uint256) {
+        return _id(_send("offerLoan", who, _offerData(who, x, bps, least)));
+    }
+
+    /// @dev Every step up to the decision. Returns the id of the operation of the fund; those of the lenders follow.
+    function _countTender() internal returns (uint256 id) {
+        Tender memory t = vault.tender(vault.tenderRound());
+        if (block.timestamp < t.closesAt) vm.warp(t.closesAt);
+        id = vault.operationsCount();
+        while (vault.tender(vault.tenderRound()).phase == TenderPhase.Open) {
+            string memory name =
+                string.concat("countTender ", vm.toString(uint256(vault.tender(vault.tenderRound()).step)));
+            _send(name, OUTSIDER, abi.encodeCall(vault.countTender, ()));
+        }
+    }
+
+    function _refundTender(uint32 round) internal {
+        _send("refundTender", OUTSIDER, abi.encodeCall(vault.refundTender, (round)));
     }
 
     // ---------------------------------------------------------------- exception

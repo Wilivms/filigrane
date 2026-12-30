@@ -15,6 +15,7 @@ import {Resale} from "./lib/Resale.sol";
 import {Risk} from "./lib/Risk.sol";
 import {Sale} from "./lib/Sale.sol";
 import {Setup} from "./lib/Setup.sol";
+import {Tenders} from "./lib/Tenders.sol";
 import {Treasury} from "./lib/Treasury.sol";
 import {
     ASSETS,
@@ -29,6 +30,8 @@ import {
     Position,
     Rank,
     State,
+    Tender,
+    TenderOffer,
     Terms,
     VaultState,
     WATCHES,
@@ -145,6 +148,24 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         Consent.request(_s, points, until, feeBps, proof);
     }
 
+    /// @notice Asks the admitted senior lenders for a sum, in secret. They answer until `closesAt`.
+    /// @param due Public due date of every loan it makes.
+    /// @param rateBps Encrypted highest interest for the whole term, in basis points, at most 20%.
+    function openTender(
+        uint40 due,
+        uint40 closesAt,
+        externalEuint64 amount,
+        externalEuint64 rateBps,
+        bytes calldata proof
+    ) external onlyBorrower inState(State.Open) returns (uint32 round) {
+        return Tenders.open(_s, due, closesAt, amount, rateBps, proof);
+    }
+
+    /// @notice Only before its closing time.
+    function cancelTender() external onlyBorrower {
+        Tenders.cancel(_s);
+    }
+
     /// @notice After a sale, what remains once every rank is paid.
     function collectSurplus() external nonReentrant onlyBorrower inState(State.Settled) {
         Sale.collectSurplus(_s);
@@ -170,6 +191,17 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
         returns (uint256 operationId)
     {
         return Loans.register(_s, termsId, amount, proof);
+    }
+
+    /// @notice One offer in the tender in progress: an amount, locked now, a rate and the least amount accepted.
+    /// @dev After the decision, the caller's position has the due date of the tender, served or not.
+    function offerLoan(externalEuint64 amount, externalEuint64 rateBps, externalEuint64 least, bytes calldata proof)
+        external
+        nonReentrant
+        inState(State.Open)
+        returns (uint256 operationId)
+    {
+        return Tenders.offer(_s, amount, rateBps, least, proof);
     }
 
     function voteOnException(externalEuint64 minimumBps, bytes calldata proof) external inState(State.Open) {
@@ -247,6 +279,16 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
     /// @notice Keeps an encrypted answer: are senior claims covered? Meant to be called often, whatever the answer.
     function checkCoverage() external inState(State.Open) {
         Defaults.check(_s);
+    }
+
+    /// @notice Next step of the count of a tender, from its closing time and for one proof window.
+    function countTender() external nonReentrant inState(State.Open) {
+        Tenders.count(_s);
+    }
+
+    /// @notice Gives back what a finished tender did not lend, to all its lenders at once.
+    function refundTender(uint32 round) external nonReentrant {
+        Tenders.refund(_s, round);
     }
 
     function releaseReserve(address lender) external nonReentrant inState(State.Open) returns (uint256 operationId) {
@@ -381,6 +423,19 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
 
     function operation(uint256 operationId) external view returns (Operation memory) {
         return _s.operations[operationId];
+    }
+
+    /// @notice Number of the last tender.
+    function tenderRound() external view returns (uint32) {
+        return _s.tenderRound;
+    }
+
+    function tender(uint32 round) external view returns (Tender memory) {
+        return _s.tenders[round];
+    }
+
+    function tenderOffer(uint32 round, address lender) external view returns (TenderOffer memory) {
+        return _s.tenderOffers[round][lender];
     }
 
     function offerOf(address seller) external view returns (Offer memory) {

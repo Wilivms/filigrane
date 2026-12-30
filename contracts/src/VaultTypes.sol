@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {ebool, euint8, euint64} from "@fhevm/solidity/lib/FHE.sol";
+import {ebool, euint8, euint16, euint64} from "@fhevm/solidity/lib/FHE.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {IPriceFeed} from "./interfaces/IPriceFeed.sol";
 
@@ -39,6 +39,9 @@ uint256 constant TURNS = 4;
 /// @dev Largest debt a lender can declare. Keeps the total of 16 declarations inside 64 bits.
 uint64 constant MAX_DECLARED = 1e17;
 
+/// @dev Longest time a tender takes offers: the money of the lenders waits meanwhile.
+uint256 constant MAX_TENDER = 7 days;
+
 /// @notice Payout order at default, first to last. The borrower gets what remains.
 enum Rank {
     Senior,
@@ -73,7 +76,26 @@ enum Kind {
     AddCash,
     WithdrawCash,
     Buy,
-    Bid
+    Bid,
+    TenderOffer,
+    TenderLoan
+}
+
+enum TenderPhase {
+    None,
+    Open, // takes offers, then counts them. After `closesAt` and one proof window, it is over all the same
+    Decided,
+    Ended // cancelled by the fund, without offers, or cut by a sale
+}
+
+/// @notice What the next `countTender` does.
+enum CountStep {
+    Check, // who can take part
+    Rank,
+    RankRest,
+    Share, // how much each one lends
+    Price, // interest
+    Decide
 }
 
 /// @notice Collateral settings, fixed when the vault is created.
@@ -184,6 +206,32 @@ struct Bid {
     ebool won;
 }
 
+/// @notice One blind tender of the fund.
+struct Tender {
+    TenderPhase phase;
+    CountStep step;
+    uint40 due; // of every loan it makes
+    uint40 closesAt;
+    euint16 rate; // highest rate, readable by the fund
+    euint64 asked; // readable by the fund
+    euint64 most; // the debt it would add if it were filled at its highest rate
+    euint64 lent; // before the test of coverage: readable by nobody, like `owed`
+    euint64 owed;
+    address[] lenders; // in the order of their offers
+}
+
+/// @dev The lender can read `locked`, `rate` and `least`. Nobody can read the others.
+struct TenderOffer {
+    bool refunded;
+    euint16 rate;
+    euint64 locked; // the money of the offer, then what goes back
+    euint64 least;
+    euint64 wanted; // zero if the offer cannot take part
+    euint64 ahead; // sum of the cheaper offers
+    euint64 part; // served if the total is covered
+    euint64 claim; // with interest
+}
+
 struct VaultState {
     IERC7984 cash;
     address borrower;
@@ -242,4 +290,8 @@ struct VaultState {
     mapping(uint32 => bool) soldInPart;
     mapping(uint32 => euint64[ASSETS]) soldLot; // for the winner of a partial sale
     mapping(Rank => mapping(address => bool)) collected;
+    // Blind tender
+    uint32 tenderRound;
+    mapping(uint32 => Tender) tenders;
+    mapping(uint32 => mapping(address => TenderOffer)) tenderOffers;
 }

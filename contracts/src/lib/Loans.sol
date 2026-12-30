@@ -87,6 +87,8 @@ library Loans {
         returns (Position storage p, euint64 interestBps, uint8 asset)
     {
         require(termsId < s.terms.length, IVaultErrors.TermsUnavailable());
+        // An offer in a tender already uses the money and the date of its lender.
+        require(!Book.tenderCounting(s) && !Book.offering(s, msg.sender), IVaultErrors.TenderInProgress());
         Terms storage t = s.terms[termsId];
         require(!t.used && t.lender == msg.sender && t.rank == rank, IVaultErrors.TermsUnavailable());
         require(block.timestamp < t.due, IVaultErrors.TooLate());
@@ -301,7 +303,10 @@ library Loans {
 
     /// @notice Removes a proven empty position, which frees its seat. Any change to the position voids the check.
     function close(VaultState storage s, Rank rank, address lender, bool empty, bytes calldata proof) external {
-        if (rank == Rank.Senior) require(s.exception.phase == VotePhase.None, IVaultErrors.ExceptionInProgress());
+        if (rank == Rank.Senior) {
+            require(s.exception.phase == VotePhase.None, IVaultErrors.ExceptionInProgress());
+            require(!Book.offering(s, lender), IVaultErrors.TenderInProgress());
+        }
         Position storage p = s.positions[rank][lender];
         Book.verify(ebool.unwrap(p.closeCheck), empty, proof);
         require(empty, IVaultErrors.NotEmpty());

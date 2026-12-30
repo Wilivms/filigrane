@@ -5,7 +5,18 @@ import {FHE, ebool, euint8, euint64} from "@fhevm/solidity/lib/FHE.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {IVaultEvents} from "../interfaces/IVaultEvents.sol";
-import {ASSETS, Kind, NO_ASSET, Operation, Position, Rank, State, VaultState} from "../VaultTypes.sol";
+import {
+    ASSETS,
+    Kind,
+    NO_ASSET,
+    Operation,
+    Position,
+    Rank,
+    State,
+    Tender,
+    TenderPhase,
+    VaultState
+} from "../VaultTypes.sol";
 
 /// @title Shared bookkeeping: who can read what, transfers, and the outcome of each encrypted operation.
 library Book {
@@ -60,6 +71,30 @@ library Book {
     function setState(VaultState storage s, State state) internal {
         s.state = state;
         emit IVaultEvents.StateChanged(state);
+    }
+
+    // ---------------------------------------------------------------- tender
+
+    /// @dev From its opening to its decision. A tender that nobody finished is over after one proof window: this follows
+    ///      from the dates, so it can block nothing for ever, and never lives at the same second as its refunds.
+    function tenderLive(VaultState storage s) internal view returns (bool) {
+        Tender storage t = s.tenders[s.tenderRound];
+        return t.phase == TenderPhase.Open && block.timestamp < uint256(t.closesAt) + s.delays.proofWindow;
+    }
+
+    /// @dev Meanwhile no other debt can be added: the maximums of the lenders have been tested, or will be.
+    function tenderCounting(VaultState storage s) internal view returns (bool) {
+        return tenderLive(s) && block.timestamp >= s.tenders[s.tenderRound].closesAt;
+    }
+
+    function endTender(VaultState storage s) internal {
+        s.tenders[s.tenderRound].phase = TenderPhase.Ended;
+        emit IVaultEvents.TenderEnded(s.tenderRound, false);
+    }
+
+    /// @dev Has this lender made an offer that is not decided yet?
+    function offering(VaultState storage s, address lender) internal view returns (bool) {
+        return tenderLive(s) && FHE.isInitialized(s.tenderOffers[s.tenderRound][lender].locked);
     }
 
     // ---------------------------------------------------------------- transfers

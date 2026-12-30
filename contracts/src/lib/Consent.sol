@@ -31,6 +31,7 @@ library Consent {
     {
         ExceptionState storage e = s.exception;
         require(e.phase == VotePhase.None, IVaultErrors.ExceptionInProgress());
+        require(!Book.tenderLive(s), IVaultErrors.TenderInProgress());
         require(points > 0 && points <= MAX_POINTS, IVaultErrors.InvalidPoints());
         address[] storage voters = s.lenders[Rank.Senior];
         require(voters.length >= MIN_VOTERS, IVaultErrors.NotEnoughLenders());

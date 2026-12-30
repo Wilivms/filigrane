@@ -18,6 +18,7 @@ library Declarations {
         external
     {
         require(s.declaring, IVaultErrors.NotAccepted());
+        require(!Book.tenderCounting(s), IVaultErrors.TenderInProgress());
         require(_seated(s, msg.sender), IVaultErrors.NotLender());
         _drop(s, msg.sender);
         Declaration storage d = s.declarations[msg.sender];
@@ -39,11 +40,24 @@ library Declarations {
 
     /// @notice `covered`, and also the total debt under the caller's maximum if it has a live declaration.
     function within(VaultState storage s, ebool covered, euint64 newDebt) internal returns (ebool) {
-        Declaration storage d = s.declarations[msg.sender];
-        if (block.timestamp >= d.until) return covered; // no declaration, no test
+        if (!_limits(s, msg.sender)) return covered;
+        return under(s, msg.sender, covered, total(s, newDebt));
+    }
+
+    /// @notice Every debt of the borrower that is known here, with `newDebt`.
+    function total(VaultState storage s, euint64 newDebt) internal returns (euint64) {
         euint64 inside = FHE.add(s.debt[uint256(Rank.Senior)], s.debt[uint256(Rank.Junior)]);
-        euint64 total = FHE.add(FHE.add(inside, s.declared), newDebt);
-        return FHE.and(covered, FHE.le(total, d.maximum));
+        return FHE.add(FHE.add(inside, s.declared), newDebt);
+    }
+
+    /// @notice `ok`, and also `debt` under the maximum of `lender`. Without a live declaration, there is no test.
+    function under(VaultState storage s, address lender, ebool ok, euint64 debt) internal returns (ebool) {
+        if (!_limits(s, lender)) return ok;
+        return FHE.and(ok, FHE.le(debt, s.declarations[lender].maximum));
+    }
+
+    function _limits(VaultState storage s, address lender) private view returns (bool) {
+        return block.timestamp < s.declarations[lender].until;
     }
 
     /// @notice A declaration goes with the last seat of its lender.

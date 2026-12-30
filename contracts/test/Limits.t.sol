@@ -124,6 +124,44 @@ contract LimitsTest is VaultTest {
         _printCosts();
     }
 
+    /// Eight offers with a declaration each, seven second-rank claims past their date and an exception in force.
+    function test_limits_of_a_tender_with_every_seat_taken() public {
+        uint40 later = due + 60 days;
+        for (uint256 i; i < 8; i++) {
+            if (i > 3) _fund(_senior(i), 1000 * M);
+            if (i > 2) _fund(_junior(i), 1000 * M);
+            _lendAt(_senior(i), 5 * M, 200, later);
+            _registerAt(_junior(i), uint8(i % 3), 5 * M, 200, i == 7 ? later : due);
+        }
+        _addCash(3 * M);
+        vm.warp(due - 2 days);
+        _request(10, 100);
+        for (uint256 i; i < 8; i++) {
+            _vote(_senior(i), 90);
+        }
+        assertTrue(_endVote());
+        vm.warp(due - 90 minutes);
+        uint32 round = _openTender(60 * M, 1500, later + 1);
+        for (uint256 i; i < 8; i++) {
+            _declare(_senior(i), M, 1000 * M);
+            _declare(_junior(i), M, 1000 * M);
+            _offerLoan(_senior(i), 10 * M, uint64(100 * (8 - i)), M);
+        }
+        vm.warp(block.timestamp + 1 hours);
+        for (uint256 i; i < 5; i++) {
+            _send(string.concat("countTender ", vm.toString(i)), OUTSIDER, abi.encodeCall(vault.countTender, ()));
+        }
+        vm.warp(due);
+        uint256 id = _countTender();
+        assertEq(_amount(id), 60 * M);
+        assertEq(_amount(id + 1), 0); // the two most expensive get nothing
+        assertEq(_amount(id + 2), 0);
+        assertEq(_amount(id + 8), 10 * M);
+        _refundTender(round);
+        assertEq(_cashOf(_senior(0)), 995 * M);
+        _printCosts();
+    }
+
     /// @dev Highest cost of each function in this test, for the table of docs/SPEC.md.
     function _printCosts() internal view {
         for (uint256 i; i < names.length; i++) {
@@ -172,6 +210,29 @@ contract LimitsTest is VaultTest {
             _toFullSale();
             _sell(200 * M, 190 * M);
             assertEq(uint256(vault.state()), uint256(State.Settled));
+            vm.revertToState(snapshot);
+        }
+    }
+
+    /// A tender from its opening to the repayment of its loans, for each day from today to 31 days ahead.
+    function test_clock_of_a_tender_from_today_to_31_days_ahead() public {
+        uint256 start = block.timestamp;
+        for (uint256 i; i < 4; i++) {
+            _send("admitLender", FUND, abi.encodeCall(vault.admitLender, (Rank.Senior, _senior(i))));
+        }
+        for (uint256 day; day <= 31; day++) {
+            uint256 snapshot = vm.snapshotState();
+            vm.warp(start + day * 1 days);
+            uint32 round = _openTender(60 * M, 500, uint40(block.timestamp + 40 days));
+            _offerLoan(L1, 40 * M, 300, 0);
+            _offerLoan(L2, 40 * M, 200, 0);
+            _offerLoan(L3, 40 * M, 600, 0);
+            assertEq(_amount(_countTender()), 60 * M);
+            _refundTender(round);
+            _repay(Rank.Senior, L1, ALL);
+            _repay(Rank.Senior, L2, ALL);
+            assertEq(_cashOf(L1), 1000 * M + 600_000);
+            assertEq(_cashOf(L2), 1000 * M + 800_000);
             vm.revertToState(snapshot);
         }
     }

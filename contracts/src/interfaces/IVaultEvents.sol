@@ -2,7 +2,7 @@
 pragma solidity ^0.8.27;
 
 import {ebool, euint8, euint64} from "@fhevm/solidity/lib/FHE.sol";
-import {Kind, Rank, State} from "../VaultTypes.sol";
+import {CountStep, Kind, Rank, State} from "../VaultTypes.sol";
 
 /// @notice Every event of a vault. Amounts are always encrypted handles, except the public results of a sale.
 interface IVaultEvents {
@@ -42,6 +42,13 @@ interface IVaultEvents {
 
     event DebtDeclared(address indexed lender, uint40 until, euint64 debt);
     event DeclarationRemoved(address indexed lender);
+
+    event TenderOpened(uint32 indexed round, uint40 due, uint40 closesAt);
+    /// @param next What the next `countTender` does.
+    event TenderCounted(uint32 indexed round, CountStep next);
+    /// @param decided False if it was cancelled, had no offer or was cut by a sale. A decision says nothing of its result.
+    event TenderEnded(uint32 indexed round, bool decided);
+    event TenderRefunded(uint32 indexed round, uint256 offers);
 
     event BidderInvited(address indexed by, address indexed bidder);
     event SaleRoundStarted(uint32 indexed round, uint256 minimumBidBps, uint40 endsAt, bool inPart);

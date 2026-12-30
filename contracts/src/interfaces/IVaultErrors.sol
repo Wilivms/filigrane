@@ -39,4 +39,6 @@ interface IVaultErrors {
     error AlreadyBid();
     error NothingToCollect();
     error NoOffer();
+    error TenderInProgress();
+    error NoTender();
 }

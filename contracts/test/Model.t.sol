@@ -53,8 +53,8 @@ contract ModelTest is VaultTest {
     uint256 internal resume; // when late lenders can ask again after a partial sale
     mapping(address => uint256) internal wallet;
 
-    uint256 internal constant OPS = 19;
-    string[19] internal NAMES = [
+    uint256 internal constant OPS = 21;
+    string[21] internal NAMES = [
         "lend",
         "",
         "register",
@@ -73,10 +73,12 @@ contract ModelTest is VaultTest {
         "declaration under the maximum",
         "shortfall",
         "missed payment",
-        "partial sale"
+        "partial sale",
+        "tender",
+        "offer served in a tender"
     ];
-    uint256[19] internal accepted;
-    uint256[19] internal refused;
+    uint256[21] internal accepted;
+    uint256[21] internal refused;
 
     // ---------------------------------------------------------------- the model
 
@@ -179,7 +181,7 @@ contract ModelTest is VaultTest {
     }
 
     function _step(uint256 g) internal {
-        uint256 op = g % 24;
+        uint256 op = g % 27;
         uint64 x = uint64((g >> 16) % (120 * M)) + 1;
         uint8 i = uint8((g >> 90) % 3);
         uint64 bps = uint64((g >> 60) % 2100);
@@ -201,7 +203,8 @@ contract ModelTest is VaultTest {
         else if (op == 15) _doVote(g >> 16);
         else if (op < 18) _doDeclare(_lender((g >> 100) % 7), x / 8, uint64((g >> 60) % (500 * M)));
         else if (op < 20) _doShortfall(s, g >> 16);
-        else _doMissedPayment(g >> 16);
+        else if (op < 24) _doMissedPayment(g >> 16);
+        else _doTender(g >> 16);
     }
 
     /// @dev Due date of a new loan of this lender. Closes an empty position whose date has passed. False if it cannot borrow.
@@ -333,6 +336,80 @@ contract ModelTest is VaultTest {
         wallet[seller] += cost;
         (b.claim, b.reserve, b.outside) = (b.claim + a.claim, b.reserve + a.reserve, b.outside + a.outside);
         (a.claim, a.reserve, a.outside) = (0, 0, 0);
+    }
+
+    // ---------------------------------------------------------------- blind tender
+
+    struct Bidding {
+        uint256 x;
+        uint256 rate;
+        uint256 least;
+        uint256 part;
+        uint256 claim;
+        bool here;
+    }
+
+    /// @dev One tender from its opening to its refunds, at a price that may have moved. One in eight is never finished.
+    function _doTender(uint256 g) internal {
+        uint256 date = block.timestamp + 50 days;
+        uint256 asked = g % (80 * M);
+        uint256 limit = (g >> 40) % 2100;
+        uint32 round = _openTender(uint64(asked), uint64(limit), uint40(date));
+        limit = Math.min(limit, 2000);
+        Bidding[4] memory o;
+        for (uint256 k; k < 4; k++) {
+            uint256 h = uint256(keccak256(abi.encode(g, k)));
+            if (!vault.position(Rank.Senior, S[k]).admitted || loans[S[k]].due > date || h % 4 == 0) continue;
+            o[k] = Bidding((h >> 8) % (60 * M), (h >> 40) % 8 * 300, (h >> 60) % 3 * 10 * M, 0, 0, true);
+            uint256 id = _offerLoan(S[k], uint64(o[k].x), uint64(o[k].rate), uint64(o[k].least));
+            if (o[k].x > wallet[S[k]]) o[k].x = 0;
+            assertEq(_amount(id), o[k].x, "locked");
+        }
+        if ((g >> 60) % 8 == 0) {
+            vm.warp(block.timestamp + 2 hours);
+            if (vault.tender(round).lenders.length > 0) _refundTender(round);
+            return;
+        }
+        vm.warp(block.timestamp + 1 hours);
+        _countModel(o, asked, limit);
+        uint256 owed;
+        uint256 lent;
+        for (uint256 k; k < 4; k++) {
+            (lent, owed) = (lent + o[k].part, owed + o[k].claim);
+        }
+        bool covered = _fits(held, outside, cure, owed);
+        _countTender();
+        covered && lent > 0 ? accepted[19]++ : refused[19]++;
+        for (uint256 k; k < 4; k++) {
+            if (!o[k].here) continue;
+            Loan storage l = loans[S[k]];
+            if (l.due != date) l.served = false;
+            (l.open, l.due) = (true, date);
+            covered && o[k].part > 0 ? accepted[20]++ : refused[20]++;
+            if (!covered) continue;
+            l.claim += o[k].claim;
+            seniorDebt += o[k].claim;
+            wallet[S[k]] -= o[k].part;
+            wallet[FUND] += o[k].part;
+        }
+        if (vault.tender(round).lenders.length > 0) _refundTender(round);
+    }
+
+    function _countModel(Bidding[4] memory o, uint256 asked, uint256 limit) internal view {
+        uint256 debt = seniorDebt + juniorDebt + _declared() + asked + asked * limit / 10_000;
+        for (uint256 k; k < 4; k++) {
+            Promise memory p = promises[S[k]];
+            if (o[k].rate > limit || (block.timestamp < p.until && debt > p.maximum)) o[k].x = 0;
+        }
+        for (uint256 k; k < 4; k++) {
+            uint256 ahead;
+            for (uint256 j; j < 4; j++) {
+                if (o[j].rate < o[k].rate || (o[j].rate == o[k].rate && j < k)) ahead += o[j].x;
+            }
+            uint256 part = Math.min(o[k].x, asked - Math.min(ahead, asked));
+            if (part < o[k].least) part = 0;
+            (o[k].part, o[k].claim) = (part, part + part * o[k].rate / 10_000);
+        }
     }
 
     // ---------------------------------------------------------------- time, checks, votes, declarations
@@ -680,6 +757,7 @@ contract ModelTest is VaultTest {
         }
         _doRegister(2, J[life % 3], 0, 10 * M, 0, 30);
         _doLend(0, S[life % 4], 10 * M, 0, 30);
+        _doResale(J[life % 3], J[(life + 1) % 3], 110 * M); // for far more than it is worth
         _doResale(J[life % 3], J[(life + 1) % 3], 5 * M);
     }
 

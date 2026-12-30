@@ -15,6 +15,7 @@ library Sale {
     // ---------------------------------------------------------------- rounds
 
     function open(VaultState storage s, bool inPart) internal {
+        if (Book.tenderLive(s)) Book.endTender(s); // refunds can start
         s.inPart = inPart;
         s.discount = 0;
         if (inPart) Lots.carve(s);
