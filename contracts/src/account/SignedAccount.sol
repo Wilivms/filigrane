@@ -29,7 +29,7 @@ struct Guard {
     address vault;
     uint40 until;
     uint8 powers; // one bit per GuardAction
-    uint48 nonce; // never starts again, also when the same guard is chosen again
+    uint48 nonce; // of its next order. Choosing the guard again moves it, so its last order does not come back
 }
 
 /// @param rank Ignored for a shortfall.
@@ -168,6 +168,7 @@ contract SignedAccount is EIP712, IERC1271, ReentrancyGuardTransient {
         require(powers != 0 && powers >> (uint8(type(GuardAction).max) + 1) == 0, InvalidGuard());
         Guard storage g = _guards[guard];
         (g.vault, g.until, g.powers) = (vault, until, powers);
+        g.nonce++;
         emit GuardSet(guard, vault, until, powers);
     }
 

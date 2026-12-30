@@ -97,9 +97,9 @@ contract SignedAccountTest is VaultTest {
     }
 
     function _open(bytes memory key) private returns (SignedAccount account) {
-        account = SignedAccount(payable(accounts.accountOf(keccak256(key))));
+        account = SignedAccount(payable(accounts.accountOf(keccak256(key), 0)));
         Order memory first = _order(account, address(bell), abi.encodeCall(bell.ring, ()));
-        accounts.createAndExecute(first, key, _sig(key, _digest(address(account), first)));
+        accounts.createAndExecute(0, first, key, _sig(key, _digest(address(account), first)));
     }
 
     function _order(SignedAccount account, address to, bytes memory data) private view returns (Order memory) {
@@ -210,7 +210,7 @@ contract SignedAccountTest is VaultTest {
         // A factory never opens an account for a key that is none of the two kinds.
         o.nonce = 0;
         vm.expectRevert(SignedAccount.WrongSignature.selector);
-        accounts.createAndExecute(o, dirty, signature);
+        accounts.createAndExecute(0, o, dirty, signature);
     }
 
     function test_a_passkey_signs_with_the_check_of_its_user_and_for_a_signature() public {
@@ -317,7 +317,7 @@ contract SignedAccountTest is VaultTest {
         bytes32 hash = byPasskey.hashOrder(o);
         _refused(byPasskey, o, _passkey(PASSKEY), _passkeySign(PASSKEY, hash));
         byPasskey.execute(o, second, _passkeySign(PASSKEY + 1, hash));
-        assertEq(accounts.accountOf(keccak256(_passkey(PASSKEY))), address(byPasskey)); // same address as before
+        assertEq(accounts.accountOf(keccak256(_passkey(PASSKEY)), 0), address(byPasskey)); // same address as before
     }
 
     /// Someone puts the key of a victim in its own account, for the victim to find it there and fund it.
@@ -351,7 +351,7 @@ contract SignedAccountTest is VaultTest {
         Order memory o = _ring(byWallet);
         o.nonce = 0;
         vm.expectRevert(SignedAccount.WrongSignature.selector);
-        accounts.createAndExecute(o, abi.encode(0), new bytes(65));
+        accounts.createAndExecute(0, o, abi.encode(0), new bytes(65));
     }
 
     function test_keys_change_only_by_an_order() public {
@@ -528,10 +528,28 @@ contract SignedAccountTest is VaultTest {
         o.deadline = block.timestamp + 20 days;
         uint256 owner = byWallet.nonce();
         _asGuard(o);
+        assertEq(byWallet.guardOf(guard).nonce, o.nonce + 1);
         assertEq(byWallet.nonce(), owner, "the number of the owner does not move");
         _self(byWallet, abi.encodeCall(byWallet.removeGuard, (guard)));
         _guard(7);
-        assertEq(byWallet.guardOf(guard).nonce, 1);
+        assertGt(byWallet.guardOf(guard).nonce, o.nonce);
+        _guardFails(o, SignedAccount.WrongNonce.selector);
+    }
+
+    /// Signed and never sent: the end of the guard ends it too, even if the same guard is chosen again.
+    function test_an_unused_order_dies_with_its_guard() public {
+        _lendByOrder();
+        address guard = _guard(7);
+        GuardOrder memory o = _guardOrder(GuardAction.ConfirmShortfall, Rank.Senior);
+        o.deadline = block.timestamp + 20 days;
+        uint256 snapshot = vm.snapshotState();
+        _self(byWallet, abi.encodeCall(byWallet.removeGuard, (guard)));
+        _holds();
+        vm.warp(block.timestamp + 1 days);
+        _guard(7);
+        _guardFails(o, SignedAccount.WrongNonce.selector);
+        vm.revertToState(snapshot);
+        _guard(1); // chosen again without a removal
         _guardFails(o, SignedAccount.WrongNonce.selector);
     }
 
@@ -660,18 +678,34 @@ contract SignedAccountTest is VaultTest {
 
     function test_anyone_opens_an_account_only_for_its_key() public {
         bytes memory key = _walletKey(77);
-        SignedAccount account = SignedAccount(payable(accounts.accountOf(keccak256(key))));
+        SignedAccount account = SignedAccount(payable(accounts.accountOf(keccak256(key), 0)));
         Order memory o = _ring(account);
         bytes32 hash = _digest(address(account), o);
         vm.expectRevert(SignedAccount.WrongSignature.selector);
-        accounts.createAndExecute(o, key, _walletSign(78, hash));
+        accounts.createAndExecute(0, o, key, _walletSign(78, hash));
         assertEq(address(account).code.length, 0);
         vm.prank(OUTSIDER);
-        assertEq(accounts.createAndExecute(o, key, _walletSign(77, hash)), address(account));
+        assertEq(accounts.createAndExecute(0, o, key, _walletSign(77, hash)), address(account));
         assertTrue(account.isKey(keccak256(key)));
         assertEq(account.keyCount(), 1);
         o = _ring(account); // the same door works again
-        accounts.createAndExecute(o, key, _walletSign(77, account.hashOrder(o)));
+        accounts.createAndExecute(0, o, key, _walletSign(77, account.hashOrder(o)));
+    }
+
+    /// One key can hold several accounts, for example a fund and a lender. An order is good for one of them.
+    function test_one_key_opens_several_accounts() public {
+        bytes memory key = _walletKey(77);
+        SignedAccount one = SignedAccount(payable(accounts.accountOf(keccak256(key), 1)));
+        SignedAccount two = SignedAccount(payable(accounts.accountOf(keccak256(key), 2)));
+        assertTrue(address(one) != address(two));
+        Order memory o = _ring(one);
+        bytes memory signature = _walletSign(77, _digest(address(one), o));
+        vm.expectRevert(SignedAccount.WrongSignature.selector);
+        accounts.createAndExecute(2, o, key, signature);
+        assertEq(accounts.createAndExecute(1, o, key, signature), address(one));
+        assertEq(address(two).code.length, 0);
+        accounts.createAndExecute(2, o, key, _walletSign(77, _digest(address(two), o)));
+        assertEq(two.nonce(), 1);
     }
 
     /// A chain without the P-256 verifier: the library computes it itself.
