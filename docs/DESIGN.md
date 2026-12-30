@@ -1,6 +1,6 @@
 # Design changes, and the attacks listed before writing them
 
-Sections 1 to 4 were written on 25 December 2026, before their code, and are built. Sections 5 to 7 were written on 30 December 2026, before their code: they are a plan, not a description of what runs.
+Sections 1 to 4 were written on 25 December 2026, before their code, and are built. Sections 5 to 7 were written on 30 December 2026, before their code. The contracts of sections 5 and 6 are now built and tested, not deployed yet. Section 7 is still a plan.
 
 ## The first four
 
@@ -85,23 +85,24 @@ Encryption hides how much. The servers still see which lender looks at its posit
 | Call | Who | What |
 |---|---|---|
 | `openTender(due, closesAt, amount, rate)` | fund | one tender at a time, open for 7 days at most. `due` is later than the last moment of the count. No vote in progress |
-| `offerLoan(amount, rate, least)` | first-rank lender | locks the money. Refused if its position has a later due date than the tender |
-| `cancelTender()` | fund, before the closing time | everything is given back |
-| `countTender()` | anyone, during one proof window after the closing time | the next step of the count: who can take part, ranking, shares, interest, then the decision alone in the last transaction |
+| `offerLoan(round, moveDate, amount, rate, least)` | first-rank lender | locks the money. `round` names the tender that the lender has read. Refused if its position has a later due date than the tender, or an earlier one without `moveDate` |
+| `cancelTender()` | fund, before the closing time and before the decision | everything is given back |
+| `countTender()` | anyone, from the closing time, or once every first-rank lender has made an offer, until one proof window after the closing time | the next step of the count: who can take part and in what order, the places served one by one, the interest, the decision |
 | `refundTender(round)` | anyone | what was not lent goes back to every lender at once, zeros included: after the decision, a cancellation, a default of the vault, or that proof window without a decision |
 
-With 4 offers or fewer, two calls of `countTender` are enough. With 8, the ranking and the interest take their own transactions.
+With 4 offers or fewer, two calls of `countTender` are enough. From 5 to 8, it takes five.
 
 ### Choices
 
 - **Each lender earns the rate it asked.** One rate for all would tell every lender the rate of the last one served. The price of this choice: a lender has a reason to ask more than its true minimum, since it is paid what it writes.
-- **All or nothing on coverage.** If the total is not covered, nobody lends. Everyone, the fund included, reads one of two answers: lent, or not lent. "Too expensive", "not covered", "under your least amount", "above your own maximum" and "rate above the limit of the fund" are the same answer. A fund told "not covered" could keep no headroom, open tenders with a limit rate a little higher each time, and find the lowest rate without ever borrowing.
-- **A least amount.** An offer served for less than its own minimum is not served, and that part of the sum stays unlent. Without it, a fund could ask for a tiny sum and read a rate for nothing.
+- **All or nothing on coverage.** If the total is not covered, nobody lends. What must be covered is the whole sum asked at the highest rate of the fund, even if less is served or for less. A fund with little room must therefore ask for what it can carry. Tested on what was really served, the answer said who was served: a fund that chose its headroom, with a friend offering around a lender, found the rate of that lender in 11 tenders and never borrowed from it. Everyone, the fund included, reads one of two answers: lent, or not lent. "Too expensive", "not covered", "under your least amount", "above your own maximum" and "rate above the limit of the fund" are the same answer. A fund told "not covered" could keep no headroom, open tenders with a limit rate a little higher each time, and find the lowest rate without ever borrowing.
+- **A least amount.** An offer that would be served for less than its own minimum is passed over, and the next one takes its place. Without a minimum, a fund could ask for a tiny sum and read a rate almost for nothing. The first version left that part of the sum unlent: one lender could then void every tender for free, with the whole sum at rate zero and a minimum out of reach.
 - **The claims, the total debt and the money all move in the decision itself**, in one transaction for all lenders. The prototype decided first and lent later, lender by lender: a withdrawal, a vote or a sale could then come between the two, with a debt counted that no claim carried. The money goes to the fund as one transfer of the total. Refunds are a second transaction, the same for all: if each lender claimed its own, those who lost would come first. A transfer that the token refuses is skipped and can be tried again, so it blocks nobody.
+- **Early count.** When every admitted first-rank lender has made its offer, the count can start at once: nobody else could answer. Only an offer starts it: if the last lender without an offer loses its seat instead, the count waits for the announced time. The fund can still cancel until the closing time, also in the middle of the count, since nothing can be read before the decision: without this, a stopped price feed would hold the vault for up to 7 days. The last moment of the count stays the one that was announced. A fund admits its lenders before it opens the tender. A lender declares its maximum before it makes its offer, since the offer of another one can start the count.
 - **Ties.** The first offer wins.
 - **Declared maximum.** A lender with a live declaration takes part only if the debt would stay under its maximum with the tender filled at its limit rate. Testing the exact total at the end would let one lender with a low maximum cancel the tender of everyone.
-- **Direct loans wait during the count.** `lend`, `register` and `declareDebt` are refused between the closing time and the decision, one proof window at most. Otherwise the debt could rise after the maximums were tested. Exceptions cannot be requested, and no first-rank seat can be closed, while a tender is live.
-- **Dates.** After a decision, every position that took part has the due date of the tender, also those that got nothing: a date that moves only for the winners would name them. An offer can therefore move the date of its own position, only to a later one. The page must say it to a lender that still has a loan.
+- **Direct loans wait during the count.** `lend`, `register` and `declareDebt` are refused from the start of the count to the decision: one proof window at most after the closing time, or since the last possible offer when it comes earlier. The fund can end an early one. Otherwise the debt could rise after the maximums were tested. Exceptions cannot be requested, and no first-rank seat with an offer can be closed, while a tender is live.
+- **Dates.** After a decision, every position that took part has the due date of the tender, also those that got nothing: a date that moves only for the winners would name them. An offer can therefore move the date of an older loan, only to a later one, and only if the lender says so in the call. Otherwise a fund could postpone what it owes tomorrow with a tender for nothing.
 - **Stopped feed.** The decision waits for live prices. If they do not come back in time, the tender ends and the money goes back.
 - **Money.** Rule 6 becomes: vault cash equals reserve + cure cash + bids not settled + tender money not lent and not given back.
 
@@ -109,14 +110,17 @@ With 4 offers or fewer, two calls of `countTender` are enough. With 8, the ranki
 
 | Attack or case | Answer |
 |---|---|
-| The fund opens tender after tender to learn the rates | it learns the rate of a lender only by borrowing at least its least amount, for the whole interest. An offer with a least amount of zero has no such protection |
-| A lender who is a friend of the fund makes offers to place the others | it learns if the cheaper offers filled the tender, one fact per tender, and its money is locked. The fund can tell it the sum asked: not solvable |
+| The fund opens tender after tender to learn the rates | the answer is "lent" or "not lent", and coverage does not depend on the offers. It reads the rate of a lender served by borrowing at least its least amount, for the whole interest. An offer with a least amount of zero has no such protection |
+| A lender who is a friend of the fund makes offers to place the others | **Not solved:** a friend that is served entirely shows that the others ask more, and the fund borrowed from its friend only. Tender after tender, with a friend that asks a little more each time, the fund learns that the rate is above each of these. To learn it exactly, it has to be served by that lender. A friend served in part also reads what the cheaper offers took: the sum asked, that the fund can tell it, minus its own part. Its money is locked each time, and the public sees every tender |
+| A lender asks for the whole sum at zero with a minimum out of reach, to void the tender | it is passed over and the next offers are served |
+| The fund replaces the tender by one with a far due date while an offer is on its way | the offer names its tender and is refused by any other |
+| The fund opens an empty tender with a far date to postpone an old loan | the offer is refused unless its lender accepts the new date |
 | A lender offers at rate zero to test the coverage | "not lent" also means a sum of zero, an own maximum, or an earlier offer at zero. One uncertain bit per tender, less than `lend` gives today |
 | An offer of zero, or without the money | it moves nothing, counts for nothing, and its lender reads that nothing was locked |
 | An offer above the largest loan | same as without the money: the limit is public |
 | A rate above the limit of the fund | the money is locked all the same. The lender cannot learn the limit before the end |
 | Low maximum declared to cancel the tender of others | only the offer of that lender is left out |
-| The fund waits, or withdraws collateral, to make the decision fail | it can, as it can refuse a loan. It learns no rate, and every lender gets its money back |
+| The fund waits, or withdraws collateral, to make the decision fail | it can, as it can refuse a loan. The answer depends on what it asked, not on the offers, and every lender gets its money back |
 | Nobody finishes | anyone can. After one proof window the count stops for good and the refunds open: never both at the same second |
 | The fund cancels at the last second, again and again | **Not solved:** the money of the lenders waits for 7 days at most each time. They can stop answering |
 | The vault defaults during a tender | the opening of a sale ends the tender, refunds start at once |
@@ -134,10 +138,10 @@ The public sees who took part and when, the due date, and that a decision was ma
 
 **Rule.** A browser wallet sends its transactions through its own server, so outside Nym. Here the wallet only signs an order; the page carries it through Nym and any address pays the gas. The same contract, `SignedAccount`, obeys a passkey: its P-256 signature is checked by the verifier of BNB Chain at `0x100`, with the WebAuthn library of OpenZeppelin.
 
-- **Keys.** A key is a wallet address or a P-256 point. The address of the account follows from its first key. An order of the account can add a key or remove one, never the last one. Every key has full power, so a second passkey replaces a lost device. Eight keys at most.
+- **Keys.** A key is a wallet address or a P-256 point. The address of the account follows from its first key and a number, so one key can hold several accounts. Every order shows its key: the public can tell that they belong together. An order of the account can add a key or remove one, never the last one. Every key has full power, so a second passkey replaces a lost device. Eight keys at most.
 - **Orders** as in the post-quantum account: chain, account, number, deadline, target, value, imposed gas, data, no order inside another.
 - **Reading.** `isValidSignature` answers for Zama's decryption requests only. The request names the account that reads, so a wallet signs Zama's own readable message. A passkey signs a read permission, a type of its own.
-- **Guard key.** An ordinary key kept by the program of section 7. The owner writes in the account: the key, an end date, one vault, and which of three functions it may call: `confirmShortfall`, `confirmOverdue`, `collect`. Anyone can call `checkCoverage`, and through the account it would say who asked. Its orders have their own type and their own numbers, no value, and name no target: the target is the vault that the owner chose. The owner removes it with one order. The numbers of a guard never start again.
+- **Guard key.** An ordinary key kept by the program of section 7. The owner writes in the account: the key, an end date, one vault, and which of three functions it may call: `confirmShortfall`, `confirmOverdue`, `collect`. Anyone can call `checkCoverage`, and through the account it would say who asked. Its orders have their own type and their own numbers, no value, and name no target: the target is the vault that the owner chose. The owner removes it with one order. Each time a guard is chosen or changed, its number moves, so the order it had signed and not sent does not come back with it. A guard that signs orders far in advance could still have a valid one: a key that was not honest must not be chosen again.
 - **Joining.** A new key signs that it joins this account before it is added. A new device reads the address of the account in the passkey itself, where the page wrote it when it made that second passkey, and checks that the account knows the key.
 - `PostQuantumAccount` does not change: its accounts exist, and their addresses follow from its code. The two contracts therefore share their ideas and not their code.
 

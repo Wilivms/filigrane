@@ -17,6 +17,7 @@ How the vault works, and what must never change. The prototype is in the git his
 | late claim | a claim past its due date and not paid |
 | partial sale | the sale of 1/8, 1/4 or 1/2 of every asset, to pay one late claim |
 | declaration | what a lender says it lent to the fund outside the vault, encrypted |
+| tender | the fund asks for a sum and a highest rate in secret, lenders answer in secret, the lowest rates are served first |
 
 ## Rules that must stay true
 
@@ -25,11 +26,11 @@ How the vault works, and what must never change. The prototype is in the git his
 3. Collateral counts above the declared outside position, with a marginal haircut per asset. Larger positions count for less, with no jumps.
 4. Payout order: senior, reserve, junior, borrower. Nobody can change it.
 5. No lender can decrypt another lender's data or a total. Check this through the ACL, not by reading the code.
-6. Cash is conserved: vault cash equals reserve + cure cash + bids not settled yet.
+6. Cash is conserved: vault cash equals reserve + cure cash + bids not settled yet + tender money not lent and not given back.
 7. No state can block forever.
 8. A late junior claim counts in coverage at 100%, whatever the exception, until it is paid.
 
-`Model.t.sol` compares random sequences of operations, partial sales and declarations included, with a plaintext model of these rules. `Privacy.t.sol` checks rule 5 on the ACL.
+`Model.t.sol` compares random sequences of operations, partial sales, declarations and tenders included, with a plaintext model of these rules. `Privacy.t.sol` checks rule 5 on the ACL.
 
 ## Contracts
 
@@ -45,8 +46,10 @@ How the vault works, and what must never change. The prototype is in the git his
 | `lib/Sale` | bids, payout of a full and of a partial sale |
 | `lib/Lots` | size of a partial sale |
 | `lib/Declarations` | declared outside debt |
+| `lib/Tenders` | blind tender: offers, count, refunds |
 | `lib/Resale` | sale of a junior position between lenders |
 | `lib/Risk`, `lib/Book` | internal: prices and coverage, reading rights and outcomes |
+| `account/PostQuantumAccount`, `account/SignedAccount` | optional accounts, each with its factory. The vaults do not know about them |
 | `testnet/TestAsset`, `testnet/ShockFeed` | testnet only |
 
 The libraries are linked, not upgradeable. They exist because one contract would be over the size limit.
@@ -67,6 +70,7 @@ The libraries are linked, not upgradeable. They exist because one contract would
 - **Seats in a partial sale.** The fund can invite too, so a late lender cannot starve the partial sale to get the full one.
 - **Declared outside debt.** Chosen by the fund when it creates the vault. A lender declares an amount and a maximum total debt. Its next loan passes only if senior claims stay covered and the total (claims of the vault, declarations, new loan with its interest) is at most that maximum. A maximum counts only with a live declaration. Declarations expire, and leave with the lender. The fund reads the amount, nobody reads the maximum. No path leads from a declaration to an alarm or a sale.
 - **Late junior claims.** They count in coverage for every loan, withdrawal and exception. A vote in progress becomes a no if a junior claim gets late before its result.
+- **Tender.** One at a time, first rank only, one offer per lender, with an encrypted least amount. Lowest rate first, then first come; an offer that would get less than its least amount is passed over. Each lender earns the rate it asked. The whole sum at the highest rate must be covered, or nobody lends, and nobody is told why, the fund included. The claims, the debt and the money move in the last transaction of the count. Anyone can count, from the closing time or the last possible offer until one proof window after the closing time; after that, only refunds. Choices and attacks: [DESIGN.md](DESIGN.md#5-blind-tender).
 - **Closing.** `requestClose` can be sent again two proof windows later. A position cannot be sold while it is being closed.
 - **Stopped feed.** For new risk, that asset counts for zero. No shortfall is declared on an old price, and no missed payment while a feed stopped less than one alarm window ago. After that, or if a full sale is already open, the last valid price is used, and the minimum bid can go below 20%.
 - **Haircuts.** The first tier of each asset is what it was still worth at its worst within 48 hours, 99.9% of the time, since June 2021 (`research/backtest.py`), rounded down to 5 points. The next tiers are a judgement on market depth.
@@ -84,29 +88,48 @@ Optional. The vaults do not know about them: such an account is an address like 
 
 What it protects and what it does not: [SECURITY.md](../SECURITY.md#post-quantum-accounts).
 
+## Accounts that sign without sending
+
+Optional too. `SignedAccount` obeys up to eight keys, each a wallet address or a passkey. The wallet signs an EIP-712 order and any address brings it, so the page can carry it through Nym. The passkey is checked at `0x100`.
+
+- **Keys** are added and removed by an order of the account, never the last one. A new key signs that it joins.
+- **Guard.** An ordinary key with an end date, one vault and up to three functions: `confirmShortfall`, `confirmOverdue`, `collect`. It cannot lend, transfer, give a right or change the account, and it goes with one order.
+- **Reading.** `isValidSignature` answers for Zama's decryption requests only.
+
+Choices and attacks: [DESIGN.md](DESIGN.md#6-accounts-that-sign-without-sending).
+
 ## Limits
 
 | | Limit | Measured |
 |---|---|---|
 | HCU per transaction | 20,000,000 | 18,286,418 (`tallyBids`, partial sale) |
 | HCU depth | 5,000,000 | 4,380,032 (`register`) |
-| Contract size | 24,576 bytes | 21,858 (`FiligraneFactory`) |
+| Contract size | 24,576 bytes | 24,290 (`FiligraneFactory`) |
 
-HCU are measured on every call of every test, and twice with every seat taken. The worst case has 8 lenders per rank, an exception in force, 7 late junior claims, 16 declarations and every bid of a partial sale (`test_limits_with_late_claims_declarations_and_a_partial_sale`).
+HCU are measured on every call of every test, and three times with every seat taken. The worst case has 8 lenders per rank, an exception in force, 7 late junior claims, 16 declarations and every bid of a partial sale (`test_limits_with_late_claims_declarations_and_a_partial_sale`). The tender has its own, with 8 offers and with 4 (`test_limits_of_a_tender_with_every_seat_taken`, `test_limits_of_a_tender_counted_in_two_calls`).
 
 | Call, in the worst case | HCU | Depth |
 |---|---|---|
 | `tallyBids`, partial sale | 18,286,418 | 2,745,032 |
 | `register` | 17,446,448 | 4,380,032 |
+| `countTender`, 4 offers: interest and decision | 17,150,152 | 3,112,032 |
 | `confirmOverdue` | 13,445,352 | 3,317,032 |
+| `countTender`, 8 offers: decision | 13,254,664 | 3,112,032 |
+| `countTender`, 8 offers: interest | 13,080,256 | 1,959,032 |
 | `creditFees` | 12,940,000 | 3,559,000 |
 | `lend` | 10,462,384 | 3,785,032 |
+| `countTender`, 8 offers: order | 10,319,408 | 720,032 |
 | `withdraw` | 10,352,384 | 3,186,032 |
 | `releaseReserve` | 10,264,354 | 2,132,032 |
+| `countTender`, 8 offers: four places, twice | 9,392,160 | 2,847,000 |
+| `countTender`, 4 offers: order and places | 9,178,608 | 3,287,000 |
 | `settlePartialSale` | 8,746,032 | 1,325,000 |
 | `tallyBids`, full sale | 6,470,096 | 1,776,030 |
 | `confirmShortfall` | 4,754,194 | 1,870,034 |
 | `checkCoverage` | 4,729,162 | 1,870,034 |
+| `refundTender` | 4,688,256 | 1,888,000 |
+| `openTender` | 1,773,032 | 1,623,000 |
+| `offerLoan` | 1,140,224 | 611,000 |
 | `declareDebt` | 474,000 | 324,000 |
 
 Amounts are `euint64`, values `euint128`. One loan is at most 1e14 cash units, one asset at most 2^62 units, one vault at most 4,096 loans.

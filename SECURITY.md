@@ -1,6 +1,6 @@
 # Security
 
-Not audited by a professional firm. Do not use with real money. Reviews were made by AI agents that had not written the code: two on the first version, two on this one, one on the post-quantum account. What each found is fixed and tested, or listed below. The fixes of the last review were not reviewed again.
+Not audited by a professional firm. Do not use with real money. Reviews were made by AI agents that had not written the code: two on the first version, two on the next one, one on the post-quantum account, and one in two rounds on the tender and the accounts that only sign. What each found is fixed and tested, or listed below. The fixes of the last round were not reviewed again.
 
 ## Attacks already found and closed
 
@@ -53,6 +53,33 @@ Each one has a test in `contracts/test/`. Do not reopen them while refactoring.
 | A refusal is guessed from the events or the gas of the transaction | No branch depends on a secret: same events, same gas | `test_a_refusal_looks_like_a_success`, `test_a_refused_loan_costs_the_same_gas_as_an_accepted_one` |
 | Someone else's encrypted input is sent again | The input proof is tied to its sender and its contract | `test_attack_stolen_input` |
 
+Attacks on a tender, in [Tender.t.sol](contracts/test/Tender.t.sol). All the cases considered: [DESIGN.md](docs/DESIGN.md#5-blind-tender).
+
+| Attack | Defence | Test |
+|---|---|---|
+| A fund without headroom raises its limit rate tender after tender to find the lowest rate | The fund is told "not lent" and never why | `test_a_fund_without_headroom_cannot_find_the_lowest_rate` |
+| The fund asks for a tiny sum to read a rate almost for nothing | Encrypted least amount per offer | `test_an_offer_is_not_served_under_its_least_amount` |
+| One lender voids every tender with the whole sum at rate zero and a least amount out of reach | An offer that is not served takes the place of nobody | `test_an_offer_that_is_not_served_blocks_nobody` |
+| The same trick, by friends of the fund, to measure the rate of a lender whose least amount is out of reach | Same | `test_friends_cannot_measure_a_rate_without_borrowing` |
+| The fund chooses its headroom, and a friend offers around a lender: "covered" or not says who was served, so the rate is found without borrowing | What must be covered is the whole sum at the limit rate, whoever is served | `test_the_answer_does_not_depend_on_who_is_served` |
+| The fund replaces the tender by one with a far due date while an offer is on its way | The offer names its tender | `test_an_offer_does_not_land_in_another_tender` |
+| The fund postpones an old loan with a tender for nothing | The lender must accept the new date in the call | `test_an_old_loan_is_not_postponed_without_a_clear_yes` |
+| A lender with a low maximum cancels the tender of the others | Only its own offer is left out | `test_a_low_maximum_only_leaves_out_its_own_offer` |
+| A loan or a vote slips in during the count | Both refused | `test_no_other_debt_during_the_count`, `test_no_vote_during_a_tender_and_no_tender_during_a_vote` |
+| Nobody finishes, or the token refuses one refund | Refunds open after one proof window, and one refusal blocks nobody | `test_if_nobody_finishes_everyone_gets_its_money_back`, `test_a_refused_refund_blocks_nobody` |
+| The result is guessed from the gas, the events or the dates | Same operations for everyone, whatever the result | `test_a_tender_looks_the_same_whatever_its_result`, `test_the_date_moves_for_everyone_and_only_later` |
+
+Attacks on an account that signs without sending, in [SignedAccount.t.sol](contracts/test/SignedAccount.t.sol).
+
+| Attack | Defence | Test |
+|---|---|---|
+| A stolen guard key lends, transfers, or changes the account | Three functions of one vault, nothing else | `test_a_guard_only_has_the_powers_it_was_given` |
+| An order of a guard is kept, and used when the same guard is chosen again | Choosing a guard again moves its number | `test_an_unused_order_dies_with_its_guard` |
+| Someone puts the key of a victim in its own account, for the victim to fund it | A new key signs that it joins | `test_a_key_must_agree_to_join` |
+| A false vault calls the account back | One order at a time | `test_a_false_vault_gains_nothing` |
+| A read permission is used elsewhere | Good for Zama's decryption requests only | `test_a_permission_is_good_for_zama_only` |
+| The carrier changes an order or gives too little gas | Every field is signed, the call gets the signed gas or nothing happens | `test_an_altered_order_is_refused`, `test_the_carrier_cannot_starve_an_order` |
+
 Attacks on a post-quantum account, in [PostQuantumAccount.t.sol](contracts/test/PostQuantumAccount.t.sol). A local node has no ML-DSA verifier, so these tests use a stand-in, which proves nothing about signatures. The lines marked 97 were also asked to the real verifier of BSC testnet by `npm run postquantum`.
 
 | Attack | Defence | Test |
@@ -97,6 +124,7 @@ Attacks on a post-quantum account, in [PostQuantumAccount.t.sol](contracts/test/
 - A missed payment becomes public when its lender asks for the answer, after the grace period. A partial sale then tells that one lender was late, that the others are covered, and whether the lot was sold. It does not tell the claim, the price or what was sold.
 - The lot of a partial sale is 1/8, 1/4 or 1/2 of every asset. Its invited bidders read the quantities, so they can guess what a vault that goes on holds. Each lender can invite itself.
 - Who calls `checkCoverage`, and when, is public. The routine checks of the server make one more check mean little, but a lender that checks outside that rhythm is seen. On the vault of a visitor, the server stops two hours after the last operation: a later check stands out, since only somebody who cares about that vault sends it. The answer itself stays private. A default for lack of coverage also needs an answer that is one grace period old: on such a vault, a first-rank lender has to send that check itself, then wait. A missed payment needs no check.
+- **Tender.** Who made an offer, when, and that a decision was made are public. A friend of the fund that is served entirely shows that the other lenders ask more: tender after tender, the fund learns that the lowest rate is above what its friend asked. To learn it exactly, it has to borrow from that lender. A lender served in part, that the fund tells the sum asked, knows what the cheaper offers took. Each lender is paid the rate it asked, so it has a reason to ask more than its true minimum. The fund can cancel again and again, and hold the money of the lenders for 7 days at most each time.
 - Friends of the fund among the lenders still weaken the anonymity of a refusal to an exception.
 - Any lender can invite itself as a bidder and then read the collateral, at default only.
 - Minting or wrapping tokens is public. Someone who wraps $50K and lends at once has told everyone. The demo and the story always wrap or mint the same round sums. The site wraps $200K, $1M, $10M or $100M, always more than the visitor needs, and stops there ([test](app/test/round.test.ts)). `npm run scan` looks for the amounts of the recorded story in every byte of its transactions and events.
@@ -122,6 +150,15 @@ Attacks on a post-quantum account, in [PostQuantumAccount.t.sol](contracts/test/
 - The route that gives test gas holds its own test key. The proof of work slows down someone who wants to empty it, and does not stop them. The server refills it, with a daily limit. Beyond it, passkey accounts wait for the next day, and the rest of the demo goes on.
 - The three test lenders of a practice vote are played by the page, with keys from the same passkey. They only show how a vote works: a real vote needs independent lenders.
 - The fund and lender accounts of one passkey receive gas from the same address, close in time.
+
+**Accounts that sign without sending**
+
+- Every key has full power: each one more is a backup and one more door. A thief of one key can remove the others.
+- A key removed from one account can still open another account of the same first key, if that one does not exist yet. Do not send money to an account that is not open if its key was lost.
+- A guard that signed orders far in advance could use one if it is chosen again.
+- A guard key can ask for a verdict too early, or start a sale that a shortfall or a missed payment already allows, if its owner gave it that function.
+- The contract does not check for which site a passkey signed. The browser does.
+- A wallet can contact its own servers when it opens or shows a signature.
 
 ### Post-quantum accounts
 
