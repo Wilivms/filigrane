@@ -8,7 +8,7 @@ import { follow } from "./clock"; // then this: it gives the page the time of th
 import { isRefusal, relayerSaid, tryRival } from "./refusal";
 import { insist, toBoth } from "./send";
 import { MINT_MAX, roundAsset, roundCash } from "./round";
-import type { Account as PostQuantum } from "./postquantum"; // loaded only if someone chooses it
+import type { Account as ByOrder, Order } from "./account"; // loaded only if someone chooses it
 import { forgetGuest, guestAccounts, guestIsPostQuantum, hasGuest, keepKind, passkeyAccounts } from "./passkey";
 import { ZamaSDK } from "@zama-fhe/sdk";
 import { bscTestnet as zamaBscTestnet, hardhat as zamaLocal } from "@zama-fhe/sdk/chains";
@@ -91,8 +91,8 @@ interface Session {
   /** Contracts whose amounts this reader may decrypt. */
   may: Map<Address, Promise<boolean>>;
   signer: LocalAccount | Address;
-  /** A post-quantum account: `address` obeys only the key in here, and `signer` carries its orders and pays the gas. */
-  pq?: PostQuantum;
+  /** An account that signs without sending: `address` obeys only the key in here, and `signer` carries its orders and pays the gas. */
+  orders?: ByOrder;
   /** The creation of this account, while it is on its way. */
   hello?: Promise<unknown>;
   wallet: ReturnType<typeof createWalletClient>;
@@ -171,7 +171,7 @@ async function viewAs(who: Role | Address | null) {
   } else if (who.startsWith("0x")) {
     if (!/^0x[0-9a-fA-F]{40}$/.test(who)) throw new Error("Enter an address.");
     if (!before) throw new Error("Sign in first, with the account that received the access.");
-    if (before.pq) throw new Error("A post-quantum account cannot open a shared account yet. Use an ordinary test account for this.");
+    if (before.orders) throw new Error("A post-quantum account cannot open a shared account yet. Use an ordinary test account for this.");
     const next = open(before.signer, getAddress(who));
     const may = await mayRead(next, factory.cash).catch(() => { throw new Error("The access could not be checked. Try again in a minute."); });
     if (!may) throw new Error("This account did not give you access, or the access has ended.");
@@ -213,12 +213,12 @@ type Made = ReturnType<typeof guestAccounts>;
 const passkey = async (create: boolean, seat: "lender" | "fund", pq = false) => { const made = await passkeyAccounts(create), next = pq ? await postQuantum(made) : {}; guest = false; enter({ ...made, ...next }, seat); };
 /** The two seats of a visitor, held by post-quantum accounts. Their library is loaded here, so that nobody else waits for it. */
 async function postQuantum(made: Made) {
-  const { Account, keyFrom, standIn } = await import("./postquantum");
+  const [{ Account }, { KIND, keyFrom }] = await Promise.all([import("./account"), import("./postquantum")]);
   const zama = local ? zamaLocalStack : zamaBscTestnet, now = () => Math.floor((globalThis as any).chainNow() / 1000);
   const network = { client: client as any, zama, ...config.accounts!, now };
   const seat = async (name: "lender" | "fund"): Promise<Session> => {
-    const { seed, carrier } = made.postQuantum(name), key = keyFrom(seed), pq = await Account.open(network, local ? standIn(key) : key);
-    return { ...open(carrier), address: getAddress(pq.address), pq };
+    const { seed, carrier } = made.postQuantum(name), orders = await Account.open(network, KIND, keyFrom(seed, local));
+    return { ...open(carrier), address: getAddress(orders.address), orders };
   };
   const [lender, fund] = await Promise.all([seat("lender"), seat("fund")]);
   return { lender, fund };
@@ -269,20 +269,18 @@ function gasPrice() {
   return price.value;
 }
 
-/** Creates a post-quantum account with an order that does nothing. After a failure, a minute goes by before the next try. */
+/** Creates an account that signs with an order that does nothing. After a failure, a minute goes by before the next try. */
 function create(s: Session) {
-  const made = inLine(s, async () => { if (!(await s.pq!.exists())) await carry(s, await s.pq!.hello()); });
+  const made = inLine(s, async () => { if (!(await s.orders!.exists())) await carry(s, await s.orders!.hello()); });
   made.catch(() => setTimeout(() => (s.hello = undefined), 60_000));
   return made;
 }
-/** The same values, with permits that the key of the account signs: one for each contract. */
-async function readAsPostQuantum(s: Session, list: { handle: string; contract: Address }[]) {
+/** The same values, with a permit that the key of the account signs. */
+async function readByOrder(s: Session, list: { handle: string; contract: Address }[]) {
   // An offer can be waiting for a lender that has never acted: its account is created first, or nothing could be read.
-  if (!(await s.pq!.exists())) await (s.hello ??= create(s));
-  await Promise.all([...new Set(list.map((i) => i.contract))].map(async (contract) => {
-    const handles = list.filter((i) => i.contract === contract).map((i) => i.handle as Hex), values = await s.pq!.reader.read(contract, handles);
-    handles.forEach((h, n) => s.clear.set(h, values[n]!));
-  }));
+  if (!(await s.orders!.exists())) await (s.hello ??= create(s));
+  const values = await s.orders!.reader.read(list.map((i) => ({ contract: i.contract, handle: i.handle as Hex })));
+  list.forEach((i, n) => s.clear.set(i.handle, values[n]!));
 }
 const tries = new Map<string, number>();
 /** Decrypts what this account may read. A handle it may not read stays null. A failure is remembered, to be shown. */
@@ -298,7 +296,7 @@ async function decrypt(items: { handle: string; contract: Address }[], s = sessi
   if (!wanted.length) return void (s.failed = unsure);
   const ask = async (list: typeof wanted) => {
     const asked = list.map((i) => ({ encryptedValue: i.handle as Hex, contractAddress: i.contract }));
-    if (s.pq) return void (await readAsPostQuantum(s, list));
+    if (s.orders) return void (await readByOrder(s, list));
     const values = s.reader ? await s.sdk.decryption.delegatedDecryptValues(asked, s.address, { waitForPropagation: false }) : await s.sdk.decryption.decryptValues(asked);
     for (const i of list) s.clear.set(i.handle, BigInt(values[i.handle as Hex] as bigint | boolean));
   };
@@ -577,27 +575,27 @@ async function submit(s: Session, send: (nonce: { nonce?: number }) => Promise<H
     return hash;
   }, /insufficient funds|exceeds the balance|nonce too low|lower than the current nonce/i);
 }
-/** The same call, as an order signed by a post-quantum account. The next one waits until this one is confirmed: orders are numbered. */
+/** The same call, as an order that the key of the account signs. The next one waits until this one is confirmed: orders are numbered. */
 const order = (s: Session, address: Address, abi: Abi, functionName: string, args: unknown[]) => inLine(s, async () => {
   const call = { address, abi, functionName, args };
   const gas = (await steady(() => client.estimateContractGas({ ...call, account: s.address } as never), /revert/i)) * 12n / 10n;
-  return carry(s, await s.pq!.order(address, encodeFunctionData(call), gas));
+  return carry(s, await s.orders!.order(address, encodeFunctionData(call), gas));
 });
-async function carry(s: Session, signed: Awaited<ReturnType<PostQuantum["order"]>>) {
-  const carried = s.pq!.carry(signed);
+async function carry(s: Session, signed: Order) {
+  const carried = await s.orders!.carry(signed);
   await fuel((carried.gas * (await gasPrice()) * 11n) / 10n, s);
   let failure: unknown = new Error("The transaction failed onchain. Nothing moved.");
   let receipt = await submit(s, (nonce) => s.wallet.sendTransaction({ ...carried, account: s.signer, chain, ...nonce } as never)).then(((hash) => mined(hash))).catch((error) => { failure = error; return null; });
   // Anyone can bring an order. If someone was faster, it was carried out all the same.
-  if (receipt?.status !== "success") receipt = await s.pq!.landed(signed).catch(() => null);
+  if (receipt?.status !== "success") receipt = await s.orders!.landed(signed).catch(() => null);
   if (!receipt) throw failure;
-  s.pq!.done(signed);
+  s.orders!.done(signed);
   return receipt;
 }
 const LOOKING = "You are only looking. Open a test account to act.";
 async function transact(address: Address, abi: Abi, functionName: string, args: unknown[], s = session!, { value = 0n, quick = false } = {}) {
   if (s.reader) throw new Error(LOOKING);
-  if (s.pq) return order(s, address, abi, functionName, args);
+  if (s.orders) return order(s, address, abi, functionName, args);
   const request = { address, abi, functionName, args, value, account: s.signer } as never;
   const hash = await inLine(s, async () => {
     // A lender paid by the account in use has just enough for its loan. The others keep a larger margin.
@@ -914,7 +912,7 @@ const lent = (who: Rival) => part(`loan ${who}`, () => operation("Lend", who, `L
 /** Starts what the next steps need. A failure here is not shown: the step that needs it tries again, and says what went wrong. */
 const prepareLenders = (...who: Rival[]) => { for (const w of who) if (!already("Lend", w)) for (const work of [offered(w), sealedBy(w), operator(`operator ${w}`, cast()[w], factory.cash)]) work.catch(() => {}); };
 const story = {
-  start() { if (!guest || !keys || keys.fund.pq) { guest = true; keepKind(false); traces = []; found = null; unsure = hasGuest(); enter(guestAccounts(), "fund"); } else if (!same(account, keys.fund.address)) use(keys.fund); },
+  start() { if (!guest || !keys || keys.fund.orders) { guest = true; keepKind(false); traces = []; found = null; unsure = hasGuest(); enter(guestAccounts(), "fund"); } else if (!same(account, keys.fund.address)) use(keys.fund); },
   plan: PLAN,
   /** What the public saw of this story, in order. `onsee` is called at each new line. */
   traces: () => traces, onsee: null as (() => void) | null,
@@ -961,7 +959,7 @@ const story = {
   },
   /** What one of the three can read in the vault. Amounts in thousands of dollars, null if this account cannot read them. */
   async see(who: Cast) {
-    if (keys?.fund.pq) story.start(); // the story has its own accounts, ordinary ones
+    if (keys?.fund.orders) story.start(); // the story has its own accounts, ordinary ones
     const s = cast()[who], v = await current(), rows = { collateral: v.raw.books[0][0] as string, lenderA: claimOf(v, "lenderA"), lenderB: claimOf(v, "lenderB") };
     const may = (k: string) => who === "fund" || k === who, handles = Object.entries(rows).filter(([k, h]) => h && may(k)).map(([, h]) => h!);
     await decrypt(handles.map((handle) => ({ handle, contract: v.id })), s);
@@ -971,7 +969,7 @@ const story = {
   },
   /** One lender really asks the network for the loan of the other. */
   async pry(who: Rival) {
-    if (keys?.fund.pq) story.start();
+    if (keys?.fund.orders) story.start();
     const s = cast()[who], v = await current(), mine = claimOf(v, who) as Hex, other = claimOf(v, who === "lenderA" ? "lenderB" : "lenderA") as Hex;
     const ask = (h: Hex) => open(s.signer).sdk.decryption.decryptValues([{ encryptedValue: h, contractAddress: v.id }]);
     return tryRival(async () => (await ask(mine))[mine] as bigint, async () => { await ask(other); return { said: null }; });
@@ -992,7 +990,7 @@ const api: any = {
   /** Accounts of this tab, without a passkey or a wallet. */
   guest: () => (guest && !!keys) || (!account && hasGuest()), async enterGuest(seat: "lender" | "fund", pq = false) { const made = guestAccounts(), next = pq ? await postQuantum(made) : {}; guest = true; keepKind(pq); enter({ ...made, ...next }, seat); }, story,
   /** Whether this chain has post-quantum accounts, and whether the account in use is one. */
-  postQuantum: () => !!config.accounts, isPostQuantum: () => !!keys?.fund.pq,
+  postQuantum: () => !!config.accounts, isPostQuantum: () => keys?.fund.orders?.kind.name.includes("Post-Quantum") ?? false,
   passkey,
   /** Changes the account in use. With a wallet, both seats are the same account. */
   play(seat: Seat) { if (viewing) return; if (!keys || seat === "public" || same(account, keys[seat].address)) return; use(keys[seat]); void fuel(1n).catch(() => {}); void reread().catch(() => {}); },
