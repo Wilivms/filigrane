@@ -81,19 +81,20 @@ What is left comes from chance: a random ciphertext has a few zero bytes more or
 
 ## A visitor
 
-Played three times on [the public site](https://filigrane-nu.vercel.app/#play) by new visitors who press each button at once, one of them at phone width:
+Played on 31 December 2026 by a new visitor who presses each button at once, on BSC testnet, from a local copy of the site, at phone width:
 
 | | Time |
 |---|---|
-| Pledge $100K | 13.8 to 14.7 s |
-| Lend $50K | 2.0 to 5.5 s |
-| Try to lend $40K | 2.9 to 6.4 s |
-| the three transactions are onchain | 22.1 to 23.1 s |
-| **the refusal is decrypted and shown** | **48.3, 48.5 and 60.1 s** |
+| The fund opens a vault, pledges and asks | 14.3 s |
+| You offer $40K | 9.0 s |
+| The contract chooses, lends and gives the rest back | 7.6 s |
+| **the loan is decrypted and shown, from the first press** | **57.6 s** |
 
-A step ends when its transaction is confirmed. The rest is the wait for Zama's network, which computes the new amount and then decrypts the answer. The page shows meanwhile what the public sees of the two loans, and never announces the refusal before it is decrypted.
+A step ends when its transaction is confirmed. The rest is the wait for Zama's network, which computes the new amounts and then decrypts the answer. The page shows meanwhile what the public sees, and never announces an answer before it is decrypted.
 
-The story costs 0.0014 tBNB. The site gives 0.0021 once, so that no step runs out of gas. One transaction brings all the test money, for 1.08 million gas.
+With the private connection on, the same three steps took 78, 61 and 21 s.
+
+The story uses about 17.6 million gas, 0.0017 tBNB, and gives 0.001 to the three lenders. The site gives 0.0032 once, so that no step runs out of gas.
 
 The server goes on after the visitor has left: it checks the coverage of the vault about once an hour, and stops two hours after its last operation ([why](OPERATIONS.md#money)). For a story played and left there, that is two checks, 0.00015 tBNB.
 
@@ -116,7 +117,7 @@ The extra cost does not depend on the action. The whole test suite, run once wit
 
 A refused loan stays close to an accepted one: [1,778,724](https://testnet.bscscan.com/tx/0x60b7612c31c022b6f6cdb4c7b0d771a071f7f5e35c7d404c99f3f61a68526d7c) and 1,806,633 gas. They did not start from the same state: one is the first loan of the vault. From the same state, the gas is the same to the unit, once the price of the call data is removed (`test_a_refused_loan_carried_by_an_order_costs_the_same_gas`).
 
-**The gift of the site covers it.** Played from the site on BSC testnet, opening a vault, pledging, two offers, one loan and one refused loan cost 0.0011 tBNB for the fund and 0.0006 for the lender. Each receives 0.0021, so the gift did not change.
+**The gift of the site covers it.** Played from the site on BSC testnet, opening a vault, pledging, two offers, one loan and one refused loan cost 0.0011 tBNB for the fund and 0.0006 for the lender. The site gives 0.0032.
 
 ## Deployment
 
