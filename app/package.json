@@ -20,7 +20,8 @@
     "test:accounts": "node test/accounts.mjs",
     "test:tender": "node test/tender.mjs",
     "test:leaks": "node test/leaks.mjs",
-    "test:cut": "node test/cut.mjs"
+    "test:cut": "node test/cut.mjs",
+    "test:blocked": "node test/blocked.mjs"
   },
   "dependencies": {
     "@fhevm/sdk": "0.13.9",
