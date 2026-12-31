@@ -208,7 +208,7 @@ The tunnel is counted apart on the first line, with the first contact of each se
 
 ${times("uses")}
 
-${failures.length ? `Failures. A step that is not in the table prepares the next ones, and is not timed. The measure stops waiting for a step after five minutes, but the page goes on:\n\n${failures.join("\n")}\n\nOn the demo vaults a vote is open for five minutes. One page that plays four lenders one after the other through Nym can be too late, and the vote then counts without the last ones. The standard vaults leave a full day.` : "No use failed."}
+${failures.length ? `Failures. A step that is not in the table prepares the next ones, and is not timed. The measure stops waiting for a step after five minutes, but the page goes on:\n\n${failures.join("\n")}\n\nOn the demo vaults a vote is open for five minutes. One page that plays four lenders one after the other through Nym can be too late, and a lender who did not vote counts as a no. The standard vaults leave a full day.` : "No use failed."}
 
 ### Requests that the page counted
 
