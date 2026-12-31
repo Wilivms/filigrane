@@ -70,12 +70,13 @@ On the demo vaults, a vote is open for five minutes: through Nym, one visitor wh
 
 Every connection, with its route and its reason: [docs/ROUTING-REPORT.md](docs/ROUTING-REPORT.md).
 
-## The five judging questions
+## The judging questions
 
 | | Answer | Where to check |
 |---|---|---|
 | **Use case** | Rival lenders share one collateral and compete for a loan without a middleman who reads every book. With public amounts, no lender would join | [The idea](#the-idea-in-2-minutes) |
 | **Confidentiality** | Amounts, rates, votes, bids and declarations stay encrypted. A refused loan looks like an accepted one: same status, same events, 140 gas apart on 1.68M. The amount does not change the gas either ([measured from zero to the largest](docs/COSTS.md#does-the-gas-tell-the-amount)) | [who can see what](#would-it-break-if-the-data-were-public), [a refused loan](https://testnet.bscscan.com/tx/0xa976ef5e9a75aa7d22d75595360e2954601e06317b98c16471280454193806cb) and [the same one accepted](https://testnet.bscscan.com/tx/0xcd827cd732a96e21328b6e9ead4b71a1a2c5888352333a1eafe25a7708a8854c) |
+| **Network privacy** | A passkey or a wallet always goes through Nym, and so does the guardian. Every direct connection that remains is listed with its reason | [routing report](docs/ROUTING-REPORT.md), [the guardian](docs/GUARDIAN.md) |
 | **End to end** | Tenders, loans, votes, late payments, sealed sales and payouts, all from the site | [the story onchain](#proof-that-it-runs), [every feature](docs/FEATURES.md) |
 | **Experience** | A first loan without wallet, account or gas. Amounts are typed and read in dollars | [Play the story](https://filigrane-nu.vercel.app/#play) |
 | **Mainnet readiness** | 274 contract tests, each known attack has one, random sequences checked against a plain copy of the rules, measured limits | [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md), [path to mainnet](#path-to-mainnet) |
@@ -107,6 +108,10 @@ Yes. Lenders would see each other's book and rates, and traders could target the
 - **For the long term:** a chain keeps everything, and an account keeps the right to decrypt its old amounts. A lender or a fund can hold that right with an ML-DSA-65 key instead of an ordinary one, checked by BNB Chain at `0x71` ([a loan read that way](https://testnet.bscscan.com/tx/0x0fbcfa87e04e7e2af760eb19fcf0b05cb1b918ac61929a1d9e5840aadeef45ec), [limits](SECURITY.md#post-quantum-accounts)).
 
 **Built with Zama:** ERC-7984 confidential tokens, `FHE.select` for all-or-nothing loans and for the order of the offers, `FHE.mulDiv` for encrypted fees and payouts, per-user decryption, ERC-1271 permissions for contract accounts, and KMS-verified public results.
+
+**Built with BNB Chain:** the P-256 precompile at `0x100` checks passkeys and the ML-DSA-65 one at `0x71` checks post-quantum keys, so no server vouches for a signature. Prices come from Chainlink on BNB Smart Chain. Accounts that only sign let any address carry an order and pay its gas.
+
+**Built with Nym:** `mix-fetch` carries every request of the page and of the guardian, and a content security policy on the page and a connection filter in Node refuse what would go around it.
 
 ## What it does not solve
 
