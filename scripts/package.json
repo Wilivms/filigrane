@@ -13,6 +13,8 @@
     "export": "tsx src/export.ts",
     "crank": "tsx src/crank.ts",
     "keep": "tsx src/keep.ts",
+    "guardian": "tsx src/guardian/main.ts",
+    "guardian:proof": "tsx src/guardian-proof.ts",
     "story": "tsx src/story.ts",
     "seed": "tsx src/seed.ts",
     "fees": "tsx src/fees.ts",
@@ -34,6 +36,7 @@
   "dependencies": {
     "@fhevm/sdk": "0.13.9",
     "@noble/post-quantum": "0.8.1",
+    "@nymproject/mix-fetch": "3.1.2",
     "@zama-fhe/sdk": "3.10.0",
     "viem": "2.58.15"
   },
