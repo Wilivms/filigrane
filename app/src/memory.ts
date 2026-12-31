@@ -31,23 +31,30 @@ async function key(): Promise<CryptoKey> {
 }
 const at = (account: string) => `values ${account.toLowerCase()}`;
 
+async function read(name: string): Promise<string | null> {
+  try {
+    const kept = (await done((await store("readonly")).get(name))) as { iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer } | undefined;
+    return kept ? new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: kept.iv, additionalData: new TextEncoder().encode(name) }, await key(), kept.data)) : null;
+  } catch { return null; }
+}
+/** False if the browser keeps nothing, as in some private windows. */
+async function write(name: string, text: string): Promise<boolean> {
+  try {
+    const iv = crypto.getRandomValues(new Uint8Array(12)), data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(name) }, await key(), new TextEncoder().encode(text));
+    await done((await store("readwrite")).put({ iv, data }, name));
+    return true;
+  } catch { return false; }
+}
+
 /** The amounts that this account has read here. Empty if there are none, or if the browser keeps nothing. */
 export async function recall(account: string): Promise<Map<string, bigint>> {
-  try {
-    const kept = (await done((await store("readonly")).get(at(account)))) as { iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer } | undefined;
-    if (!kept) return new Map();
-    const text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: kept.iv, additionalData: new TextEncoder().encode(at(account)) }, await key(), kept.data));
-    return new Map((JSON.parse(text) as [string, string][]).map(([h, v]) => [h, BigInt(v)]));
-  } catch { return new Map(); }
+  return new Map((JSON.parse((await read(at(account))) ?? "[]") as [string, string][]).map(([h, v]) => [h, BigInt(v)]));
 }
 /** Keeps the last amounts read. The oldest ones belong to handles that the vaults no longer use. */
-export async function keep(account: string, values: Map<string, bigint>, most = 2_000) {
-  try {
-    const text = JSON.stringify([...values].slice(-most).map(([h, v]) => [h, String(v)])), iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(at(account)) }, await key(), new TextEncoder().encode(text));
-    await done((await store("readwrite")).put({ iv, data }, at(account)));
-  } catch { /* the browser keeps nothing: the amounts are read again next time */ }
-}
+export const keep = (account: string, values: Map<string, bigint>, most = 2_000) => write(at(account), JSON.stringify([...values].slice(-most).map(([h, v]) => [h, String(v)])));
+/** The pairing codes of the guardians of an account, by vault. They open its news, so they are kept like its amounts. */
+export async function pairings(account: string): Promise<Record<string, string>> { const text = await read(`letters ${account.toLowerCase()}`); return text ? JSON.parse(text) : {}; }
+export const keepPairings = (account: string, all: Record<string, string>) => write(`letters ${account.toLowerCase()}`, JSON.stringify(all));
 export async function forget(accounts: string[]) {
-  try { for (const a of accounts) await done((await store("readwrite")).delete(at(a))); } catch { /* nothing was kept */ }
+  try { for (const a of accounts) for (const name of [at(a), `letters ${a.toLowerCase()}`]) await done((await store("readwrite")).delete(name)); } catch { /* nothing was kept */ }
 }

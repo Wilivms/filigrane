@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Filigrane</title>
-<meta name="description" content="Rival lenders share one encrypted vault and compete for loans in secret. Zama hides how much, Nym hides who asks.">
+<meta name="description" content="Rival lenders share one encrypted vault and compete for loans in secret. Zama hides how much, Nym hides where the questions come from.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312502f'/%3E%3Ctext x='16' y='24' font-family='Georgia,serif' font-weight='700' font-size='23' text-anchor='middle' fill='%23f1fbee'%3EF%3C/text%3E%3C/svg%3E">
 <meta name="claude:search" content="Working front end prototype of Filigrane, a lending app where rival lenders share one encrypted collateral vault. A green engraved 3D banknote with a faceless hooded portrait travels through the home story and five app pages: Lend, Borrow, Positions, Auctions and Activity. Switch account to lend, withdraw, vote, bid or repay with sample amounts. DeFi private credit, banknote style.">
 <link rel="preload" as="fetch" crossorigin href="img/front.webp"><link rel="preload" as="fetch" crossorigin href="img/back.webp">
@@ -69,7 +69,7 @@ dialog h2{font-size:clamp(27px,7vw,32px);line-height:1.05;margin-bottom:10px;pad
 </style>
 <style>@media(min-width:941px) and (max-height:760px){.hero .txt{padding-top:88px}.hero h1{font-size:34px;margin-bottom:10px}.hero .sub{font-size:16px;margin-bottom:16px}.who li.w,.who .q{display:none}.who{padding-top:10px}.who li{min-height:40px}.hero .slot{bottom:calc(var(--ch)*1.9)}}@media(min-width:941px) and (max-width:1240px){#tabs a,#seat button{padding-inline:9px}header{gap:8px}}@media(min-width:941px) and (max-width:1010px){#tabs a,#seat button{padding-inline:6px;font-size:15px}}</style>
 <div class="pg" id="home">
-<section class="hero"><div class="txt calm"><h1>Rival lenders share one vault. None can read another's loan.</h1><p class="sub"><span class="w">A fund asks for money in secret. Lenders answer with secret rates, and the lowest are served first. </span><b>Zama hides how much. Nym hides who asks.</b></p><div class="peek"></div>
+<section class="hero"><div class="txt calm"><h1>Rival lenders share one vault. None can read another's loan.</h1><p class="sub"><span class="w">A fund asks for money in secret. Lenders answer with secret rates, and the lowest are served first. </span><b>Zama hides how much. Nym hides where the questions come from.</b></p><div class="peek"></div>
 <div class="pap who"><p class="q">Who is looking?</p><div class="seg" id="views" role="group" aria-label="Who is looking"><button aria-pressed="true">Anyone</button><button>Lender A</button><button>The fund</button><i></i></div><ul id="wl"></ul><p class="wn m" id="wn" aria-live="polite"></p><a class="btn" href="#play">Play the story, no wallet needed</a></div></div><div class="slot"></div></section>
 <section class="fall" id="fall"><div class="hd calm"><h2 id="fh">If prices crash, who gets paid?</h2><p id="fp"></p></div><ul class="calm2" id="fl"></ul></section>
 <section class="go"><div class="txt calm"><h2>Take a seat at the vault</h2><div class="row"><a class="btn gold" href="#play">Play the story</a><a class="btn two" href="#lend">Lend</a><a class="btn two" href="#borrow">Borrow</a></div></div><div class="slot"></div><div class="ft calm"><span id="cnt"></span><a href="https://github.com/Wilivms/filigrane">Code</a></div></section>

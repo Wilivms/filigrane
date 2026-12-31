@@ -5,11 +5,13 @@
  */
 import { packedCall } from "./pack";
 import { encryptWorker, net, open as openPrivate, record, servers } from "./net"; // first: it replaces the fetch of the page
-import { follow } from "./clock"; // then this: it gives the page the time of the chain
+import { follow, realNow } from "./clock"; // then this: it gives the page the time of the chain
 import { isRefusal, relayerSaid, tryRival } from "./refusal";
 import { insist, toBoth } from "./send";
 import { GROUP, Snapshot } from "./snapshot";
-import { forget, keep, known, recall } from "./memory";
+import { forget, keep, known, recall, pairings, keepPairings } from "./memory";
+import { openMailbox, type Mailbox } from "./letters";
+import { readPairing } from "./letter";
 import { MINT_MAX, roundAsset, roundCash } from "./round";
 import type { Account as ByOrder, Key, Order } from "./account"; // loaded only if someone chooses it
 import { accountsOf, deviceAccounts, forgetGuest, guestAccounts, guestIsPostQuantum, hasGuest, keepKind, newAccounts, signIn } from "./passkey";
@@ -153,6 +155,7 @@ function open(signer: LocalAccount | Address, as?: Address): Session {
 }
 
 function use(next: Session | null) {
+  if (!same(next?.address ?? null, account)) closeMail();
   session = next;
   account = next?.address ?? null;
   clear = next?.clear ?? new Map();
@@ -407,6 +410,24 @@ async function decrypt(items: { handle: string; contract: Address }[], s = sessi
   }
   s.failed = unsure || wanted.some((i) => !s.clear.has(i.handle) && !tries.has(i.handle));
 }
+/** The letters of the guardians of this account, by vault. They come through the mixnet only, so with the private connection only. */
+const mail = new Map<string, Mailbox>();
+const closeMail = () => { for (const box of mail.values()) box.close(); mail.clear(); };
+async function openMail() {
+  const s = session;
+  if (!net.on || !s || guest || s.reader) return;
+  for (const [vault, code] of Object.entries(await pairings(s.address))) {
+    if (s !== session || mail.has(vault)) continue;
+    mail.set(vault, openMailbox(readPairing(code), (news) => {
+      if (s !== session || !same(news.account, s.address) || !same(news.vault, vault)) return;
+      // The guardian has already read these amounts for its owner. The next reading of the page finds them here and asks nobody:
+      // it is not made now, or the node would see when the letters come.
+      for (const [handle, value] of news.values) if (/^0x[0-9a-f]{64}$/i.test(handle)) s.clear.set(handle as Hex, BigInt(value));
+      if (s.clear.size !== s.kept) { void keep(s.address, s.clear); s.kept = s.clear.size; }
+      api.onchange?.();
+    }));
+  }
+}
 /**
  * What the page decrypts by itself. Zama's relayer sees which account asks, and when: an account that asks just after prices fell
  * says that it worries. So, with the private connection, an account that has read its amounts here before asks nothing on its own.
@@ -644,7 +665,8 @@ async function arrange(at: Session | null, look: ReturnType<typeof from> = read)
     const [, endsAt, , , , owed, paid, surplus] = settled.raw.sale;
     db.past = { v: settled.id, at: endsAt * 1000, total: dollars(paid[0] + paid[1] + paid[2] + surplus), rows: [["First rank", dollars(paid[0]), dollars(owed[0])], ["Reserve", dollars(paid[1]), dollars(owed[1])], ["Second rank", dollars(paid[2]), dollars(owed[2])], ["The fund", dollars(surplus), null]] };
   }
-  const next = JSON.stringify([account, api.partial, db]);
+  void openMail().catch(() => {});
+  const next = JSON.stringify([account, api.partial, db, [...mail].map(([v, box]) => [v, box.reader.state(realNow() / 1_000)])]); // a silence has to show too
   if (next !== seen) {
     seen = next;
     api.loaded = true;
@@ -1413,9 +1435,11 @@ const api: any = {
   watched: () => config.guardian ?? null,
   canGuard: () => !!session?.orders && !api.isPostQuantum(),
   /** What this browser wrote about the guardian of a vault, if the chain still agrees. */
-  async guardian(vault: string) {
-    const kept = readGuards()[`${account}/${vault}`.toLowerCase()] as { reader: Address; guard?: Address } | undefined;
+  async guardian(vault: string, sure = false) {
+    const kept = readGuards()[`${account}/${vault}`.toLowerCase()] as { reader: Address; guard?: Address; until?: number } | undefined;
     if (!kept || !session || session.reader) return null;
+    // Asking the chain names the account, and somebody who worries opens this panel. What this browser wrote is enough to show it.
+    if (net.on && !sure && kept.until) return kept.until > Date.now() ? { ...kept, until: kept.until, acts: !!kept.guard } : null;
     const until = Number(await session.sdk.delegations.getExpiry({ contractAddress: vault as Address, delegatorAddress: account!, delegateAddress: kept.reader }));
     const acts = kept.guard && api.canGuard() ? ((await read<any>(session.address, (await import("./signed")).kind(0n).abi, "guardOf", [kept.guard])) as { vault: Address; until: number }) : null;
     return until * 1000 > Date.now() ? { ...kept, until: until * 1000, acts: !!acts && same(acts.vault, vault) && Number(acts.until) * 1000 > Date.now() } : null;
@@ -1426,11 +1450,31 @@ const api: any = {
     step("Giving the reading key");
     await transact(aclAddress(), aclAbi, "delegateForUserDecryption", [read, vault, BigInt(until)]);
     if (api.canGuard()) { step("Giving the guard key"); await transact(session!.address, (await import("./signed")).kind(0n).abi, "setGuard", [act, vault, until, ALL_POWERS]); }
-    keepGuards({ ...readGuards(), [`${account}/${vault}`.toLowerCase()]: { reader: read, ...(api.canGuard() ? { guard: act } : {}) } });
+    keepGuards({ ...readGuards(), [`${account}/${vault}`.toLowerCase()]: { reader: read, until: until * 1000, ...(api.canGuard() ? { guard: act } : {}) } });
     return 1;
   },
+  /** The letters of the guardian of a vault: null if it is not paired. `heard` and the events are in seconds ago. `canPair`: letters need the private connection. */
+  letters(vault: string) {
+    const box = mail.get(vault.toLowerCase()), now = realNow() / 1_000, news = box?.reader.news;
+    return box ? { state: box.reader.state(now), heard: box.reader.heardAt ? now - box.reader.heardAt : null, refused: box.reader.refused, error: box.error, news: news && { ...news, events: news.events.map(([at, text]) => [now - at, text]) } } : null;
+  },
+  canPair: () => net.on && !!session && !guest && !session.reader,
+  async pair(vault: string, code: string) {
+    if (!session) throw new Error("Open an account first.");
+    readPairing(code);
+    if (!(await keepPairings(session.address, { ...(await pairings(session.address)), [vault.toLowerCase()]: code.trim() }))) throw new Error("This browser keeps nothing, so it would forget the pairing at once.");
+    mail.get(vault.toLowerCase())?.close(); mail.delete(vault.toLowerCase());
+    await openMail();
+    return 1;
+  },
+  async unpair(vault: string) {
+    if (!session) return;
+    const { [vault.toLowerCase()]: _gone, ...rest } = await pairings(session.address);
+    await keepPairings(session.address, rest);
+    mail.get(vault.toLowerCase())?.close(); mail.delete(vault.toLowerCase());
+  },
   async unprotect(vault: string, step: Step) {
-    const now = await api.guardian(vault);
+    const now = await api.guardian(vault, true);
     if (now?.acts) { step("Removing the guard key"); await transact(session!.address, (await import("./signed")).kind(0n).abi, "removeGuard", [now.guard]); }
     if (now) { step("Removing the reading key"); await transact(aclAddress(), aclAbi, "revokeDelegationForUserDecryption", [now.reader, vault]); }
     const { [`${account}/${vault}`.toLowerCase()]: _gone, ...rest } = readGuards();

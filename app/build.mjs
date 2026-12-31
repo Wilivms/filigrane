@@ -66,6 +66,9 @@ if (chainId === "97")
   } catch (error) { console.warn("Zama key files not copied:", error.message); }
 mkdirSync(`${root}dist/zama`, { recursive: true });
 writeFileSync(`${root}dist/zama/files.json`, JSON.stringify(files));
+// The client that receives the letters of the guardian. It loads its own binary from the site.
+cpSync(`${root}node_modules/@nymproject/nym-client-wasm/nym_client_wasm_bg.wasm`, `${root}dist/lib/nym_client_wasm_bg.wasm`);
+await build({ entryPoints: { "letters.worker": `${root}src/letters.worker.ts` }, outdir: `${root}dist`, bundle: true, format: "esm", target: "es2022", minify: true, logLevel: "warning" });
 await build({ entryPoints: { encrypt: `${root}src/encrypt.ts` }, outdir: `${root}dist`, bundle: true, format: "esm", target: "es2022", minify: true, external: ["node:url"], logLevel: "warning" });
 /** Zama's SDK dates its permits with the clock of the visitor. It gets the time of the chain instead, see src/clock.ts. */
 let clocks = 0, changes = 0;
