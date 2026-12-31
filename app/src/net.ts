@@ -6,6 +6,7 @@
  * Import this file before anything that makes requests.
  */
 import { pulse, TICK } from "./alive";
+import { patient } from "./late";
 export const PRIVATE_KEY = "filigrane.private";
 const RETRY_KEY = "filigrane.private.tries";
 const SITE = "https://filigrane-nu.vercel.app";
@@ -90,18 +91,22 @@ async function count(host: string, route: Flow["route"], run: () => Promise<Resp
 /** A browser asks for compressed answers by itself. Through the mixnet the page has to do it. */
 const unzipped = (r: Response) => (r.headers.get("content-encoding") === "gzip" && r.body ? new Response(r.body.pipeThrough(new DecompressionStream("gzip")), { status: r.status, statusText: r.statusText, headers: [...r.headers].filter(([k]) => !/^content-(encoding|length)$/i.test(k)) }) : r);
 
-export async function routed(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+/** The door, with patience for a node that is a block late. */
+export const routed = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => patient(() => through(input, init), init?.body);
+async function through(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : String(input), location.href);
   if (!/^https?:$/.test(url.protocol)) return native(input, init);
   const ours = url.origin === location.origin;
   if (ours && !url.pathname.startsWith("/api/")) return native(input, init);
-  if (!net.on) return count(url.host, "direct", () => native(input, init), init);
+  // The page and the node are on this very computer: there is no server to hide from, and the mixnet could not reach them.
+  const local = [url, location].every((x) => /^(localhost|127\.0\.0\.1)$/.test(x.hostname)) && !ours;
+  if (!net.on || local) return count(url.host, net.on ? "here" : "direct", () => native(input, init), init);
   const copy = kept[url.href];
   if (copy) return count("Zama key files, copied on this site", "here", () => native(copy));
-  const through = await open();
+  const tunnel = await open();
   await contacts.get(url.host)?.catch(() => {}); // a request that joins a contact in progress is faster than a second one
   const to = ours && /^(localhost|127\.)/.test(url.hostname) ? SITE + url.pathname : url.href; // a copy of the site on the visitor's computer has no server
-  return count(ours ? "This site, to get test gas" : url.host, "nym", async () => unzipped(await through(input instanceof Request ? input : to, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers ?? (input instanceof Request ? input.headers : {}))), "accept-encoding": "gzip" } })), init);
+  return count(ours ? "This site, to get test gas" : url.host, "nym", async () => unzipped(await tunnel(input instanceof Request ? input : to, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers ?? (input instanceof Request ? input.headers : {}))), "accept-encoding": "gzip" } })), init);
 }
 window.fetch = async (input, init) => {
   for (const list of taps) if (typeof init?.body === "string") list.push({ url: String(input instanceof Request ? input.url : input), init });
