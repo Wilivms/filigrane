@@ -7,6 +7,7 @@
  */
 export const PRIVATE_KEY = "filigrane.private";
 const RETRY_KEY = "filigrane.private.tries";
+const SITE = "https://filigrane-nu.vercel.app";
 const native = window.fetch.bind(window);
 const stored = (area: "localStorage" | "sessionStorage", key: string) => { try { return window[area].getItem(key); } catch { return null; } };
 const store = (area: "localStorage" | "sessionStorage", key: string, value: string | null) => { try { if (value === null) window[area].removeItem(key); else window[area].setItem(key, value); } catch { /* private window: the choice lasts until the page is closed */ } };
@@ -18,11 +19,24 @@ export const net = {
   state: "off" as State,
   error: "",
   flows: new Map<string, Flow>(),
+  /** Every request that left, for the report of docs/ROUTING-REPORT.md. It stays in the page. */
+  log: [] as { at: number; host: string; route: Flow["route"]; what: string; sent: number; received: number; ms: number }[],
   onchange: null as (() => void) | null,
   /** The choice applies to the whole life of a page, so that no request can slip out in between. */
   toggle(on: boolean) { store("localStorage", PRIVATE_KEY, on ? "1" : null); store("sessionStorage", RETRY_KEY, null); location.reload(); },
 };
 const say = (state: State, error = "") => { net.state = state; net.error = error; net.onchange?.(); };
+
+/** The servers of this page, the most needed first. chain.ts names them before the first request, with a question that says nothing about the visitor. */
+export const servers: [url: string, question?: RequestInit][] = [];
+const contacts = new Map<string, Promise<unknown>>(), PATIENCE = 20_000;
+/** Contacts them all at once. Resolves with the first one's answer, which proves that the exit of the tunnel works: some do not. */
+async function contact(through: typeof fetch) {
+  for (const [url, question] of servers) { const { host } = new URL(url); contacts.set(host, count(host, "nym", () => through(url, question), question)); }
+  for (const c of contacts.values()) c.catch(() => {});
+  const late = new Promise<never>((_, no) => setTimeout(() => no(new Error("the exit of the tunnel does not answer")), PATIENCE));
+  if (servers[0]) await Promise.race([contacts.get(new URL(servers[0][0]).host), late]);
+}
 
 let tunnel: Promise<typeof fetch> | null = null;
 /** Opens the tunnel once per page. The library cannot open a second one, so another entry gateway needs a fresh page. */
@@ -32,6 +46,8 @@ export function open(): Promise<typeof fetch> {
     try {
       const nym = await import("@nymproject/mix-fetch");
       await nym.setupMixTunnel({ forceTls: true });
+      // The first contact with a server takes about ten seconds, the next ones about one: all are contacted now, in parallel.
+      await contact(nym.mixFetch as typeof fetch);
       store("sessionStorage", RETRY_KEY, null);
       say("ready");
       return nym.mixFetch as typeof fetch;
@@ -47,28 +63,38 @@ export function open(): Promise<typeof fetch> {
 /** Zama's public key files are the same for everyone. The build copies them next to the page, to spare the mixnet 5 MB. */
 const kept: Record<string, string> = await native("zama/files.json").then((r) => (r.ok ? r.json() : {}), () => ({}));
 
-async function count(host: string, route: Flow["route"], run: () => Promise<Response>) {
+const sizeOf = (body: unknown) => (typeof body === "string" ? body.length : body instanceof ArrayBuffer || ArrayBuffer.isView(body) ? body.byteLength : 0);
+async function count(host: string, route: Flow["route"], run: () => Promise<Response>, init?: RequestInit) {
   const key = `${host} ${route}`, flow = net.flows.get(key) ?? { host, route, count: 0, failed: 0, ms: [] }, from = performance.now();
   net.flows.set(key, flow);
   flow.count++;
+  const line = { at: Math.round(from), host, route, what: typeof init?.body === "string" ? [...new Set(init.body.match(/"eth_\w+"/g))].join(" ").replaceAll('"', "") : "", sent: sizeOf(init?.body), received: -1, ms: -1 };
+  if (net.log.push(line) > 2_000) net.log.shift();
   try {
     const response = await run();
+    line.ms = Math.round(performance.now() - from);
+    void response.clone().arrayBuffer().then((b) => { line.received = b.byteLength; }, () => {});
     flow.ms.push(performance.now() - from);
     if (flow.ms.length > 50) flow.ms.shift();
     return response;
   } catch (error) { flow.failed++; throw error; }
 }
 
+/** A browser asks for compressed answers by itself. Through the mixnet the page has to do it. */
+const unzipped = (r: Response) => (r.headers.get("content-encoding") === "gzip" && r.body ? new Response(r.body.pipeThrough(new DecompressionStream("gzip")), { status: r.status, statusText: r.statusText, headers: [...r.headers].filter(([k]) => !/^content-(encoding|length)$/i.test(k)) }) : r);
+
 export async function routed(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : String(input), location.href);
   if (!/^https?:$/.test(url.protocol)) return native(input, init);
   const ours = url.origin === location.origin;
   if (ours && !url.pathname.startsWith("/api/")) return native(input, init);
-  if (!net.on) return count(url.host, "direct", () => native(input, init));
+  if (!net.on) return count(url.host, "direct", () => native(input, init), init);
   const copy = kept[url.href];
   if (copy) return count("Zama key files, copied on this site", "here", () => native(copy));
   const through = await open();
-  return count(ours ? "This site, to get test gas" : url.host, "nym", () => through(input instanceof Request ? input : url.href, init));
+  await contacts.get(url.host)?.catch(() => {}); // a request that joins a contact in progress is faster than a second one
+  const to = ours && /^(localhost|127\.)/.test(url.hostname) ? SITE + url.pathname : url.href; // a copy of the site on the visitor's computer has no server
+  return count(ours ? "This site, to get test gas" : url.host, "nym", async () => unzipped(await through(input instanceof Request ? input : to, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers ?? (input instanceof Request ? input.headers : {}))), "accept-encoding": "gzip" } })), init);
 }
 window.fetch = async (input, init) => {
   for (const list of taps) if (typeof init?.body === "string") list.push({ url: String(input instanceof Request ? input.url : input), init });
@@ -98,3 +124,13 @@ export function encryptWorker(): Worker {
   worker.postMessage({ filigraneDoor: port2 }, [port2]);
   return worker;
 }
+
+/** With the private connection, the site is kept in this browser (public/sw.js), so opening it again does not contact its host. Without it, nothing is kept. */
+async function keepSite() {
+  if (!("serviceWorker" in navigator)) return;
+  if (net.on) return void (await navigator.serviceWorker.register("sw.js", { updateViaCache: "all" }));
+  for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+  for (const name of await caches.keys()) if (name.startsWith("filigrane-")) await caches.delete(name);
+}
+const soon = () => setTimeout(() => void keepSite().catch(() => { /* the site works without it */ }), 2_000);
+if (document.readyState === "complete") soon(); else addEventListener("load", soon);
