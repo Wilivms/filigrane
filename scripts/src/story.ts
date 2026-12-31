@@ -2,7 +2,7 @@
  * Runs the whole life of a vault with real transactions and checks every result: loans, an outside debt, a refusal,
  * an exception, a fall held by the reserve, then a silent alarm, a default, a sealed-bid sale and the payout by rank.
  * A second vault shows secret declarations of outside debt, one late loan that sells a part of the collateral and leaves
- * the rest alone, and another one paid during the grace period.
+ * the rest alone, and another one paid during the grace period. A third vault borrows by blind tender.
  *
  *   npm run story              on BSC testnet, with the addresses of deployments/97.json
  *   CHAIN_ID=31337 npm run story   on a local node
@@ -41,6 +41,7 @@ const secret = <T extends bigint[]>(what: string, ...amounts: T): T => (secrets.
 const FILE = path(`deployments/story-${chainId}.json`);
 /** The first chapter of the second half. */
 const LATE = "Outside debt, declared in secret";
+const TENDER = "Blind tender: three lenders answer in secret";
 let chapter = "";
 
 function note(step: string, by: string, hash: Hex, result?: string) {
@@ -404,7 +405,71 @@ async function late() {
   await vault.crankUntil(async () => !(await vault.get<Position>("position", [Rank.Senior, fourth.address])).admitted);
 }
 
-const only = process.argv[2]; // `default` or `late`, to run one half. `late` keeps what is recorded of the first one
+// ---------------------------------------------------------------- chapter 3
+
+async function tender() {
+  begin(TENDER);
+  const [first, second, third] = seniors as [Actor, Actor, Actor];
+  const lenders = [first, second, third];
+  const fund = await freshBorrower("third fund", []);
+  for (const actor of [fund, ...lenders]) await giveGas(actor);
+  const vault = await Vault.create("tender", fund);
+  const token = assets[0]!.token;
+  const held = 10n ** 8n;
+  await giveAsset(fund, token, held);
+  await approve(fund, token, vault.address);
+  await vault.operate(fund, "deposit asset 0", "deposit", [0], held, DONE);
+  const value = (held * (await vault.price(0))) / PRICE_UNIT;
+  for (const lender of lenders) {
+    await vault.send(fund, "admit a lender", "admitLender", [Rank.Senior, lender.address]);
+    await giveCash(lender, value);
+    await approve(lender, cash, vault.address);
+  }
+  type Round = { phase: number; closesAt: number; complete: boolean; lent: Handle };
+  const due = (await now()) + 30 * 86_400;
+  const open = async (asked: number, rate: bigint) => {
+    const sealed = await fund.encrypt(vault.address, ...secret("sum and highest rate of a tender", part(value, asked), rate));
+    await vault.send(fund, "open a tender", "openTender", [due, (await now()) + 1_800, ...sealed]);
+    return vault.get<number>("tenderRound");
+  };
+  /** Offers, the count, the refunds: the same transactions whatever the result. */
+  const answer = async (round: number, offers: [bigint, bigint][]) => {
+    const before = await Promise.all(lenders.map((l) => vault.claim(Rank.Senior, l).catch(() => 0n)));
+    for (const [i, lender] of lenders.entries()) {
+      const [amount, rate] = offers[i]!, sealed = await lender.encrypt(vault.address, ...secret("offer in a tender: sum, rate, least", amount, rate, 0n));
+      await vault.send(lender, "secret offer", "offerLoan", [round, true, ...sealed]);
+    }
+    assert((await vault.get<Round>("tender", [round])).complete, "every admitted lender has answered");
+    const back = async () => (await Promise.all(lenders.map((l) => vault.get<{ refunded: boolean }>("tenderOffer", [round, l.address])))).every((o) => o.refunded);
+    await vault.crankUntil(back);
+    return Promise.all(lenders.map(async (l, i) => (await vault.claim(Rank.Senior, l)) - before[i]!));
+  };
+  const withInterest = (sum: bigint, bps: bigint) => sum + (sum * bps) / 10_000n;
+  const paid = await balance(fund, cash), tens = (n: number) => part(value, n * 1_000);
+
+  // 5 tenths are asked. The second lender is the cheapest, the first one fills what is left, the third one lends nothing.
+  const lent = await answer(await open(5_000, 500n), [[tens(3), 300n], [tens(4), 200n], [tens(4), 400n]]);
+  assert.equal(lent[1], withInterest(tens(4), 200n), "the lowest rate is served first");
+  assert.equal(lent[0], withInterest(part(value, 5_000) - tens(4), 300n), "the next one lends what is left, at its own rate");
+  assert.equal(lent[2], 0n, "the highest rate lends nothing");
+  assert.equal((await balance(fund, cash)) - paid, part(value, 5_000), "the fund receives what it asked");
+  const { lent: sum } = await vault.get<Round>("tender", [1]);
+  for (const who of [fund, ...lenders]) await assert.rejects(who.sdk.decryption.decryptValues([{ encryptedValue: sum, contractAddress: vault.address }]), "nobody reads what would have been lent");
+
+  begin("A tender above the limit: nobody lends, and nobody else can tell");
+  const none = await answer(await open(5_000, 500n), [[tens(3), 300n], [tens(4), 200n], [tens(4), 400n]]);
+  assert.deepEqual(none, [0n, 0n, 0n], "all or nothing");
+  assert.equal((await balance(fund, cash)) - paid, part(value, 5_000), "the fund receives nothing more");
+}
+
+const only = process.argv[2]; // `default`, `late` or `tender`, to run one part. The others stay as they are recorded
+if (only === "tender" && existsSync(FILE)) {
+  const before: { vaults: typeof vaults; secrets: typeof secrets; transactions: typeof log } = JSON.parse(readFileSync(FILE, "utf8"));
+  const end = before.transactions.findIndex((t) => t.chapter === TENDER);
+  log.push(...before.transactions.slice(0, end < 0 ? undefined : end));
+  Object.assign(vaults, before.vaults);
+  secrets.push(...before.secrets);
+}
 if (only === "late" && existsSync(FILE)) {
   const before: { vaults: typeof vaults; secrets: typeof secrets; transactions: typeof log } = JSON.parse(readFileSync(FILE, "utf8"));
   const end = before.transactions.findIndex((t) => t.chapter === LATE);
@@ -412,7 +477,8 @@ if (only === "late" && existsSync(FILE)) {
   Object.assign(vaults, before.vaults);
   secrets.push(...before.secrets);
 }
-if (only !== "late") await default_();
-if (only !== "default") await late();
+if (!only || only === "default") await default_();
+if (!only || only === "late") await late();
+if (!only || only === "tender") await tender();
 console.log(`\nEvery check passed: ${log.length} transactions.`);
 process.exit(0);

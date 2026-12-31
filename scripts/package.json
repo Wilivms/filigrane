@@ -7,6 +7,7 @@
   },
   "scripts": {
     "keys": "tsx src/keys.ts",
+    "deploy": "tsx src/deploy.ts",
     "accounts": "tsx src/deploy-accounts.ts",
     "postquantum": "tsx src/postquantum.ts",
     "export": "tsx src/export.ts",
