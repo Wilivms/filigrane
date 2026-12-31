@@ -102,7 +102,7 @@ async function main() {
   await guarded("bring the proof of the verdict", async () => (await get<State>("state")) === State.ForSale, 10);
   await note("the sale is open", "guardian");
 
-  await send(operator, "real Chainlink price", deployment.shockFeeds[0].address, abi("ShockFeed"), "setShock", [10_000]);
+  await shock(10_000, "real Chainlink price");
   await send(other, "invite the buyer", vault, vaultAbi, "inviteBidder", [buyer.address]);
   await send(buyer, "sealed bid", vault, vaultAbi, "bid", [...(await buyer.encrypt(vault, (worth * 95n) / 100n))]);
   const [, endsAt] = await get<[number, number]>("sale");

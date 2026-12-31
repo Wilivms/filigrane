@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { decide, DEFAULTS, Patience, Power, settingsFrom, State, usable, type Settings, type View } from "../src/guardian/rules.js";
-import { afterExit, LEAK, nodeIsRecentEnough } from "../src/guardian/nym.js";
+import { afterExit, install, LEAK, nodeIsRecentEnough } from "../src/guardian/nym.js";
 
 const vault = `0x${"11".repeat(20)}` as const, account = `0x${"22".repeat(20)}` as const, T = 1_800_000_000, H = 3_600, DAY = 24 * H;
 const settings = (more: Partial<Settings> = {}) => settingsFrom({ vault, account, trial: false, ...more });
@@ -97,6 +97,19 @@ test("a crash of the tunnel starts another one, and only a leak stops the guardi
   assert.equal(afterExit(null), "again", "stopped by the system");
   assert.equal(afterExit(LEAK), "stop");
   assert.equal(afterExit(0), "stop");
+});
+
+test("the list of Nym's nodes is read directly, everything else goes through the tunnel", async () => {
+  // Nym's library refreshes that list every five minutes with the fetch of the program. Sent into its own tunnel, it stopped it.
+  const before = globalThis.fetch, seen: string[] = [], as = (route: string) => (async (u: RequestInfo | URL) => { seen.push(`${route} ${u instanceof Request ? u.url : u}`); return new Response("{}"); }) as typeof fetch;
+  globalThis.fetch = as("direct");
+  try {
+    install(as("nym"));
+    await fetch(new Request("https://validator.nymtech.net/api/v1/nodes"));
+    await fetch("https://bsc-testnet-rpc.publicnode.com/", { method: "POST", body: "x" });
+    await fetch("https://validator.nymtech.net.example.com/");
+  } finally { globalThis.fetch = before; }
+  assert.deepEqual(seen, ["direct https://validator.nymtech.net/api/v1/nodes", "nym https://bsc-testnet-rpc.publicnode.com/", "nym https://validator.nymtech.net.example.com/"]);
 });
 
 /** Runs `code` in a new process that watches its connections. The address belongs to nobody, and nothing answers there. */

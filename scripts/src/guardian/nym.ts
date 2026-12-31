@@ -49,11 +49,12 @@ export function watchSockets(stop: (what: string) => void, also: (host: string, 
 
 type Fetch = typeof fetch;
 const size = (body: unknown) => (typeof body === "string" ? Buffer.byteLength(body) : body instanceof Uint8Array ? body.byteLength : 0);
-/** Every request of the program goes through `through`, the libraries included, and is counted. */
+/** Every request of the program goes through `through`, the libraries included, and is counted. Only Nym's own list of nodes does not. */
 export function install(through: Fetch) {
+  const native = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : null, url = new URL(request?.url ?? String(input));
-    if (url.protocol === "data:" || url.protocol === "file:" || url.protocol === "blob:") return native(input, init);
+    if (url.protocol === "data:" || url.protocol === "file:" || url.protocol === "blob:" || url.origin === `https://${DIRECTORY}`) return native(input, init);
     const line: Exchange = { at: Date.now(), host: url.host, sent: size(init?.body), received: 0, ms: 0, ok: false };
     traffic.push(line);
     if (traffic.length > 5_000) traffic.shift();
@@ -63,7 +64,6 @@ export function install(through: Fetch) {
     return new Response(body, { status: answer.status, statusText: answer.statusText, headers: [...answer.headers] });
   }) as Fetch;
 }
-const native = globalThis.fetch.bind(globalThis);
 
 /** Opens the tunnel, once per process: the library cannot open a second one. */
 export async function openNym(): Promise<Fetch> {
