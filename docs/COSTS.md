@@ -1,6 +1,6 @@
 # What each action costs
 
-Every figure comes from a receipt on BSC testnet (chain 97), on 26 December 2026.
+Every figure comes from a receipt on BSC testnet (chain 97), on 31 December 2026 unless another date is written.
 
 The usual price there is 0.1 gwei. A million gas then costs 0.0001 tBNB.
 
@@ -10,7 +10,8 @@ Read from the recorded story, [deployments/story-97.json](../deployments/story-9
 
 | Action | Times | Gas, in millions | tBNB at 0.1 gwei, at most |
 |---|---|---|---|
-| `createVault` | 2 | 6.42 | 0.000642 |
+| `createVault` | 3 | 6.91 to 6.93 | 0.000693 |
+| `countTender` | 4 | 2.03 to 3.54 | 0.000354 |
 | `register` | 1 | 2.88 | 0.000288 |
 | `settlePartialSale` | 1 | 2.04 | 0.000204 |
 | `lend` | 12 | 1.67 to 1.77 | 0.000177 |
@@ -20,47 +21,50 @@ Read from the recorded story, [deployments/story-97.json](../deployments/story-9
 | `withdrawCash` | 1 | 1.36 | 0.000136 |
 | `tallyBids` | 2 | 0.68 to 1.33 | 0.000133 |
 | `bid` | 4 | 1.27 to 1.31 | 0.000131 |
-| `deposit` | 4 | 1.26 to 1.28 | 0.000128 |
+| `deposit` | 5 | 1.26 to 1.28 | 0.000128 |
+| `offerLoan` | 6 | 1.23 to 1.27 | 0.000127 |
 | `confirmOverdue` | 2 | 1.22 to 1.25 | 0.000125 |
+| `refundTender` | 2 | 1.09 | 0.000109 |
 | `resolveVerdict` | 3 | 0.40 to 0.92 | 0.000092 |
 | `checkCoverage` | 2 | 0.78 to 0.82 | 0.000082 |
 | `confirmShortfall` | 1 | 0.75 | 0.000075 |
 | `creditFees` | 2 | 0.29 to 0.74 | 0.000074 |
 | `proposeTerms` | 13 | 0.41 to 0.70 | 0.000070 |
+| `openTender` | 2 | 0.62 to 0.64 | 0.000064 |
 | `tallyVote` | 1 | 0.61 | 0.000061 |
 | `requestException` | 1 | 0.59 | 0.000059 |
-| `declareDebt` | 2 | 0.56 to 0.57 | 0.000057 |
+| `declareDebt` | 2 | 0.57 | 0.000057 |
 | `collect` | 6 | 0.45 | 0.000045 |
 | `settleSale` | 1 | 0.44 | 0.000044 |
 | `voteOnException` | 5 | 0.40 | 0.000040 |
 | `closePosition` | 1 | 0.39 | 0.000039 |
 | `resolveVote` | 1 | 0.39 | 0.000039 |
-| `mint` | 19 | 0.05 to 0.35 | 0.000035 |
-| `wrap` | 15 | 0.35 | 0.000035 |
-| `admitLender` | 1 | 0.33 | 0.000033 |
+| `mint` | 23 | 0.05 to 0.35 | 0.000035 |
+| `wrap` | 18 | 0.35 | 0.000035 |
+| `admitLender` | 4 | 0.33 to 0.35 | 0.000035 |
 | `inviteBidder` | 4 | 0.18 to 0.20 | 0.000020 |
 | `requestClose` | 1 | 0.15 | 0.000015 |
-| `setOperator` | 21 | 0.03 to 0.05 | 0.000005 |
-| `approve` | 15 | 0.05 | 0.000005 |
+| `setOperator` | 25 | 0.03 to 0.05 | 0.000005 |
+| `approve` | 18 | 0.05 | 0.000005 |
 | `setShock` | 12 | 0.02 to 0.03 | 0.000003 |
-| `send gas` | 10 | 0.02 | 0.000002 |
+| `send gas` | 4 | 0.02 | 0.000002 |
 
 `mint`, `wrap`, `approve` and `setOperator` belong to the test tokens. `setShock` moves the prices of the demo, and does not exist in the standard factory.
 
-Anyone can send `resolveVerdict`, `tallyVote`, `resolveVote`, `tallyBids`, `settleSale`, `settleBid` and `creditFees`. On the demo, the server pays for them.
+Anyone can send `countTender`, `refundTender`, `resolveVerdict`, `tallyVote`, `resolveVote`, `tallyBids`, `settleSale`, `settleBid` and `creditFees`. On the demo, the server pays for them.
 
-The whole story took 173 transactions, 96.91 million gas and 0.006955 tBNB. The scripts offer 0.05 gwei first, half the usual price, so they paid less than the table.
+The whole story took 200 transactions, 130.89 million gas and 0.013089 tBNB, at the usual price.
 
 ## A refused loan
 
 | | Gas | Events |
 |---|---|---|
-| [refused](https://testnet.bscscan.com/tx/0xdaa0f5d95da25b43a3a19ea895bfb47714a2aaf28b7345d946206ee2c4f9fef0) | 1,671,387 | 61 |
-| [same loan, accepted](https://testnet.bscscan.com/tx/0x34f95395a671bcdca149bdfcd64a55528aa76bb587df8646c627d9731e803752) | 1,671,515 | 61 |
+| [refused](https://testnet.bscscan.com/tx/0xa976ef5e9a75aa7d22d75595360e2954601e06317b98c16471280454193806cb) | 1,676,622 | 61 |
+| [same loan, accepted](https://testnet.bscscan.com/tx/0xcd827cd732a96e21328b6e9ead4b71a1a2c5888352333a1eafe25a7708a8854c) | 1,676,762 | 61 |
 
-The two loans are 128 gas apart. They did not start from the same state: a vote changed the vault in between. From the same state, the test finds the same gas to the unit, once the price of the call data is removed, because it depends on how many bytes of the ciphertext happen to be zero ([test](../contracts/test/Privacy.t.sol), `test_a_refused_loan_costs_the_same_gas_as_an_accepted_one`).
+The two loans are 140 gas apart. They did not start from the same state: a vote changed the vault in between. From the same state, the test finds the same gas to the unit, once the price of the call data is removed, because it depends on how many bytes of the ciphertext happen to be zero ([test](../contracts/test/Privacy.t.sol), `test_a_refused_loan_costs_the_same_gas_as_an_accepted_one`).
 
-The first loan of a vault has one more event, whatever the answer. On the Play page, that is the loan of Lender A.
+The first loan of a vault has one more event, whatever the answer.
 
 ## Does the gas tell the amount?
 
@@ -106,7 +110,7 @@ Measured on 27 December 2026, in one vault, with the same calls ([postquantum-97
 
 An order carries a key of 1,952 bytes and a signature of 3,309. That is where the cost comes from: the check itself takes about 9,000 gas. No order costs less than about 237,000 gas, because the chain has a minimum price for so many bytes.
 
-The first order creates the account: with a vault, [7,556,959 gas](https://testnet.bscscan.com/tx/0xe7cc8889bc0c476c691dec7dc74b0bcc778da34ee9ccf2eac5c1d323671f091b) instead of 6.42 million. The factory took 1,551,186 gas.
+The first order creates the account: with a vault, [7,556,959 gas](https://testnet.bscscan.com/tx/0xe7cc8889bc0c476c691dec7dc74b0bcc778da34ee9ccf2eac5c1d323671f091b) instead of 6.42 million at that time. The factory took 1,551,186 gas.
 
 The extra cost does not depend on the action. The whole test suite, run once with ordinary accounts and once with post-quantum ones, makes 5,833 calls to 38 functions of the vault: the difference is 46,000 to 67,000 gas for every one of them, and the HCU limits hold. The suite uses a stand-in for the verifier and its signatures are mostly zeros, so on testnet the difference is larger, as above.
 
@@ -116,14 +120,14 @@ A refused loan stays close to an accepted one: [1,778,724](https://testnet.bscsc
 
 ## Deployment
 
-17 transactions, 33,777,661 gas, 0.0034 tBNB.
+16 transactions, 35,528,294 gas, 0.0036 tBNB, on 31 December 2026. Two libraries, `Setup` and `Lots`, did not change since 26 December and were not sent again.
 
 | | Gas, in millions |
 |---|---|
-| Nine libraries | 17.10 |
-| Two factories | 10.31 |
+| Eight libraries | 17.80 |
+| Two factories | 11.36 |
 | Three test assets and three test price feeds | 6.36 |
 
-A vault costs 6.42 million gas: `createVault` deploys a contract of its own for each fund.
+A vault costs 6.91 million gas: `createVault` deploys a contract of its own for each fund.
 
 What the server spends each day is in [OPERATIONS.md](OPERATIONS.md#money).

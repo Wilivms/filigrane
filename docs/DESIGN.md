@@ -1,6 +1,6 @@
 # Design changes, and the attacks listed before writing them
 
-Sections 1 to 4 were written on 25 December 2026, before their code, and are built. Sections 5 to 7 were written on 30 December 2026, before their code. The contracts of sections 5 and 6 are now built and tested, not deployed yet. Section 7 is still a plan.
+Sections 1 to 4 were written on 25 December 2026, before their code, and are built. Sections 5 to 7 were written on 30 December 2026, before their code. All three are now built and run on BSC testnet: the contracts of sections 5 and 6 in [CONTRACTS.md](CONTRACTS.md), the guardian in [GUARDIAN.md](GUARDIAN.md).
 
 ## The first four
 
@@ -186,4 +186,4 @@ The public sees who took part and when, the due date, and that a decision was ma
 | A server lies about the state | an action needs the same answer from several beats, the contract tests everything again, and a wrong request costs its gas and one wait |
 | The guard acts twice | it reads the state of the chain before each action, and the numbers of the account do not repeat |
 | The computer is stolen | a guard key and a reading key, both with an end date. Never a key of the account |
-| A connection goes around Nym in Node | a hook on every new socket stops the program at the first one that is not a Nym gateway or its directory. It detects, it does not prevent: written so |
+| A connection goes around Nym in Node | `Socket.connect` refuses it before its first packet, and the program stops. A second control listens to `net.client.socket`: that one detects, it does not prevent |

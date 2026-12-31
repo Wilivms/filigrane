@@ -231,6 +231,7 @@ Someone has to send the steps that follow a public answer. `npm run crank` in `s
 | Everyone has voted, or `voteEnds` is past | `tallyVote()` | |
 | `phase` is Tallying | `resolveVote(approved, proof)` | `exception().consent` |
 | `phase` is Crediting | `creditFees()`, 4 lenders per call | |
+| A tender is over | `countTender()` until it ends, then `refundTender(round)` | |
 | Every hour or so | `checkCoverage()` | |
 | `Confirming` | `resolveVerdict(inDefault, inPart, proof)` | the first two values of `verdict()`, together and in this order |
 | `requestClose` was sent | `closePosition(rank, lender, empty, proof)` | `position().closeCheck` |
@@ -252,6 +253,7 @@ Someone has to send the steps that follow a public answer. `npm run crank` in `s
 | `ExceptionRequested`, `VoteCast`, `VoteTallied`, `ExceptionResolved`, `ExceptionActivated` | exception |
 | `CoverageChecked` | a private check. The same event whatever the answer |
 | `DebtDeclared`, `DeclarationRemoved` | outside debt |
+| `TenderOpened`, `TenderCounted`, `TenderEnded`, `TenderRefunded` | blind tender. `decided` says that the count was finished, never its result |
 | `VerdictRequested`, `VerdictRefused` | the vault is frozen until the answer. Refused: nothing is sold |
 | `PartialSaleTallied`, `PartialSaleSettled` | partial sale. Settled: the late lender is paid and the vault goes on |
 | `SaleRoundStarted`, `BidderInvited`, `BidsTallied`, `SaleSettled`, `BidSettled`, `PayoutCollected`, `SurplusCollected` | sale |
@@ -281,6 +283,7 @@ A revert never depends on an encrypted value, so it can be shown as it is.
 | `AlreadyAdmitted`, `TooManyLenders`, `TooManyLoans` | 8 lenders per rank, 4,096 loans per vault |
 | `AlreadyInvited`, `NoInviteLeft`, `AlreadyBid` | for the current round |
 | `NothingToCollect`, `NoOffer` | |
+| `TenderInProgress`, `NoTender` | A fund asks for money once at a time |
 | `VaultExists(vault)` | from the factory: this address already has a vault |
 | `InvalidAsset`, `InvalidAddress`, `InvalidRank` | wrong value |
 | `InvalidConfig` | wrong settings of a factory |
@@ -314,12 +317,35 @@ The vault to show is `Model.featured`. In the view of a role, it is the only one
 |---|---|
 | `await enterGuest(seat, postQuantum)` | opens accounts made by the page for this tab. A reload keeps them, `leave()` deletes them. `postQuantum` is optional: with `true`, both seats are post-quantum accounts. `passkey(create, seat, postQuantum)` does the same with a passkey |
 | `postQuantum()`, `isPostQuantum()` | does this chain have post-quantum accounts, and is the one in use such an account? The rest of the calls do not change |
-| `guest()` | is the visitor using them, or about to after a reload? |
-| `await story.pledge(step)` | opens the vault if there is none, and deposits $100K of test BTC once. Ends when the transaction is confirmed. Returns what the chain shows of it: `{ what, hash, gas, events }`, or `null` if the transaction cannot be found again |
-| `await story.lend("lenderA", step)` | the same for a loan of $50K. `"lenderB"` tries $40K |
-| `await story.answer(n)` | the answer of step 0, 1 or 2, decrypted by the account that may read it: 1 accepted, 2 refused by the coverage. It takes 15 to 40 seconds more. Nothing else says if a loan was refused: do not guess it |
+| `method()` | how the account in use works: `null`, `"guest"` (keys of the page), `"derived"` (keys made from a secret of a passkey), `"passkey"` (the chain checks the passkey), `"signs"` (a wallet that only signs), `"sends"` (a wallet that sends by itself, so outside the private connection) |
+| `await connect(seat, sends)` | a wallet. It only signs unless `sends` is `true` |
+| `canSign()`, `await addPasskey(step)` | does this chain have the accounts that sign without sending? Adds a second passkey to both seats |
+| `await story.ask(step)` | the fund's side: opens a vault, deposits $100K of test BTC, invites three lenders and asks for $60K. Returns what the chain shows of it: `{ what, hash, gas, events }`, or `null` if the transaction cannot be found again |
+| `await story.offer(rate, step)` | the visitor offers $40K at this rate, and the two other lenders answer |
+| `await story.choose(step)` | the two transactions of the count, then the refunds |
+| `await story.answer(n)` | the answer of a step, decrypted by the account that may read it. 0 and 1: 1 if it went through. 2: what the visitor lent, in thousands. Nothing else says who was served: do not guess it |
 | `story.traces()` | what the public saw so far, in order. `story.onsee` is called at each new line |
-| `await story.see(who)` | what `"fund"`, `"lenderA"` or `"lenderB"` reads in the vault |
-| `await story.pry(who)` | one lender asks for the loan of the other. Same answer as `tryAs` |
+| `await story.see(who)` | what `"fund"`, `"you"`, `"lenderB"` or `"lenderC"` reads: rates and loans, `null` for what it cannot read |
+| `await story.pry(who)` | one lender asks for the rate of a rival. Same answer as `tryAs` |
 
-A step that failed can be called again: it looks at the chain first and only does what is missing. The offer, the test money and the encryption of the next step are prepared while the visitor reads. One public transaction brings all the test money, always the same round sums. Lender B is the last test account of the visitor, and a vote uses the other three first.
+A step that failed can be called again: it looks at the chain first and only does what is missing. One public transaction brings all the test money, always the same round sums.
+
+## 12. Blind tender
+
+First rank only, one at a time. Rules and reasons: [SPEC.md](SPEC.md#decisions).
+
+| Who | Call | Notes |
+|---|---|---|
+| Fund | `openTender(due, closesAt, amount, rate, proof)` | both encrypted values in the same input, in this order. Closes in 7 days at most. Each lender must be admitted first: `admitLender(0, lender)` |
+| Fund | `cancelTender()` | before the closing time |
+| Lender | `offerLoan(round, moveDate, amount, rate, least, proof)` | three values in the same input. The money is locked. `moveDate` accepts a later due date for a loan it already has |
+| Anyone | `countTender()` | from `closesAt`, or when `tender(round).complete`. Two calls with up to 4 offers, more with 8: call it until the phase changes |
+| Anyone | `refundTender(round)` | gives back what was not lent, to everyone in one call |
+
+Read `tenderRound()`, `tender(round)` and `tenderOffer(round, lender)`. Events: `TenderOpened`, `TenderCounted`, `TenderEnded`, `TenderRefunded`. Nothing public says who was served, or if anyone was. The lender reads its position, the fund reads its debts. If nothing was lent, the fund is not told why: the reason would tell it about the offers.
+
+In the page: `openTender({ amount, rate, days, minutes, invite }, step)`, `offer(tender, thousands, rate, least, step)`, `cancelTender(vault, step)`, `countTender(vault, step)`, and the list `db.tenders`.
+
+## 13. A guard for a loan
+
+`canGuard()` says if the account in use can have one. `await guardian(vault)` reads it, `await protect(vault, readingAddress, guardAddress, days, step)` gives both keys, `await unprotect(vault, step)` ends them. `watched()` is the recorded run that the Attack page shows. See [GUARDIAN.md](GUARDIAN.md).
