@@ -141,6 +141,29 @@ Attacks on a post-quantum account, in [PostQuantumAccount.t.sol](contracts/test/
 - The mixnet protects better when many people use it. It does not resist someone who watches the whole network for a long time.
 - It is slower and can be down. The page then stops instead of going around it.
 
+### Who worries
+
+Nym hides an internet address. It does not hide that an account has a question. A lender who opens the page when prices fall used to name itself: the page asked the node about its own loans and asked Zama's relayer to decrypt them again.
+
+The attack: four real browsers, each with a lender of the same vault, on a local node behind a journal that writes every request down ([worry.mjs](app/test/worry.mjs)). From these journals, 400 sessions of four lenders are drawn, half of them worried, and a program learns to tell which ones ([worry-attack.mjs](app/test/worry-attack.mjs)). Guessing gives 50%.
+
+| What the servers see | Before | Now |
+|---|---|---|
+| The page alone | 100.0% | 48.3% (45.5 to 51.0) |
+| The guardian alone | 51.1% (48.4 to 53.9) | 51.1% (48.4 to 53.9) |
+| Both | 100.0% | 50.6% (47.8 to 53.5) |
+| The lender presses "Read it" after the fall | | **83.3%** (80.8 to 85.7) |
+
+95% intervals, on 1,600 lenders. What changed: one question reads every lender of a group of vaults and names none ([Snapshot.sol](contracts/src/tools/Snapshot.sol), code that travels with the question and is never deployed), and an account that has already read its amounts in this browser decrypts nothing by itself. Its amounts come from the memory of the browser, encrypted with a key that no script can read.
+
+What stays visible:
+
+- **The last line.** A new amount is read only on demand, and the page says what that shows. Zama's relayer needs the account to check its right, so no page can hide it.
+- The first visit of an account in a browser: it has nothing in memory, so it asks.
+- Any operation, for three minutes: the chain has just shown it to everyone.
+- The group of eight vaults that a visitor's own vaults are in, and that somebody opened the page.
+- The requests are real, the behaviour of the lenders is a model: how often a calm or a worried person opens the page is our guess. The guardian is modelled by its fixed beat, which its own test checks.
+
 **Passkey accounts**
 
 - They are made for the test network. Both keys are derived from a secret of the passkey (WebAuthn PRF), kept in the memory of the page while it is open, and never stored or sent. A malicious script in the page could read them.

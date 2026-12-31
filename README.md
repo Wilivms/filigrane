@@ -4,7 +4,7 @@
 
 *French for "watermark": hidden in the banknote, yet it proves the note is real.*
 
-**Rival lenders share one collateral vault without seeing each other. Zama hides how much. Nym hides who asks.**
+**Rival lenders share one collateral vault without seeing each other. Zama hides how much. Nym hides where the questions come from.**
 
 > **Status: live on BSC testnet.** Try it on [filigrane-nu.vercel.app](https://filigrane-nu.vercel.app). The contracts pass their tests and the whole story ran onchain. They are not audited by a professional firm.
 
@@ -19,7 +19,7 @@ Lenders could simply share their books. They won't, because they compete.
 
 **Filigrane puts all the collateral in one vault and keeps every loan encrypted.** The contract adds up amounts that it cannot read, and answers one question: are the lenders covered? If a new loan would break that, no money moves.
 
-**Encryption is only half of the secret.** When prices fall, one lender looks at its loan more often than the others. The servers see it, and that question alone says that this lender is worried. So the page and the lender's own program can send everything through the [Nym mixnet](https://nym.com). The servers get the question, not who asks.
+**Encryption is only half of the secret.** When prices fall, one lender looks at its loan more often than the others. The servers see it, and that question alone says that this lender is worried. So the page and the lender's own program can send everything through the [Nym mixnet](https://nym.com). The servers no longer see an internet address. That is not enough: a question also names an account, so the page asks the same questions whoever looks, and does not decrypt again by itself. From the journals of the servers, a program that found the worried lender every time now does [no better than chance](SECURITY.md#who-worries).
 
 ## The blind tender
 
@@ -121,7 +121,7 @@ Yes. Lenders would see each other's book and rates, and traders could target the
 - Friends of the fund with older loans can delay an honest late lender, by about a day each.
 - The bidders of a partial sale read what is for sale, so they can guess what the vault still holds.
 - An outside lender is not protected if the fund lends to itself through friends at the same rank.
-- Accounts and dates are public onchain. Nym hides where a request comes from, not which account it is about. A wallet extension can still contact its own servers.
+- Accounts and dates are public onchain. Nym hides where a request comes from, not which account it is about: a lender who presses "Read it" just after prices fell still tells Zama's relayer that this account is looking ([measured](SECURITY.md#who-worries)). A wallet extension can still contact its own servers.
 - Asset prices come from Chainlink, which must be trusted.
 
 All known limits are in [SECURITY.md](SECURITY.md).

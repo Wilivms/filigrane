@@ -21,7 +21,8 @@
     "test:tender": "node test/tender.mjs",
     "test:leaks": "node test/leaks.mjs",
     "test:cut": "node test/cut.mjs",
-    "test:blocked": "node test/blocked.mjs"
+    "test:blocked": "node test/blocked.mjs",
+    "test:worry": "node test/worry.mjs"
   },
   "dependencies": {
     "@fhevm/sdk": "0.13.9",

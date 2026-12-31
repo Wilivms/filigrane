@@ -74,7 +74,7 @@ The tables below are the first plan, unchanged.
 
 An independent review read this plan before any code. What it changed: the fund no longer reads why nothing was lent, each offer has a minimum, all refunds leave together, a new key must agree to join an account, the guard key cannot ask for a check, and each beat of the guardian carries a dummy when it has nothing to send.
 
-Encryption hides how much. The servers still see which lender looks at its position when prices fall, and that question alone says it is worried. So: Zama hides how much, Nym hides who asks.
+Encryption hides how much. The servers still see which lender looks at its position when prices fall, and that question alone says it is worried. So: Zama hides how much, Nym hides where the question comes from, and the page asks the same questions whoever looks.
 
 ## 5. Blind tender
 
