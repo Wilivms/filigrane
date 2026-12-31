@@ -69,6 +69,21 @@ writeFileSync(`${root}dist/zama/files.json`, JSON.stringify(files));
 // The client that receives the letters of the guardian. It loads its own binary from the site.
 cpSync(`${root}node_modules/@nymproject/nym-client-wasm/nym_client_wasm_bg.wasm`, `${root}dist/lib/nym_client_wasm_bg.wasm`);
 await build({ entryPoints: { "letters.worker": `${root}src/letters.worker.ts` }, outdir: `${root}dist`, bundle: true, format: "esm", target: "es2022", minify: true, logLevel: "warning" });
+// Nym's tunnel. src/net.ts makes one copy of the module for each tunnel, and the library carries its 14 MB worker inside itself as text:
+// the worker gets a file of its own, loaded once for all copies. Its code is not changed.
+let moved = 0;
+const oneWorker = {
+  name: "one worker for all tunnels",
+  setup: (b) => b.onLoad({ filter: /mix-tunnel\/dist\/esm\/index\.js$/ }, ({ path }) => ({
+    contents: readFileSync(path, "utf8").replace(/createBase64WorkerFactory\('([A-Za-z0-9+/=]+)', null, false\)/, (_, text) => {
+      const code = Buffer.from(text, "base64").toString("latin1");
+      writeFileSync(`${root}dist/tunnel.worker.js`, code.slice(code.indexOf("\n", 10) + 1), "latin1"); // as the library does it
+      moved++;
+      return "(function (options) { return new Worker(globalThis.filigraneTunnel, options); })";
+    }), loader: "js" })),
+};
+await build({ plugins: [oneWorker], entryPoints: { tunnel: `${root}src/tunnel.ts` }, outdir: `${root}dist`, bundle: true, format: "esm", target: "es2022", minify: true, logLevel: "warning" });
+if (moved !== 1) throw new Error("The worker of @nymproject/mix-tunnel was not found: check how the package carries it.");
 await build({ entryPoints: { encrypt: `${root}src/encrypt.ts` }, outdir: `${root}dist`, bundle: true, format: "esm", target: "es2022", minify: true, external: ["node:url"], logLevel: "warning" });
 /** Zama's SDK dates its permits with the clock of the visitor. It gets the time of the chain instead, see src/clock.ts. */
 let clocks = 0, changes = 0;

@@ -99,7 +99,7 @@ function journal(file: string) {
   return { page, chrome };
 }
 
-interface Measures { date: string; runs: number; measures: Record<string, number[]>; failures: { what: string; why: string }[]; hosts: Record<string, { requests: number; failed: number }>; retries?: number; address?: { sees: string; same: boolean } }
+interface Measures { date: string; runs: number; measures: Record<string, number[]>; failures: { what: string; why: string }[]; hosts: Record<string, { requests: number; failed: number }>; tried?: number[]; address?: { sees: string; same: boolean } }
 const seconds = (ms: number) => (ms < 9_950 ? (ms / 1000).toFixed(1) : String(Math.round(ms / 1000)));
 const median = (l: number[]) => { const s = [...l].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2; };
 const table = (head: string[], rows: (string | number)[][]) => [`| ${head.join(" | ")} |`, `|${head.map(() => "---").join("|")}|`, ...rows.map((r) => `| ${r.join(" | ")} |`)].join("\n");
@@ -204,7 +204,7 @@ Seconds. Each run opens a new browser with nothing kept. The uses are real opera
 
 ${times("loads")}
 
-The tunnel is counted apart on the first line, with the first contact of each server, made in parallel. ${all["loads-nym"]!.retries ? `${all["loads-nym"]!.retries} of ${all["loads-nym"]!.runs} openings fell on an exit that did not answer: the page then opens another tunnel by itself, and that time is included.` : ""}
+The tunnel is counted apart on the first line, with the first contact of each server, made in parallel. ${all["loads-nym"]!.tried ? `Many exits do not answer, so the page tries several, a few seconds apart, and keeps the first that brings an answer: ${all["loads-nym"]!.tried!.join(", ")} tunnels tried in the openings measured here. That time is included.` : ""}
 
 ### Real uses
 

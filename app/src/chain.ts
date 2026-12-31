@@ -4,7 +4,7 @@
  * Amounts given to the pages are in thousands of dollars; `null` means "this account cannot read it".
  */
 import { packedCall } from "./pack";
-import { encryptWorker, net, open as openPrivate, record, servers } from "./net"; // first: it replaces the fetch of the page
+import { encryptWorker, net, open as openPrivate, record, renew, servers } from "./net"; // first: it replaces the fetch of the page
 import { follow, realNow } from "./clock"; // then this: it gives the page the time of the chain
 import { isRefusal, relayerSaid, tryRival } from "./refusal";
 import { insist, toBoth } from "./send";
@@ -1250,7 +1250,7 @@ const api: any = {
   passkey,
   /** Changes the account in use. With a wallet, both seats are the same account. */
   play(seat: Seat) { if (viewing) return; if (!keys || seat === "public" || same(account, keys[seat].address)) return; use(keys[seat]); if (!discreetly(session!)) void fuel(1n).catch(() => {}); void reread().catch(() => {}); },
-  leave() { if (guest) forgetGuest(); void forget([session, keys?.lender, keys?.fund].flatMap((s) => (s ? [s.address] : []))); guest = false; keys = null; viewing = before = null; use(null); void reread().catch(() => {}); },
+  leave() { if (guest) forgetGuest(); void forget([session, keys?.lender, keys?.fund].flatMap((s) => (s ? [s.address] : []))); guest = false; keys = null; viewing = before = null; use(null); renew(); void reread().catch(() => {}); },
   name: (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`,
   error: (e: unknown) => {
     if (e instanceof BaseError) {

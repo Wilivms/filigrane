@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { connect } from "node:net";
 export async function proxy() {
-  const open = new Set(), way = { url: "", refuse: () => false, silent: false, refused: 0, cut() { way.refuse = () => true; for (const s of open) s.destroy(); } };
+  const open = new Set(), way = { url: "", refuse: () => false, silent: false, refused: 0, cut() { way.refuse = () => true; for (const s of open) s.destroy(); }, open() { way.refuse = () => false; } };
   const server = createServer().on("connect", (q, socket, head) => {
     socket.on("error", () => {});
     if (way.refuse(q.url)) { way.refused++; return way.silent ? open.add(socket) : socket.destroy(); } // some networks say no, others say nothing

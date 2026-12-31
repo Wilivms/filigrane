@@ -17,7 +17,7 @@ test("one request that waits alone is enough, said once, then the first answer b
   for (let round = 0; round < 2; round++) {
     const from = t, said: [string, number][] = [];
     for (let i = 0; i < 50; i++) { t += TICK; const s = tell(false); if (s) said.push([s, t - from]); }
-    assert.deepEqual(said, [["dead", SILENCE + TICK]]);
+    assert.deepEqual(said, [["dead", Math.ceil(SILENCE / TICK) * TICK + TICK]]);
     assert.equal(tell(true), "alive");
     assert.equal(tell(true), null);
   }

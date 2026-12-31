@@ -36,8 +36,8 @@ if (part === "loads")
     add("open the page and read the demo vault", Date.now() - from);
     if (!(await until("!Model.partial", 120))) return failed("read every vault", "too slow");
     add("read every vault", Date.now() - from);
-    // How many times the page was opened again to change a tunnel that did not work.
-    out.retries = (out.retries ?? 0) + Number(await run("performance.getEntriesByType('navigation')[0]?.type==='reload'?1:0"));
+    // How many tunnels were tried: about half of the exits do not answer.
+    if (nym) (out.tried ??= []).push(await run("Model.net.tried"));
     await hosts(run);
   }, "#activity", FIRST, false);
 
