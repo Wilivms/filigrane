@@ -1,0 +1,252 @@
+{
+  "chainId": 97,
+  "vault": "0x75379E3610d4e18972Ce27078623BADDAfa2C182",
+  "account": "0x507a760913e5dD91dfC80950B914307162ab88e4",
+  "readingKey": "0x0AaA2669f334485FcC5d49B1707BBb6a3A359711",
+  "guardKey": "0x94401eCcb521cc945E9D028f2D9A9097F3AeF646",
+  "fromBlock": 151599536,
+  "every": 60,
+  "sockets": {
+    "validator.nymtech.net:443": 15,
+    "exits-nl-27.aurorasky.org:9001": 2
+  },
+  "compared": {
+    "same": true,
+    "transactions": 6,
+    "before": {
+      "beats": 6,
+      "fixed": [
+        "9000 to bsc-testnet-rpc.publicnode.com + 6000 to bsc-testnet-rpc.publicnode.com"
+      ],
+      "reading": [
+        3,
+        8
+      ]
+    },
+    "after": {
+      "beats": 17,
+      "fixed": [
+        "9000 to bsc-testnet-rpc.publicnode.com + 6000 to bsc-testnet-rpc.publicnode.com"
+      ],
+      "reading": [
+        4,
+        8
+      ]
+    }
+  },
+  "log": [
+    "2026-12-31 02:46:53  Watching 0x75379E3610d4e18972Ce27078623BADDAfa2C182, one beat every 60 seconds.",
+    "2026-12-31 02:46:55  The private connection is open, in 1.9 s.",
+    "2026-12-31 02:47:37  Loan $57,991. No check yet.",
+    "2026-12-31 02:48:37  Could not ask to ask for a private check: the node refused the transaction: txpool is full",
+    "2026-12-31 02:49:37  Sent: ask for a private check, because no check is known. Transaction 0x5d320eacbf6bee60866451c1b3e68440a944071b9bc9150b510b8d790e6e1617",
+    "2026-12-31 02:50:37  Confirmed: 0x5d320eacbf6bee60866451c1b3e68440a944071b9bc9150b510b8d790e6e1617",
+    "2026-12-31 02:50:37  Loan $57,991. Covered at the last check.",
+    "2026-12-31 02:53:38  Sent: ask for a private check, because the last check is 2 min old. Transaction 0xa1f82825cfbfbd8fd10b40587857866d64a4bc13d449f9f2daf3f68ff79e1e5b",
+    "2026-12-31 02:54:37  Confirmed: 0xa1f82825cfbfbd8fd10b40587857866d64a4bc13d449f9f2daf3f68ff79e1e5b",
+    "2026-12-31 02:54:37  Loan $57,991. Not covered at the last check, 1 min ago. It was covered at a check since then, so a verdict would be refused.",
+    "2026-12-31 02:56:37  Loan $57,991. Not covered at the last check, 2 min ago. It was covered at a check since then, so a verdict would be refused.",
+    "2026-12-31 02:57:37  Sent: ask for a private check, because the last check is 2 min old. Transaction 0xbd8fbc8a4c9c1c3d1adbf7dd64496cb68acb7cd962cbf02927843aefbaa3a6be",
+    "2026-12-31 02:57:37  Loan $57,991. Not covered at the last check, 3 min ago.",
+    "2026-12-31 02:58:37  Confirmed: 0xbd8fbc8a4c9c1c3d1adbf7dd64496cb68acb7cd962cbf02927843aefbaa3a6be",
+    "2026-12-31 02:58:37  Loan $57,991. Not covered at the last check, 1 min ago.",
+    "2026-12-31 02:59:38  Sent: ask for the verdict on a shortfall, because not covered for 4 min, at 2 checks in a row. Transaction 0xbe9db4997b534f7b358a996089f643255daf885cbe0b87db1265d48772db7f1e",
+    "2026-12-31 03:00:38  Confirmed: 0xbe9db4997b534f7b358a996089f643255daf885cbe0b87db1265d48772db7f1e",
+    "2026-12-31 03:00:38  Loan $57,991. The vault is frozen: a verdict is awaited.",
+    "2026-12-31 03:01:42  Sent: bring the proof of the verdict, because a verdict waits for its proof. Transaction 0x3d229abfa42c1dcd6fa97f2d20d0fe3463fcf5ca5b1642cc951e1e146306077d",
+    "2026-12-31 03:02:37  Confirmed: 0x3d229abfa42c1dcd6fa97f2d20d0fe3463fcf5ca5b1642cc951e1e146306077d",
+    "2026-12-31 03:02:37  Loan $57,991. The collateral is being sold.",
+    "2026-12-31 03:08:37  Loan $57,991.",
+    "2026-12-31 03:10:38  Sent: collect what the sale paid, because the sale paid $57,991. Transaction 0x6058c7752ae60bd7d93fe09f697aab394a15f124e8d16a4259a812bff7f0cb90"
+  ],
+  "steps": [
+    {
+      "step": "real Chainlink price",
+      "by": "operator",
+      "hash": "0x6da1d474adfeba071ab142d453b9dfdb72965271cda320c7a1496b4b7d04d9ff",
+      "at": 1798681440
+    },
+    {
+      "step": "real Chainlink price",
+      "by": "operator",
+      "hash": "0xcde731902459f4ddbdd5aa65c1a3f8bdbe12ef07e9a758812ac69235739a0ec3",
+      "at": 1798681443
+    },
+    {
+      "step": "real Chainlink price",
+      "by": "operator",
+      "hash": "0x2a6010bf14324faccec1cb90f67854e956e0bb4c71760a2d3a0c85ffadf73950",
+      "at": 1798681446
+    },
+    {
+      "step": "create a vault",
+      "by": "fund",
+      "hash": "0x96e8cc7dcf0c4b319998caf991be79568441ba4207f999a25dd881a76b9ecc31",
+      "at": 1798681448
+    },
+    {
+      "step": "deposit",
+      "by": "fund",
+      "hash": "0x2f7bb08e2ba713b3629b178b2074c4fb6966bfebbfcea076323ee26c06245946",
+      "at": 1798681481
+    },
+    {
+      "step": "propose terms",
+      "by": "fund",
+      "hash": "0x54a570504a7d842a4a972edffb80ab918de1d139cb42bd84ab5bdeef8d6ffad9",
+      "at": 1798681523
+    },
+    {
+      "step": "lend",
+      "by": "lender",
+      "hash": "0xaa7e2ea9c33ccd1983a0ad5cc870e1d658fa68bac9b53121505ceeeb43101587",
+      "at": 1798681534
+    },
+    {
+      "step": "propose terms",
+      "by": "fund",
+      "hash": "0xb4ecd27e5b5e4ada5a68cd90795c9da768f4ac24d0a6fb3cbcc5df4d81cc1e4f",
+      "at": 1798681546
+    },
+    {
+      "step": "lend",
+      "by": "other lender",
+      "hash": "0x405833eafdbe0dcd5b15f3279e20c2f86de65d46be5e2a4f358c4daa79b59a0b",
+      "at": 1798681589
+    },
+    {
+      "step": "let the reading key read",
+      "by": "lender",
+      "hash": "0x7e4107052653bfa50fe109e1e97dc983b16f2f7958cb7eb94063e079bdc6556c",
+      "at": 1798681595
+    },
+    {
+      "step": "give the guard key its three rights",
+      "by": "lender",
+      "hash": "0xd913f0c7f1d23fdea58bfbfeb21b5ccd9b79016411dfc6638d37ffe4616717e2",
+      "at": 1798681598
+    },
+    {
+      "step": "gas for the guard key",
+      "by": "operator",
+      "hash": "0x1cdeb0322b699903c29cc06de993f2c4447cf8662cc575386a03d44ef52d0152",
+      "at": 1798681600
+    },
+    {
+      "step": "Sent: ask for a private check, because no check is known",
+      "by": "guard key, through Nym",
+      "hash": "0x5d320eacbf6bee60866451c1b3e68440a944071b9bc9150b510b8d790e6e1617",
+      "at": 1798681778
+    },
+    {
+      "step": "the guardian asked for its first check, all is well",
+      "by": "guardian",
+      "at": 1798681780
+    },
+    {
+      "step": "prices fall by 55%",
+      "by": "operator",
+      "hash": "0x8392af2b8a7f409354dc57ae82dfef19b89b8a4e7a26837d4c1a3572cb212b98",
+      "at": 1798681963
+    },
+    {
+      "step": "prices fall by 55%",
+      "by": "operator",
+      "hash": "0x4b8ef129f31f819d4d117fd1acbef3a5c6a8e7f39ecdad463785c544e1b3c892",
+      "at": 1798681965
+    },
+    {
+      "step": "prices fall by 55%",
+      "by": "operator",
+      "hash": "0x17318c85f1cdbc0dc56e82121b80e1c516339c16a8ead9b6c056333a5b6f950d",
+      "at": 1798681967
+    },
+    {
+      "step": "Sent: ask for a private check, because the last check is 2 min old",
+      "by": "guard key, through Nym",
+      "hash": "0xa1f82825cfbfbd8fd10b40587857866d64a4bc13d449f9f2daf3f68ff79e1e5b",
+      "at": 1798682018
+    },
+    {
+      "step": "Sent: ask for a private check, because the last check is 2 min old",
+      "by": "guard key, through Nym",
+      "hash": "0xbd8fbc8a4c9c1c3d1adbf7dd64496cb68acb7cd962cbf02927843aefbaa3a6be",
+      "at": 1798682258
+    },
+    {
+      "step": "Sent: ask for the verdict on a shortfall, because not covered for 4 min, at 2 checks in a row",
+      "by": "guard key, through Nym",
+      "hash": "0xbe9db4997b534f7b358a996089f643255daf885cbe0b87db1265d48772db7f1e",
+      "at": 1798682381
+    },
+    {
+      "step": "the guardian froze the vault 423 seconds after the fall",
+      "by": "guardian",
+      "at": 1798682383
+    },
+    {
+      "step": "Sent: bring the proof of the verdict, because a verdict waits for its proof",
+      "by": "guard key, through Nym",
+      "hash": "0x3d229abfa42c1dcd6fa97f2d20d0fe3463fcf5ca5b1642cc951e1e146306077d",
+      "at": 1798682502
+    },
+    {
+      "step": "the sale is open",
+      "by": "guardian",
+      "at": 1798682503
+    },
+    {
+      "step": "real Chainlink price",
+      "by": "operator",
+      "hash": "0x4e26a0fc60ce8b4162c89389703001c07a8ba48b9dd1dac2af80094da2235594",
+      "at": 1798682506
+    },
+    {
+      "step": "real Chainlink price",
+      "by": "operator",
+      "hash": "0xfcc2537f8d43bfd123041058509d174fe7c4f653193db0e1af3057af8c978638",
+      "at": 1798682509
+    },
+    {
+      "step": "real Chainlink price",
+      "by": "operator",
+      "hash": "0xfd8abaacfbe659573008aeef9d01e751d3421c61dbe01ecbd00ae3fc46e3760d",
+      "at": 1798682511
+    },
+    {
+      "step": "invite the buyer",
+      "by": "other lender",
+      "hash": "0x5c38d149c96799e8fa6585cc4cc2635e22d22fcb31aafa07c27fd35b1df716be",
+      "at": 1798682514
+    },
+    {
+      "step": "sealed bid",
+      "by": "buyer",
+      "hash": "0xbeea74c001b822dd04e8fbe928e73f92e65b904c12744cedf6a90cfeb051614e",
+      "at": 1798682525
+    },
+    {
+      "step": "tallyBids",
+      "by": "anyone",
+      "hash": "0xe834ec07836a21fe064a36b7f4408da544fac60741ff7c532465a6b83f4abe5d",
+      "at": 1798682809
+    },
+    {
+      "step": "settleSale",
+      "by": "anyone",
+      "hash": "0xaab3207c45501cceb3354b741d1b926b60396c2890d458f020915468a382deb5",
+      "at": 1798682833
+    },
+    {
+      "step": "the guardian collected the payment",
+      "by": "guardian",
+      "at": 1798683038
+    },
+    {
+      "step": "Sent: collect what the sale paid, because the sale paid $57,991",
+      "by": "guard key, through Nym",
+      "hash": "0x6058c7752ae60bd7d93fe09f697aab394a15f124e8d16a4259a812bff7f0cb90",
+      "at": 1798683038
+    }
+  ]
+}

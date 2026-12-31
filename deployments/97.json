@@ -1,15 +1,15 @@
 {
   "chainId": 97,
-  "deploymentBlock": 150721420,
+  "deploymentBlock": 151581481,
   "factories": {
     "demo": {
-      "address": "0x0014eabe50d3a81f99b023d32a0b18dd17f2649c",
-      "transaction": "0x70896f06f9fcee64b9fa6969aae76450601f23218ad34adb2b90f8431c4f491b",
+      "address": "0x0d1428cd9d6e59a3e5a9f6b78a8a569336b335e9",
+      "transaction": "0xfb31e761332b967be530ccb13de3a396e534e9b965a09d2c2b9ffe36cc54e529",
       "cash": "0xbD875FBC6048461f703691793049Da082CeF9e78",
       "assets": [
         {
-          "token": "0x1d85c67230574Bb466494914A1a85d2d16bDf43B",
-          "feed": "0x365e85AC38E5AE278222A455BA1019AF2799c506",
+          "token": "0x46aE92D981598F8B020f362ae208cfeC7435418e",
+          "feed": "0xF5791A639b9101892a66bB00064d1A8d2dd688d4",
           "maxAge": 90000,
           "tiers": [
             "2000000000",
@@ -24,8 +24,8 @@
           "floor": "0"
         },
         {
-          "token": "0x8109184B61d71142AdD3755C86450E5154472b8a",
-          "feed": "0x6eBc417ffd6Bdd425ECc95C36030fbcE6E315E84",
+          "token": "0xD4178e7440b51cf97847051266781d7605d5716a",
+          "feed": "0x864bFe923B64E0ff19d3e259B7a4219da9d093c6",
           "maxAge": 90000,
           "tiers": [
             "600000000",
@@ -40,8 +40,8 @@
           "floor": "0"
         },
         {
-          "token": "0x6632e6E5d6eA9791AEAb2053a1Efb49b8c7FEA3B",
-          "feed": "0x7408b9dE0d7d21025f077Abb5852Fd26e1F6098e",
+          "token": "0x9D2bC4197eb0724a56969F9C54687faB2AA6fc5F",
+          "feed": "0xdac5f436B49fF4acb0d602c0E844d6E030f6CAB6",
           "maxAge": 90000,
           "tiers": [
             "2000000000",
@@ -67,12 +67,12 @@
       }
     },
     "standard": {
-      "address": "0xebfb985949cdc39e21693e95ee501c9456737350",
-      "transaction": "0x3bccd9c03ca8fc8b869da5f587604fc895917e5382810dceff2ab4f9ac8aecf3",
+      "address": "0x86cee4b6338a0e3bf3d6adb58904ed5c5037a0c1",
+      "transaction": "0x8667229936fe0dbbee90bfcd63c2d8f23c4b98d867be490beb2a09511cb38264",
       "cash": "0xbD875FBC6048461f703691793049Da082CeF9e78",
       "assets": [
         {
-          "token": "0x1d85c67230574Bb466494914A1a85d2d16bDf43B",
+          "token": "0x46aE92D981598F8B020f362ae208cfeC7435418e",
           "feed": "0x5741306c21795FdCBb9b265Ea0255F499DFe515C",
           "maxAge": 90000,
           "tiers": [
@@ -88,7 +88,7 @@
           "floor": "0"
         },
         {
-          "token": "0x8109184B61d71142AdD3755C86450E5154472b8a",
+          "token": "0xD4178e7440b51cf97847051266781d7605d5716a",
           "feed": "0x143db3CEEfbdfe5631aDD3E50f7614B6ba708BA7",
           "maxAge": 90000,
           "tiers": [
@@ -104,7 +104,7 @@
           "floor": "0"
         },
         {
-          "token": "0x6632e6E5d6eA9791AEAb2053a1Efb49b8c7FEA3B",
+          "token": "0x9D2bC4197eb0724a56969F9C54687faB2AA6fc5F",
           "feed": "0x2514895c72f50D8bd4B4F9b1110F0D6bD2c97526",
           "maxAge": 90000,
           "tiers": [
@@ -133,41 +133,42 @@
   },
   "tokens": [
     {
-      "address": "0x1d85c67230574bb466494914a1a85d2d16bdf43b",
-      "transaction": "0x0044b910c06a62a4e78fb7e926eda50d0192d225de8fd645e86d67e1bb800939"
+      "address": "0x46ae92d981598f8b020f362ae208cfec7435418e",
+      "transaction": "0x3ffa097cc9ef84ca116e521244e80c531c4f6911282adbf3cc39e82997cd3921"
     },
     {
-      "address": "0x8109184b61d71142add3755c86450e5154472b8a",
-      "transaction": "0xcdfd05e52c79c6fb1d12406a73c0104e00c407f171d185db389e2a6ecc5458aa"
+      "address": "0xd4178e7440b51cf97847051266781d7605d5716a",
+      "transaction": "0x3acae177d4c0994ca8632910504ebde5ee1dc62da1fe3e54fb4bbc1b5bbdd411"
     },
     {
-      "address": "0x6632e6e5d6ea9791aeab2053a1efb49b8c7fea3b",
-      "transaction": "0x68854e2bc45965dab3fbba95c605443118b56878d0a20cc33a906f987235d2e0"
+      "address": "0x9d2bc4197eb0724a56969f9c54687fab2aa6fc5f",
+      "transaction": "0x98d8fd2497851c86df1a2a18a8e076bc1b490ed0bab3c061fc51c26ad7e0f4a3"
     }
   ],
   "shockFeeds": [
     {
-      "address": "0x365e85ac38e5ae278222a455ba1019af2799c506",
-      "transaction": "0x577c3f32ef0aa133b6c977cc64f6346d4225fb220ceb19bc38b1710c8b48ff2a"
+      "address": "0xf5791a639b9101892a66bb00064d1a8d2dd688d4",
+      "transaction": "0xa63d0eec9a5417aa036ea1caf46eb36bbdff3cb1e4c38eaeb08ab0a9a8bce7ca"
     },
     {
-      "address": "0x6ebc417ffd6bdd425ecc95c36030fbce6e315e84",
-      "transaction": "0x57ea48aed0cf879d455424f209507aa8e2b201816ab2e4c20d83f5e60583ef75"
+      "address": "0x864bfe923b64e0ff19d3e259b7a4219da9d093c6",
+      "transaction": "0xf13158de85156fae8a23985b04cda3eaa942101e0ba973de5c2e8257f6d5aafc"
     },
     {
-      "address": "0x7408b9de0d7d21025f077abb5852fd26e1f6098e",
-      "transaction": "0x722715d08b04dc3a017e00e3386507173ad41789c00c06999e0c7d3632873e86"
+      "address": "0xdac5f436b49ff4acb0d602c0e844d6e030f6cab6",
+      "transaction": "0xc8392c5b06907c4c8d8aa0ef9e04139e74580619321dfdf361cfb888a15639d2"
     }
   ],
   "libraries": {
-    "Consent": "0x159D7A50a2B64bf6b08809e06D2a0C02a9133F95",
-    "Declarations": "0xAa9fdC1131A0C0044a90F5CD274605de4E26f820",
-    "Defaults": "0x4556E82D3ecc45f15935A75b34049c68C3A6f7CB",
-    "Loans": "0x80702fdaB5d15d5aa51860E6287d9442D13104fB",
+    "Consent": "0x6D9CB175fE28BB5A64383A30A348019aE4c3B37a",
+    "Declarations": "0x9Dcb40DBEb3c905ff0b837A851E85Ec39355015f",
+    "Defaults": "0xED421e0d2cD427882b8748C4849A8a7b0665d181",
+    "Loans": "0xf8AdDCAc6cf27b6f6f0db44e541673BCE052c3aE",
     "Lots": "0x473b966C9f368aF8e6fF8Db7B84f1c68Db657Fe6",
-    "Resale": "0xE7F75eA21877EC1362802385f2D836C249644b4a",
-    "Sale": "0x16C50571260CD8f413795C179562c0E64C94fbAf",
+    "Resale": "0x2F6555612412895581926a65596Fe4CEF65bAb51",
+    "Sale": "0x4d9f4b3c819D15c7F42E324bD89f1D14005DD664",
     "Setup": "0x4063196E13593a0833645688eF85051368Dc81D7",
-    "Treasury": "0x75A0a709360d0A045a55cd5c87cDd24651161863"
+    "Tenders": "0x89C51D50023C692d95466eEF0b389Cd25401a692",
+    "Treasury": "0xf12f837dE0073a452b2D8322421dc54C50a02409"
   }
 }

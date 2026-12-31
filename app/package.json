@@ -10,10 +10,15 @@
     "check": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
     "serve": "node test/serve.mjs",
+    "local": "node build.mjs && echo 'Open http://localhost:8123' && SITE=https://filigrane-nu.vercel.app node test/serve.mjs 8123",
     "test:page": "node test/page.mjs",
     "test:story": "node test/story.mjs",
     "test:wake": "node test/wake.mjs",
     "test:quantum": "node test/quantum.mjs",
+    "test:kept": "node test/kept.mjs",
+    "test:uses": "node test/routes.mjs http://localhost:8123 direct uses /dev/null 4",
+    "test:accounts": "node test/accounts.mjs",
+    "test:tender": "node test/tender.mjs",
     "test:leaks": "node test/leaks.mjs"
   },
   "dependencies": {

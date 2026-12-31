@@ -7,8 +7,8 @@ import { createPublicClient, createWalletClient, http, isAddress, keccak256, par
 import { privateKeyToAccount } from "viem/accounts";
 import { bscTestnet } from "viem/chains";
 
-// One gift pays the whole story of the Play page: measured on BSC testnet, it spends 0.0015 and leaves 0.0003 in the test lenders.
-const GIFT = parseEther("0.0021"), LOW = parseEther("0.0014");
+// One gift pays the whole story of the Play page. Its transactions use 17M gas on BSC testnet, 0.0017 at 0.1 gwei, and its three lenders receive 0.001, and the last one needs 0.0004 in hand.
+const GIFT = parseEther("0.0032"), LOW = parseEther("0.002");
 const transport = http("https://bsc-testnet-rpc.publicnode.com", { retryCount: 3 });
 const client = createPublicClient({ chain: bscTestnet, transport });
 /** The first node sometimes refuses a transaction because it is full, so both get the same signed one. */
