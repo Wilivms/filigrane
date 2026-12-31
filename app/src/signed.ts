@@ -12,6 +12,10 @@ export const kind = (number: bigint): Kind => ({ name: "Filigrane Account", abi:
 
 // ---------------------------------------------------------------- wallet
 
+/** A browser shows one request at a time, and refuses a second one. */
+let turn: Promise<unknown> = Promise.resolve();
+const alone = <T>(ask: () => Promise<T>): Promise<T> => { const mine = turn.then(ask, ask); turn = mine.catch(() => {}); return mine; };
+
 type Provider = { request: (q: { method: string; params?: unknown }) => Promise<unknown> };
 /** A wallet that only signs. It shows the content of each message, and sends nothing. */
 export function walletKey(provider: Provider, address: Address): Key {
@@ -19,7 +23,7 @@ export function walletKey(provider: Provider, address: Address): Key {
   return {
     publicKey, keyHash: keccak256(publicKey), readable: true, asks: true,
     async sign(message) {
-      const signature = (await provider.request({ method: "eth_signTypedData_v4", params: [address, forWallet(message)] })) as Hex, v = Number(`0x${signature.slice(130)}`);
+      const signature = await alone(() => provider.request({ method: "eth_signTypedData_v4", params: [address, forWallet(message)] }) as Promise<Hex>), v = Number(`0x${signature.slice(130)}`);
       return v < 27 ? concat([signature.slice(0, 130) as Hex, numberToHex(v + 27, { size: 1 })]) : signature; // some hardware wallets count from zero
     },
   };
@@ -44,11 +48,12 @@ export function split(der: Uint8Array): { r: bigint; s: bigint } {
   const r = next(), s = next();
   return { r, s: s > ORDER / 2n ? ORDER - s : s };
 }
-const authType = [{ type: "tuple", components: [{ name: "r", type: "bytes32" }, { name: "s", type: "bytes32" }, { name: "challengeIndex", type: "uint256" }, { name: "typeIndex", type: "uint256" }, { name: "authenticatorData", type: "bytes" }, { name: "clientDataJSON", type: "string" }] }] as const;
+/** The six fields one after the other, without the offset that a struct would have in front: the library of the contract reads them so. */
+const authType = [{ name: "r", type: "bytes32" }, { name: "s", type: "bytes32" }, { name: "challengeIndex", type: "uint256" }, { name: "typeIndex", type: "uint256" }, { name: "authenticatorData", type: "bytes" }, { name: "clientDataJSON", type: "string" }] as const;
 /** What the contract reads: the signature, and the data that the browser signed around the message. */
 export function wrap(answer: { signature: ArrayBuffer; authenticatorData: ArrayBuffer; clientDataJSON: ArrayBuffer }): Hex {
   const { r, s } = split(new Uint8Array(answer.signature)), text = new TextDecoder().decode(answer.clientDataJSON);
-  return encodeAbiParameters(authType, [{ r: numberToHex(r, { size: 32 }), s: numberToHex(s, { size: 32 }), challengeIndex: BigInt(text.indexOf('"challenge"')), typeIndex: BigInt(text.indexOf('"type"')), authenticatorData: bytesToHex(new Uint8Array(answer.authenticatorData)), clientDataJSON: text }]);
+  return encodeAbiParameters(authType, [numberToHex(r, { size: 32 }), numberToHex(s, { size: 32 }), BigInt(text.indexOf('"challenge"')), BigInt(text.indexOf('"type"')), bytesToHex(new Uint8Array(answer.authenticatorData)), text]);
 }
 const CLOSED = "The passkey request was closed. Nothing happened.";
 const closed = (error: unknown): never => { throw (error as Error).name === "NotAllowedError" ? new Error(CLOSED) : error; };
@@ -57,7 +62,7 @@ export function passkeyKey({ id, publicKey }: Passkey): Key {
   return {
     publicKey, keyHash: keccak256(publicKey), asks: true,
     async sign(message) {
-      const got = (await navigator.credentials.get({ publicKey: { challenge: hexToBytes(hashTypedData(message)) as Uint8Array<ArrayBuffer>, userVerification: "required", allowCredentials: [{ type: "public-key", id }] } }).catch(closed)) as PublicKeyCredential;
+      const got = await alone(async () => (await navigator.credentials.get({ publicKey: { challenge: hexToBytes(hashTypedData(message)) as Uint8Array<ArrayBuffer>, userVerification: "required", allowCredentials: [{ type: "public-key", id }] } }).catch(closed)) as PublicKeyCredential);
       return wrap(got.response as AuthenticatorAssertionResponse);
     },
   };

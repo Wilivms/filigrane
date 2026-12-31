@@ -92,14 +92,14 @@ export class Account {
   readonly reader: Reader;
   private created = false;
   private next = 0n;
-  private constructor(readonly network: Network, readonly kind: Kind, readonly address: Address, readonly key: Key) {
+  private constructor(readonly network: Network, readonly kind: Kind, readonly address: Address, readonly key: Key, readonly firstKeyHash: Hex) {
     this.reader = new Reader(network, kind, address, key);
   }
 
   /** The address follows from the key, so it is known before the account exists. */
   static async open(network: Network, kind: Kind, key: Key, firstKeyHash = key.keyHash): Promise<Account> {
     const address = (await network.client.readContract({ address: network.factory, abi: kind.factoryAbi, functionName: "accountOf", args: [firstKeyHash, ...kind.first] })) as Address;
-    return new Account(network, kind, address, key);
+    return new Account(network, kind, address, key, firstKeyHash);
   }
 
   /** An account that is not created yet can receive, but it cannot read: nobody can ask it if a permission is its own. */

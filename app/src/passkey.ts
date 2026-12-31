@@ -15,11 +15,12 @@ const bytes = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 const secretOf = (c: PublicKeyCredential) => (c.getClientExtensionResults() as any).prf?.results?.first as ArrayBuffer | undefined;
 const TOO_OLD = "This passkey cannot hold an account here. Try another device or browser, or connect a wallet.";
 
-async function ask(id?: ArrayBuffer): Promise<ArrayBuffer> {
-  const got = (await navigator.credentials.get({ publicKey: {
+const sign = async (id?: ArrayBuffer) =>
+  (await navigator.credentials.get({ publicKey: {
     challenge: bytes(32), userVerification: "required", allowCredentials: id ? [{ type: "public-key", id }] : [],
     extensions: { prf: { eval: { first: PROMPT } } } as AuthenticationExtensionsClientInputs,
   } })) as PublicKeyCredential;
+function secretIn(got: PublicKeyCredential): ArrayBuffer {
   const secret = secretOf(got);
   if (!secret) throw new Error(TOO_OLD);
   return secret;
@@ -32,14 +33,25 @@ async function make(): Promise<ArrayBuffer> {
     extensions: { prf: { eval: { first: PROMPT } } } as AuthenticationExtensionsClientInputs,
   } })) as PublicKeyCredential;
   if (!(made.getClientExtensionResults() as any).prf?.enabled) throw new Error(TOO_OLD);
-  return secretOf(made) ?? ask(made.rawId); // many devices only answer at the first sign-in
+  return secretOf(made) ?? secretIn(await sign(made.rawId)); // many devices only answer at the first sign-in
 }
-export async function passkeyAccounts(create: boolean) {
-  if (!window.PublicKeyCredential) throw new Error("This browser has no passkeys. Connect a wallet instead.");
-  let secret: ArrayBuffer;
-  try { secret = await (create ? make() : ask()); }
-  catch (error) { if ((error as Error).name === "NotAllowedError") throw new Error("The passkey request was closed. Nothing happened."); throw error; }
-  return derive(new Uint8Array(secret));
+const closed = (error: unknown): never => { throw (error as Error).name === "NotAllowedError" ? new Error("The passkey request was closed. Nothing happened.") : error; };
+const supported = () => { if (!window.PublicKeyCredential) throw new Error("This browser has no passkeys. Connect a wallet instead."); };
+export async function newAccounts() { supported(); return derive(new Uint8Array(await make().catch(closed))); }
+/** Asks for a passkey, of any kind. Only `accountsOf` knows if it holds the accounts of this file. */
+export async function signIn() { supported(); return sign().catch(closed) as Promise<PublicKeyCredential>; }
+export const accountsOf = (got: PublicKeyCredential) => derive(new Uint8Array(secretIn(got)));
+/** The ordinary accounts of this device: they carry the orders of an account that only signs, pay its gas, and play test lenders. They hold nothing else. */
+const DEVICE = "filigrane.device";
+let device: Uint8Array | null = null;
+export function deviceAccounts() {
+  if (!device) {
+    let kept: string | null = null;
+    try { kept = localStorage.getItem(DEVICE); } catch { /* storage is off: they last until the page closes */ }
+    device = /^0x[0-9a-f]{64}$/.test(kept ?? "") ? hexToBytes(kept as Hex) : bytes(32);
+    try { localStorage.setItem(DEVICE, toHex(device)); } catch { /* same */ }
+  }
+  return derive(device);
 }
 const GUEST = "filigrane.guest";
 export function guestAccounts() {

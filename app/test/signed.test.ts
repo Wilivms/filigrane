@@ -30,8 +30,11 @@ test("s is always given in its low form", () => {
 });
 test("the contract finds the challenge and the type where the page says", () => {
   const { privateKey } = passkey(), text = '{"type":"webauthn.get","challenge":"AAAA","origin":"https://example.org"}', bytes = (b: Uint8Array) => new Uint8Array(b).buffer;
-  const [auth] = decodeAbiParameters([{ type: "tuple", components: [{ name: "r", type: "bytes32" }, { name: "s", type: "bytes32" }, { name: "challengeIndex", type: "uint256" }, { name: "typeIndex", type: "uint256" }, { name: "authenticatorData", type: "bytes" }, { name: "clientDataJSON", type: "string" }] }] as const, wrap({ signature: bytes(sign("sha256", Buffer.from("x"), privateKey)), authenticatorData: bytes(hexToBytes("0x0102")), clientDataJSON: bytes(Buffer.from(text)) }));
-  assert.ok(text.slice(Number(auth.challengeIndex)).startsWith('"challenge":"'));
-  assert.ok(text.slice(Number(auth.typeIndex)).startsWith('"type":"webauthn.get"'));
-  assert.equal(auth.clientDataJSON, text);
+  const data = wrap({ signature: bytes(sign("sha256", Buffer.from("x"), privateKey)), authenticatorData: bytes(hexToBytes("0x0102")), clientDataJSON: bytes(Buffer.from(text)) }), words = ["bytes32", "bytes32", "uint256", "uint256", "bytes", "string"].map((type) => ({ type }));
+  // The contract reads the six fields from the first byte: the place of the first long one is in the fifth word, right after them.
+  assert.equal(BigInt(`0x${data.slice(2 + 4 * 64, 2 + 5 * 64)}`), 6n * 32n);
+  const [, , challengeIndex, typeIndex, , clientDataJSON] = decodeAbiParameters(words, data) as [string, string, bigint, bigint, string, string];
+  assert.ok(text.slice(Number(challengeIndex)).startsWith('"challenge":"'));
+  assert.ok(text.slice(Number(typeIndex)).startsWith('"type":"webauthn.get"'));
+  assert.equal(clientDataJSON, text);
 });
