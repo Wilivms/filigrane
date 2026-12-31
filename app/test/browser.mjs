@@ -26,9 +26,13 @@ const ahead = block ? Number(block.timestamp) * 1000 - Date.now() : 0;
 export async function circulate() {
   const { cash, assets } = (await fetch(`${base}/deployment.json`).then((r) => r.json())).factories.demo, from = (await ask("eth_accounts"))[9], word = (x) => x.toString(16).padStart(64, "0");
   for (const to of [cash, ...assets.map((a) => a.token)]) {
-    const hash = await ask("eth_sendTransaction", [{ from, to, data: `0x2893c5b0${word(BigInt(from))}${word(1_000_000n)}`, gas: "0x1e8480" }]); // mint(address,uint64)
+    // Several tests can start together, with the same account: only one of two equal transactions is taken, and the other asks again.
     let receipt = null;
-    for (let n = 0; hash && !receipt && n < 50; n++) { receipt = await ask("eth_getTransactionReceipt", [hash]); if (!receipt) await sleep(100); }
+    for (let n = 0; receipt?.status !== "0x1" && n < 100; n++) {
+      const hash = await ask("eth_sendTransaction", [{ from, to, data: `0x2893c5b0${word(BigInt(from))}${word(1_000_000n)}`, gas: "0x1e8480" }]); // mint(address,uint64)
+      for (let k = 0; hash && !receipt && k < 20; k++) { receipt = await ask("eth_getTransactionReceipt", [hash]); if (!receipt) await sleep(100); }
+      if (receipt?.status !== "0x1") { receipt = null; await sleep(100 + Math.random() * 200); }
+    }
     if (receipt?.status !== "0x1") throw new Error(`The first mint of ${to} failed.`);
   }
 }

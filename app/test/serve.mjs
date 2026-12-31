@@ -1,4 +1,4 @@
-/** Serves dist/ with the real functions of api/, for the tests. `node test/serve.mjs 8123`. KEEP_URL is the address of a local `npm run keep`; a test never wakes the real demo. GAS_URL is a deployed site whose test gas is used, for a test on chain 97 before a push. SITE does the same for every function: `npm run local` uses it, to open the site from the visitor's own computer. */
+/** Serves dist/ with the real functions of api/, for the tests. `node test/serve.mjs 8123`. KEEP_URL is the address of a local `npm run keep`; a test never wakes the real demo. GAS_URL is a deployed site whose test gas is used, for a test on chain 97 before a push. SITE does the same for every function: `npm run local` uses it, to open the site from the visitor's own computer. ALSO adds one address, the local node of a test, to the policy of the private page: all the rest of the policy stays. */
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
@@ -19,5 +19,6 @@ createServer(async (request, response) => {
     return response.writeHead(answer.status, { "content-type": "application/json" }).end(await answer.text());
   }
   const file = join(dist, normalize(pathname === "/" ? "/index.html" : pathname));
-  await readFile(file).then((bytes) => response.setHeader("content-type", TYPES[extname(file)] ?? "application/octet-stream").end(bytes), () => response.writeHead(404).end());
+  const also = process.env.ALSO && file.endsWith("index.html") ? (b) => { const page = String(b), next = page.replace("connect-src 'self'", `connect-src 'self' ${process.env.ALSO}`); if (next === page) throw new Error("the policy of the page has changed"); return next; } : (b) => b;
+  await readFile(file).then(also).then((bytes) => response.setHeader("content-type", TYPES[extname(file)] ?? "application/octet-stream").end(bytes), () => response.writeHead(404).end());
 }).listen(Number(process.argv[2] ?? 8123), "127.0.0.1");
