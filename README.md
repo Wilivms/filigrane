@@ -4,15 +4,13 @@
 
 *French for "watermark": hidden in the banknote, yet it proves the note is real.*
 
-**One encrypted collateral vault that rival lenders can share without seeing each other.**
+**Rival lenders share one collateral vault without seeing each other. Zama hides how much. Nym hides who asks.**
 
 > **Status: live on BSC testnet.** Try it on [filigrane-nu.vercel.app](https://filigrane-nu.vercel.app). The contracts pass their tests and the whole story ran onchain. They are not audited by a professional firm.
 
 ## The idea in 2 minutes
 
-A fund borrows from several lenders. Today, each lender holds its own slice of collateral and sees only that slice.
-
-**That hurts both sides.**
+A fund borrows from several lenders. Each one holds its own slice of collateral and sees only that slice. **That hurts both sides.**
 
 - **Lenders** discover the total debt when it is too late. Archegos cost its banks [about $10B](https://fortune.com/2021/07/29/credit-suisse-report-archegos-loss-bank-massive-culture-problem/). Three Arrows Capital owed [$3.5B to 27 companies](https://www.theblock.co/post/158169/three-arrows-capital-3ac-creditors-list-3-5-billion-crypto-affidavits).
 - **The fund** can lose collateral to one worried lender, even when all its collateral together would cover all its loans. In our backtest, a fund with three separate lenders faces a seizure in **11.5%** of 30-day periods, against **9.1%** with one shared vault. The gain is real and modest: it does not protect against a crash.
@@ -21,91 +19,104 @@ Lenders could simply share their books. They won't, because they compete.
 
 **Filigrane puts all the collateral in one vault and keeps every loan encrypted.** The contract adds up amounts that it cannot read, and answers one question: are the lenders covered? If a new loan would break that, no money moves.
 
+**Encryption is only half of the secret.** When prices fall, one lender looks at its loan more often than the others. The servers see it, and that question alone says that this lender is worried. So the page and the lender's own program can send everything through the [Nym mixnet](https://nym.com). The servers get the question, not who asks.
+
+## The blind tender
+
+A fund asks its lenders for a sum and gives a highest rate, both encrypted. Up to 8 lenders answer with an encrypted amount and an encrypted rate, their money locked. The contract serves the lowest rates first, checks that the collateral covers the whole, lends, and gives the rest back.
+
+- **Each lender earns the rate it asked.** One rate for all would tell everyone the rate of the last one served. The price of that choice: a lender has a reason to ask a little more than its true minimum.
+- **All or nothing on the collateral.** If it does not cover the whole sum, nobody lends and nobody is told why.
+- **The public** sees who answered and when. Never a rate, an amount or a result. [A tender that lent](https://testnet.bscscan.com/tx/0x8da5cb2461430596f13bf6ab2ab7a69799ff59b5af7054514e2304d0f7b0648f) and [one that lent nothing](https://testnet.bscscan.com/tx/0x4a51e3323539517bf8e28770da1f4fff1be796d48e2acd530ad2cd08c42a27fe) look the same: same calls, same number of events. From the same state, they cost the same gas ([test](contracts/test/Tender.t.sol), `test_a_tender_looks_the_same_whatever_its_result`).
+
+With public amounts, lenders would copy the best rate and the fund would show everyone how much it needs.
+
+## Then, for the life of the loan
+
 | What happens | What the vault does | What the public learns |
 |---|---|---|
-| The fund wants a loan | Lends only if first-rank lenders stay covered | That someone tried, not the amount or the answer |
-| It also borrows elsewhere | Each lender can declare that debt in secret and set a maximum. Above it, its next loan is refused | That a declaration exists |
-| It needs more room | Offers a secret fee. Each first-rank lender votes in secret, and one refusal is enough | Yes or no |
+| The fund needs more room | Offers a secret fee. Each first-rank lender votes in secret, and one refusal is enough | Yes or no |
 | Prices fall | Tells only the fund and its first-rank lenders if the collateral is short. The fund has a grace period to fix it | Nothing until a lender asks for the proof |
 | One loan is late | Sells 1/8, 1/4 or 1/2 of the collateral, if that pays it and the others stay covered. Then it goes on | That a part was sold |
 | It cannot recover | Sells everything by sealed bids and pays in a fixed order: first rank, reserve, second rank, then the fund | The total paid to each rank |
 
-A lender from outside the vault can also register its loan: it gets second rank on the collateral, and 20% of that loan stays inside as a safety reserve.
+Direct loans, second-rank loans with a reserve, secret declarations of outside debt, resale and read-only access are in [docs/FEATURES.md](docs/FEATURES.md).
 
 ## Try it in 2 minutes
 
 Open [filigrane-nu.vercel.app](https://filigrane-nu.vercel.app). You need no wallet, no account and no gas.
 
-1. **Look.** On the home page, choose **Lender A**: the Zama network decrypts its loan for you. Press **Try to read it** next to Lender B's loan: the network refuses. **The fund** reads everything.
-2. **Play.** Press **Play the story**. You pledge collateral as the fund, lend as Lender A, then try to lend as its rival, Lender B. These are real transactions on BSC testnet, sent by throwaway accounts made in the page. It takes about a minute ([measured](docs/COSTS.md#a-visitor)).
-3. **Compare.** Lender B was refused. Switch between **Everyone**, **Lender A**, **Lender B** and **The fund** to see who can tell. Onchain, both loans look alike.
-4. **Attack.** On **Attack**, try to read a loan, take the collateral or force a sale. Every attempt runs against the live contracts.
+1. **Look.** On the home page, choose **Lender A**: the Zama network decrypts its loan for you. **The fund** reads everything. Anyone else reads nothing.
+2. **Play.** Press **Play the story**. A fund asks three rival lenders for money. You are one of them: choose your rate and offer $40K. The page plays the others. These are real transactions on BSC testnet, sent by throwaway accounts made in the page. It takes about a minute, or five with the private connection on ([measured](docs/COSTS.md#a-visitor)).
+3. **Compare.** Switch between **Everyone**, **You**, **Lender B**, **Lender C** and **The fund** to see who can tell which offer was served.
+4. **Attack.** On **Attack**, try to read a loan, take the collateral or force a sale, against the live contracts. Then press **Find out who is looking**: this one works, until you turn on the private connection.
 
-## Then test every feature
+## Who asks: the private connection and the guardian
 
-Press **Go on with this vault** at the end of the story, or press **Lender** or **Fund** at the top. **Start now** makes accounts that last as long as the tab. A passkey lets you come back to them. Either way you get both seats, and test money is free. Switch seats at the top of the page. Amounts are in thousands of dollars. Follow this order:
+- **On the site**, one switch sends every request through Nym: readings, encryption, decryption, transactions, test gas. Nothing falls back to a direct connection. The browser itself refuses what would go around ([23 ways out tried for real](app/test/leaks.mjs)).
+- **Accounts that sign without sending.** A normal wallet sends its transactions through its own servers. Here, a wallet or a passkey signs an order, the page carries it through Nym, and any address pays the gas ([SignedAccount.sol](contracts/src/account/SignedAccount.sol)). The passkey is checked by BNB Chain itself, at the P-256 precompile `0x100`.
+- **The guardian** is a program that a lender runs at home. It watches one vault day and night, with the same messages at the same moments whether all is well or not. Its key can ask for a verdict and collect a payment, never lend or transfer. On BSC testnet, prices fell and [it did the rest alone, through Nym](docs/ROUTING-REPORT.md#the-guardian-does-not-show-that-it-worries) ([how it works](docs/GUARDIAN.md)).
 
-| Feature | Seat and page | What to do |
+**What it costs in time.** Medians on the public site, [all measured the same day](docs/ROUTING-REPORT.md#time):
+
+| | Direct | Through Nym |
 |---|---|---|
-| **Open a vault** | Fund, Borrow | **Create my vault**, then **Deposit** 100 of BTC |
-| **Get a loan** | Fund, Borrow, then Lender, Lend | **New loan offer** to yourself: first rank, 60 days. Switch seat and lend 10 |
-| **Refused loan** | Same | Send another offer and try to lend 200. Nothing moves, and only the two of you know |
-| **Private check** | Lender, Positions | **Check the coverage**. Only the fund and first-rank lenders read the answer |
-| **Secret debt limit** | Lender, Positions, Debt | Set the maximum to 5 and press **Declare in secret**. You already lent 10, so your next loan is refused. Then press **Remove it** |
-| **Secret vote** | Fund, Borrow, then Lender, Positions | **Ask for an exception**. The page adds three test lenders in one or two minutes. Ask the lenders, switch seat, give the last vote and press **Publish the result** |
-| **Late loan, partial sale** | Fund, Borrow, then Lender | Offer a second-rank loan of 4 minutes and lend 10. Wait for the due date and 3 more minutes. In Positions, choose that loan, then Problem, and press **Prove that it is unpaid** |
-| **Sealed auction** | Lender, Auctions | Invite yourself and bid. After 5 minutes, press **Publish it now** if the result is not there yet. The late loan is paid and the vault goes on |
-| **Full sale** | Same pages, with new accounts | Deposit 100, then lend 60 in first rank for 4 minutes and leave it unpaid. A part would not be enough, so everything is sold. Collect your money in Positions |
-| **Read-only access** | Any seat, Activity | **Give a read-only access** to an auditor's address, until a date. A minute later, the auditor presses **Open one I received**, then **Fund** at the top to see the vault. It can read and never act |
-| **Resale of a loan** | Lender, Positions, Sell | Sell a second-rank loan at a secret price. The buyer must be another second-rank lender of this vault, with a loan that ends the same day, so this one needs a second person: the fund sends an offer to the lender address of each of you |
-| **Post-quantum account** | Any seat, when you open an account | **Post-quantum account**, then the same steps as above. Its signatures are made to resist quantum computers ([what that covers](SECURITY.md#post-quantum-accounts)) |
-| **Hidden visitor** | Attack | **Find out who is looking**, then turn on the [private connection](docs/PRIVATE-CONNECTION.md), which takes about a minute to open, and look again |
+| Open the page and read the first vault | 0.5 s | 33 s |
+| Decrypt my loan | 2.8 s | 11 s |
+| Lend | 24 s | 90 s |
+| Answer a tender | 18 s | 86 s |
 
-The waiting times are those of the demo. The standard vaults give the fund a full day. A normal wallet works too, with your own test gas.
+On the demo vaults, a vote is open for five minutes: through Nym, one visitor who plays every lender can be too late.
+
+Every connection, with its route and its reason: [docs/ROUTING-REPORT.md](docs/ROUTING-REPORT.md).
 
 ## The five judging questions
 
 | | Answer | Where to check |
 |---|---|---|
-| **Use case** | Rival lenders share one collateral without a middleman who reads every book. With public amounts, no lender would join | [The idea](#the-idea-in-2-minutes) |
-| **Confidentiality** | Amounts, rates, votes, bids and declarations stay encrypted. A refused loan looks like an accepted one: same status, same events, 128 gas apart on 1.67M. The amount does not change the gas either ([measured from zero to the largest](docs/COSTS.md#does-the-gas-tell-the-amount)) | [who can see what](#would-it-break-if-the-data-were-public), [a refused loan](https://testnet.bscscan.com/tx/0xdaa0f5d95da25b43a3a19ea895bfb47714a2aaf28b7345d946206ee2c4f9fef0) and [the same one accepted](https://testnet.bscscan.com/tx/0x34f95395a671bcdca149bdfcd64a55528aa76bb587df8646c627d9731e803752) |
-| **End to end** | Loans, votes, outside debt, late payments, sealed sales and payouts, all from the site | [the story onchain](#proof-that-it-runs), [every feature](#then-test-every-feature) |
+| **Use case** | Rival lenders share one collateral and compete for a loan without a middleman who reads every book. With public amounts, no lender would join | [The idea](#the-idea-in-2-minutes) |
+| **Confidentiality** | Amounts, rates, votes, bids and declarations stay encrypted. A refused loan looks like an accepted one: same status, same events, 140 gas apart on 1.68M. The amount does not change the gas either ([measured from zero to the largest](docs/COSTS.md#does-the-gas-tell-the-amount)) | [who can see what](#would-it-break-if-the-data-were-public), [a refused loan](https://testnet.bscscan.com/tx/0xa976ef5e9a75aa7d22d75595360e2954601e06317b98c16471280454193806cb) and [the same one accepted](https://testnet.bscscan.com/tx/0xcd827cd732a96e21328b6e9ead4b71a1a2c5888352333a1eafe25a7708a8854c) |
+| **End to end** | Tenders, loans, votes, late payments, sealed sales and payouts, all from the site | [the story onchain](#proof-that-it-runs), [every feature](docs/FEATURES.md) |
 | **Experience** | A first loan without wallet, account or gas. Amounts are typed and read in dollars | [Play the story](https://filigrane-nu.vercel.app/#play) |
-| **Mainnet readiness** | 203 contract tests, each known attack has one, random sequences checked against a plain copy of the rules, measured limits | [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md), [path to mainnet](#path-to-mainnet) |
+| **Mainnet readiness** | 274 contract tests, each known attack has one, random sequences checked against a plain copy of the rules, measured limits | [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md), [path to mainnet](#path-to-mainnet) |
 
 ## Proof that it runs
 
-**Example** ([tested](contracts/test/Limits.t.sol), `test_readme_example`): five lenders share a vault and an outside lender adds 50. Prices drop 35%: the reserve holds and nothing is sold. Prices drop 50%: the vault sells, all five first-rank lenders are repaid in full, and the outside lender loses 45 of its 50. No lender ever saw another's loan.
+**The story onchain** (200 real transactions, all in [deployments/story-97.json](deployments/story-97.json)): [a secret offer](https://testnet.bscscan.com/tx/0x74a4e38f120881851f02c0522412b9bcaac72ad661cdc7966c926b651dd54396), [the count that chooses and lends](https://testnet.bscscan.com/tx/0x8da5cb2461430596f13bf6ab2ab7a69799ff59b5af7054514e2304d0f7b0648f), [a loan above the limit moves nothing](https://testnet.bscscan.com/tx/0xa976ef5e9a75aa7d22d75595360e2954601e06317b98c16471280454193806cb), [five secret votes accept it](https://testnet.bscscan.com/tx/0x1b81ba5b390939a70d61a25043f1dfd0b316c7f36d827524a189c38102761cd1), [a sealed bid](https://testnet.bscscan.com/tx/0xecd815aedf7ff8cb0e6507aaf5c72bdd5d206ae3b2d15f304a3467b719e318cb), [the payout by rank](https://testnet.bscscan.com/tx/0xb6774d770b58e7521672f1d8943454548525dba4c6523d5f0e79768d13646e2f).
 
-**The same story onchain** (173 real transactions, all in [deployments/story-97.json](deployments/story-97.json)): [a loan above the limit moves nothing](https://testnet.bscscan.com/tx/0xdaa0f5d95da25b43a3a19ea895bfb47714a2aaf28b7345d946206ee2c4f9fef0), [five secret votes accept it](https://testnet.bscscan.com/tx/0xb3f5649f772a44a7cc9b57701849e717cde7b0e6000813e5e399235bd8ce4af6), [the reserve holds a fall](https://testnet.bscscan.com/tx/0x7b0e4d4fabc8c3735c57d052ad59e635be68c817606c4689ba00ff17c4927e94), [a sealed bid](https://testnet.bscscan.com/tx/0xf409c5d7ed0e215f0e016a8aadfb4b9afce71db4f4295236def654c8f72e35e6), [the payout by rank](https://testnet.bscscan.com/tx/0xc7332fa0513b6b55e9c7b54a7e7ce9b69b8bb67f5a44d0b743be92a295856282).
+**One tender, three kinds of account, all through Nym.** On the public site, a fund asked for $30K at 5% at most. Three lenders offered $10K each: [a passkey at 2%](https://testnet.bscscan.com/tx/0xe00fb750e14eba0ce3b2b2ee1bafc3632e2ad28d71b37a0618de77ad1b01cb82), [a post-quantum account at 3%](https://testnet.bscscan.com/tx/0x60f937e14e19f16dfda7ed602ca0cc87f5206645240a870ea0366b3c21450fb5) and [a wallet that only signs at 4%](https://testnet.bscscan.com/tx/0xa5784f550e00455aa79c88ba3dc31b92b245352fb36c5dfbe98866c8b5b5cf55). Each was served, then decrypted its own loan. No request to another server left the three browsers directly ([all 12 transactions](deployments/tender-97.json)).
+
+**Example** ([tested](contracts/test/Limits.t.sol), `test_readme_example`): five lenders share a vault and an outside lender adds 50. Prices drop 35%: the reserve holds and nothing is sold. Prices drop 50%: the vault sells, all five first-rank lenders are repaid in full, and the outside lender loses 45 of its 50. No lender ever saw another's loan.
 
 ## Would it break if the data were public?
 
-Yes. Lenders would see each other's book, and traders could target the fund's liquidation price.
+Yes. Lenders would see each other's book and rates, and traders could target the fund's liquidation price.
 
 | | Can see |
 |---|---|
-| **Lender** | its own loan. In first rank, also whether that rank is covered |
-| **Fund** | its collateral, its own debts, and what each lender declared about it |
+| **Lender** | its own loan and its own offer. In first rank, also whether that rank is covered |
+| **Fund** | its collateral, its own debts, and what each lender declared about it. Never an offer that was not served |
 | **Invited bidder** | what is for sale, only during a sale |
 | **Viewer** | what one lender or the fund lets it read, until a date. It cannot act |
 | **Public** | addresses, votes cast (not their content), yes/no results, and totals per rank after a full sale |
 
 ## Why FHE, and why onchain
 
-- **FHE:** the contract must add up secrets from rivals who don't trust each other. A ZK proof alone doesn't do that.
+- **FHE:** the contract must compare and add up secrets from rivals who don't trust each other. A ZK proof alone doesn't do that.
 - **Onchain:** a loan and its claim are created in the same transaction, and nobody can renegotiate the payout order in a crisis. No agent sees everything.
-- **For the long term:** a chain keeps everything, and an account keeps the right to decrypt its old amounts. A lender or a fund can hold that right with an ML-DSA-65 key instead of an ordinary one ([a loan read that way](https://testnet.bscscan.com/tx/0x0fbcfa87e04e7e2af760eb19fcf0b05cb1b918ac61929a1d9e5840aadeef45ec), [limits](SECURITY.md#post-quantum-accounts)).
+- **For the long term:** a chain keeps everything, and an account keeps the right to decrypt its old amounts. A lender or a fund can hold that right with an ML-DSA-65 key instead of an ordinary one, checked by BNB Chain at `0x71` ([a loan read that way](https://testnet.bscscan.com/tx/0x0fbcfa87e04e7e2af760eb19fcf0b05cb1b918ac61929a1d9e5840aadeef45ec), [limits](SECURITY.md#post-quantum-accounts)).
 
-**Built with Zama:** ERC-7984 confidential tokens, `FHE.select` for all-or-nothing loans, `FHE.mulDiv` for encrypted fees, per-user decryption, and KMS-verified public results.
+**Built with Zama:** ERC-7984 confidential tokens, `FHE.select` for all-or-nothing loans and for the order of the offers, `FHE.mulDiv` for encrypted fees and payouts, per-user decryption, ERC-1271 permissions for contract accounts, and KMS-verified public results.
 
 ## What it does not solve
 
 - Hidden debt stays hidden if a lender declares too little, or if a lender and the fund lie together.
+- A fund with friendly lenders can learn, tender after tender, that the lowest rate is above what its friend asked. To learn it exactly, it has to borrow from that lender.
 - A fund can add friendly lenders to help guess who refused an exception. They can never force a yes.
 - Friends of the fund with older loans can delay an honest late lender, by about a day each.
 - The bidders of a partial sale read what is for sale, so they can guess what the vault still holds.
 - An outside lender is not protected if the fund lends to itself through friends at the same rank.
+- Accounts and dates are public onchain. Nym hides where a request comes from, not which account it is about. A wallet extension can still contact its own servers.
 - Asset prices come from Chainlink, which must be trusted.
 
 All known limits are in [SECURITY.md](SECURITY.md).
@@ -119,13 +130,13 @@ All known limits are in [SECURITY.md](SECURITY.md).
 1. An independent audit. None has been made.
 2. A pilot with one fund and its real lenders, to set the ratios and the delays.
 3. The opening of the Zama Protocol on BNB Smart Chain mainnet, [planned for 2027](https://theblock.co/news/ecosystems/2026-12-15-zama-expands-beyond-ethereum-with-confidential-tokens-bnb-chain-targets-2027-mainnet-launch-455300), and a confidential dollar there. On 25 December 2026, the [official registry](https://github.com/zama-ai/protocol-registry) listed none on that chain. `npm run preflight` in `scripts` reads the chain and says what is there and what is missing ([docs/MAINNET.md](docs/MAINNET.md)).
-4. Passkey accounts as smart accounts, with a way to recover them. Today the page holds the key in memory while it is open.
+4. The passkey account that the chain checks, with a second passkey as a backup, as the only one offered. The throwaway accounts are for tests.
 5. A [relayer API key](https://docs.zama.org/protocol/sdk/guides/relayer-api-keys.md) kept on a server, never in the page, and a paid RPC endpoint.
 6. Several independent operators for the public steps. Anyone can already run them.
 
 ## Run it
 
-You need [Foundry](https://getfoundry.sh), Node.js 22 or later, and Python 3.
+You need [Foundry](https://getfoundry.sh), Node.js 22.18 or later, and Python 3.
 
 ```bash
 cd contracts
@@ -137,7 +148,7 @@ python3 -I ../research/backtest.py      # reproduces the figures above
 The whole story, with real transactions on a local node:
 
 ```bash
-anvil                                   # in another terminal
+anvil --hardfork osaka                  # in another terminal. It checks passkeys as BNB Chain does
 cd contracts
 export CHAIN_ID=31337 TESTNET_MNEMONIC="test test test test test test test test test test test junk"
 forge script script/LocalStack.s.sol    # Zama Protocol, cleartext test version
@@ -154,13 +165,14 @@ On BSC testnet, `npm run keys` creates a test key in `.env` and prints the addre
 
 | BSC testnet | |
 |---|---|
-| Demo factory, used by the site: delays of a few minutes, Chainlink prices with a public test shock | [`0x0014eabe50d3a81f99b023d32a0b18dd17f2649c`](https://testnet.bscscan.com/address/0x0014eabe50d3a81f99b023d32a0b18dd17f2649c) |
-| Standard factory: raw Chainlink prices, one day to vote | [`0xebfb985949cdc39e21693e95ee501c9456737350`](https://testnet.bscscan.com/address/0xebfb985949cdc39e21693e95ee501c9456737350) |
+| Demo factory, used by the site: delays of a few minutes, Chainlink prices with a public test shock | [`0x0d1428cd9d6e59a3e5a9f6b78a8a569336b335e9`](https://testnet.bscscan.com/address/0x0d1428cd9d6e59a3e5a9f6b78a8a569336b335e9) |
+| Standard factory: raw Chainlink prices, one day to vote | [`0x86cee4b6338a0e3bf3d6adb58904ed5c5037a0c1`](https://testnet.bscscan.com/address/0x86cee4b6338a0e3bf3d6adb58904ed5c5037a0c1) |
 
 ## Find your way
 
 | | |
 |---|---|
+| [docs/FEATURES.md](docs/FEATURES.md) | every feature, with the page and the button |
 | [docs/SPEC.md](docs/SPEC.md) | rules, design decisions, limits |
 | [docs/FRONT.md](docs/FRONT.md) | everything needed to build a front |
 | [SECURITY.md](SECURITY.md) | attacks closed, with their tests, and known limits |
@@ -170,6 +182,8 @@ On BSC testnet, `npm run keys` creates a test key in `.env` and prints the addre
 | [docs/SLITHER.md](docs/SLITHER.md) | static analysis, finding by finding |
 | [docs/DESIGN.md](docs/DESIGN.md) | attacks listed before the code, and what the reviews changed |
 | [docs/PRIVATE-CONNECTION.md](docs/PRIVATE-CONNECTION.md) | how the site hides who is looking |
+| [docs/ROUTING-REPORT.md](docs/ROUTING-REPORT.md) | every connection, measured: `npm run report` in `scripts` makes it again |
+| [docs/GUARDIAN.md](docs/GUARDIAN.md) | the program that watches a loan from the lender's home |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | the server that keeps the demo alive |
 | [docs/COSTS.md](docs/COSTS.md) | gas and cost of each action |
 | [scripts/](scripts) | keys, crank, end-to-end story, seed, server |

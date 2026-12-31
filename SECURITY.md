@@ -135,8 +135,8 @@ Attacks on a post-quantum account, in [PostQuantumAccount.t.sol](contracts/test/
 - The browser enforces it with a content security policy, checked by 25 real attempts ([leaks.mjs](app/test/leaks.mjs)). Until 30 December 2026 that policy only covered requests: a picture, a script, a font, a frame, WebRTC or a socket to any server could have gone around it. The site used none of these.
 - Two things stay possible, because no page can forbid them: a connection opened in advance (`preconnect`) and WebRTC taken from an empty frame. A socket to port 9001 of any server also passes, since the gateways change all the time. It takes a script inside the page to use them, and only the files of the site can run there.
 - It hides the internet address of a visitor from the nodes, from Zama's relayer and from the route that gives test gas. Accounts, dates and kinds of operation stay public onchain.
-- The host of the site still sees who downloads the page. A copy run on your own computer avoids that.
-- A browser wallet uses its own connection for its transactions. Only passkey accounts are covered from end to end.
+- The host of the site sees who opens the page the first time. The browser then keeps the site, and asks its host for a new version at most once a day ([kept.mjs](app/test/kept.mjs)). `npm run local` in `app` serves it from your own computer instead.
+- A browser wallet that sends by itself uses its own connection. The accounts of the page, the passkeys and the wallets that only sign are covered from end to end, with the limit on wallets below.
 - The exit of the mixnet sees which server is called, not the content (HTTPS), and not who calls. Two accounts used in the same session leave by the same exit, so a node can link them.
 - The mixnet protects better when many people use it. It does not resist someone who watches the whole network for a long time.
 - It is slower and can be down. The page then stops instead of going around it.
@@ -158,7 +158,7 @@ Attacks on a post-quantum account, in [PostQuantumAccount.t.sol](contracts/test/
 - A guard that signed orders far in advance could use one if it is chosen again.
 - A guard key can ask for a verdict too early, or start a sale that a shortfall or a missed payment already allows, if its owner gave it that function.
 - The contract does not check for which site a passkey signed. The browser does.
-- A wallet can contact its own servers when it opens or shows a signature.
+- A wallet can contact its own servers when it opens or shows a signature. Observed with MetaMask 13.61.1 on 31 December 2026: when a site connects, it sends the name of the site to `dapp-scanning.api.cx.metamask.io`, and when a signature is asked, it sends the address of the contract in the message, here **the address of the account**, to `security-alerts.api.cx.metamask.io`. So the maker of the wallet can link an internet address to that account. A passkey has no such third party.
 
 ### Post-quantum accounts
 
