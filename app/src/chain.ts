@@ -12,7 +12,7 @@ import { MINT_MAX, roundAsset, roundCash } from "./round";
 import type { Account as ByOrder, Key, Order } from "./account"; // loaded only if someone chooses it
 import { accountsOf, deviceAccounts, forgetGuest, guestAccounts, guestIsPostQuantum, hasGuest, keepKind, newAccounts, signIn } from "./passkey";
 import { ZamaSDK } from "@zama-fhe/sdk";
-import { bscTestnet as zamaBscTestnet, hardhat as zamaLocal } from "@zama-fhe/sdk/chains";
+import { bscTestnet as zamaBscTestnet, hardhat as zamaLocal, sepolia as zamaSepolia } from "@zama-fhe/sdk/chains";
 import { cleartext } from "@zama-fhe/sdk/cleartext";
 import { createConfig } from "@zama-fhe/sdk/viem";
 import { web } from "@zama-fhe/sdk/web";
@@ -55,7 +55,7 @@ const local = config.chainId === 31337;
 const chain = local ? foundry : bscTestnet;
 const rpcUrl = local ? "http://127.0.0.1:8545" : "https://bsc-testnet-rpc.publicnode.com";
 /** A block takes half a second. viem asks every four seconds by default, which a visitor waits for at each transaction. */
-const pollingInterval = local ? 200 : net.on ? 4_000 : 500;
+const pollingInterval = local ? 200 : net.on ? 1_500 : 500;
 /** The public node spreads requests over several machines: after three more blocks, none of them answers with an older state. */
 const mined = async (hash: Hex, confirmations = local ? 1 : 3) => {
   const receipt = await insist(client.waitForTransactionReceipt({ hash, confirmations }), () => nodes.again(hash));
@@ -85,7 +85,7 @@ const nodes = toBoth(http(rpcUrl, { retryCount: 4, timeout: WAIT })({ chain }), 
 const sending = local ? http(rpcUrl, { retryCount: 4, timeout: WAIT }) : custom(nodes, { retryCount: 0 });
 const factory = config.factories.demo;
 const hello = { method: "POST", headers: { "content-type": "application/json" }, body: '{"jsonrpc":"2.0","id":1,"method":"eth_chainId"}' };
-if (net.on && !local) { servers.push([rpcUrl, hello], [zamaBscTestnet.relayerUrl], [ARCHIVE, hello]); void openPrivate().catch(() => {}); }
+if (net.on && !local) { servers.push([rpcUrl, hello], [zamaBscTestnet.relayerUrl], [ARCHIVE, hello], [zamaSepolia.network as string, hello]); void openPrivate().catch(() => {}); }
 const explorer = local ? null : "https://testnet.bscscan.com";
 
 const read = <T>(address: Address, abi: Abi, functionName: string, args: unknown[] = []) =>
@@ -294,7 +294,7 @@ function enter(made: { lender: LocalAccount | Session; fund: LocalAccount | Sess
   keys = { lender: seated(made.lender), fund: seated(made.fund), helpers: made.helpers.map((h) => open(h)) };
   use(keys[seat]);
   void fuel(1n, keys[payer]).catch(() => {}); // an empty account is filled in advance, so that the first action does not wait for it
-  void reread().catch(() => {});
+  aside();
 }
 
 /** Passkey accounts start empty. The site gives them the test gas they need, against a small proof of work. */
@@ -315,7 +315,8 @@ async function fill(need: bigint, s: Session | null) {
   if (!answer.ok) throw new Error(error ?? "The test gas could not be sent. Try again in a minute, or connect a wallet.");
   if (hash && signed) nodes.remember(hash, signed); // the page can send the gift again if a node loses it
   if (hash) await mined(hash, 1); // a machine that does not see the gas yet is asked again
-  for (let n = 0; n < 60 && (await client.getBalance({ address: payer(s) })) < need; n++) await new Promise((r) => setTimeout(r, 500));
+  // Without a gift, the server found enough there: nothing will arrive, so the page does not wait for it.
+  for (let n = 0; n < (hash ? 60 : 3) && (await client.getBalance({ address: payer(s) })) < need; n++) await new Promise((r) => setTimeout(r, 500));
 }
 
 /** Brings a test lender to this much test gas, taken from the account in use. */
@@ -455,6 +456,13 @@ const weigh = (i: number, units: bigint) => {
 const busyWith = (v: Vault) => !!account && (same(v.borrower, account) || v.raw.positions.some((p: any) => same(p.who, account)) || v.raw.bidders.some((b: string) => same(b, account)));
 let running: Promise<void> | null = null;
 const refresh = () => (running ??= load().finally(() => (running = null)));
+/** The private connection carries a few kilobytes a second. While a step of the story uses it, what only refreshes the page waits. */
+let steps = 0, owed = false;
+const aside = () => { if (net.on && steps) owed = true; else void reread().catch(() => {}); };
+const undisturbed = <A extends unknown[], T>(act: (...args: A) => Promise<T>) => async (...args: A) => {
+  steps++;
+  try { return await act(...args); } finally { if (!--steps && owed) { owed = false; aside(); } }
+};
 
 async function load() {
   const at = session, block = client.getBlock({ blockTag: "latest" }).then((b) => follow(b.timestamp));
@@ -489,7 +497,7 @@ async function load() {
   db.vaults = all.length;
   api.partial = first;
   await arrange(at);
-  if (first) setTimeout(() => void refresh().catch(() => {}));
+  if (first) setTimeout(aside);
 }
 
 /** Decrypts what this account may read in the vaults, and prepares every figure of the page. */
@@ -656,12 +664,13 @@ function inLine<T>(s: Session, send: () => Promise<T>): Promise<T> {
   return turn;
 }
 /** Sends with the next number of the account. Just after a transaction, a machine may not count it yet. A wallet counts by itself. */
-async function submit(s: Session, send: (nonce: { nonce?: number }) => Promise<Hex>) {
+async function submit(s: Session, send: (nonce: { nonce?: number; maxFeePerGas?: bigint; maxPriorityFeePerGas?: bigint }) => Promise<Hex>) {
   if (typeof s.signer === "string") return send({});
   return steady(async () => {
     const known = await client.getTransactionCount({ address: s.wallet.account!.address, blockTag: "pending" });
     const nonce = s.sent && Date.now() - s.sent.at < 20_000 ? Math.max(known, s.sent.nonce + 1) : known;
-    const hash = await send({ nonce });
+    const at = net.on ? await gasPrice() : null; // already known: the node is not asked again, which would take a second
+    const hash = await send({ nonce, ...(at && { maxFeePerGas: (at * 12n) / 10n, maxPriorityFeePerGas: at }) });
     s.sent = { nonce, at: Date.now() };
     return hash;
   }, /insufficient funds|exceeds the balance|nonce too low|lower than the current nonce/i);
@@ -1079,9 +1088,10 @@ const story = {
     void money().catch(() => {}); // at the same time
     await theVault();
     void admitted().catch(() => {});
-    void sealedBy("lenderB").catch(() => {});
+    if (!net.on) void sealedBy("lenderB").catch(() => {});
     step("Encrypting the sum");
     await sealedByFund();
+    if (net.on) void sealedBy("lenderB").catch(() => {}); // two proofs at the same time would share a slow connection
     step("Confirming onchain");
     await deposited();
     const { trace } = await tendered();
@@ -1108,7 +1118,7 @@ const story = {
     await certain();
     step("Waiting for the two other lenders");
     await decided(step);
-    void (async () => { await running?.catch(() => {}); await refresh(); })().catch(() => {}); // the other pages show this vault next: a reading begun before the refunds would miss them
+    aside(); // the other pages show this vault next: a reading begun before the refunds would miss them
     return traces.at(-1) ?? null;
   },
   /** The answer of a step, really decrypted by the account that may read it. 0 and 1: 1 if it went through. 2: what the visitor lent, in thousands. */
@@ -1140,6 +1150,7 @@ const story = {
   },
 };
 const claimOf = (v: Vault, who: Cast) => v.raw.positions.find((p: any) => p.rank === 0 && same(p.who, cast()[who].address))?.claim as string | undefined;
+for (const step of ["ask", "offer", "choose", "answer"] as const) (story as any)[step] = undisturbed(story[step] as (...args: any[]) => Promise<unknown>);
 /** The vault of the story, as it is now. The lists of the page can be some seconds late. */
 const current = async () => { await certain(); return readVault(await theVault()); };
 /** A loan counted in days ends at midnight UTC. A lender can only sell its loan to one with the same due date, to the second. */
@@ -1518,7 +1529,7 @@ script.src = "app.js";
 document.body.append(script);
 while (!(await refresh().then(() => true, () => false))) await new Promise((r) => setTimeout(r, 2_000));
 if (hasGuest() && !account) void api.enterGuest("fund", !!config.accounts && guestIsPostQuantum()).catch(() => {}); // the same tab was reloaded
-setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, POLL);
+setInterval(() => { if (!document.hidden && !running) aside(); }, POLL);
 void wake();
 setInterval(wake, 180_000);
 document.addEventListener("visibilitychange", () => { usedAt = performance.now(); void wake(); });
