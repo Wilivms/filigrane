@@ -126,14 +126,18 @@ async function main() {
   console.log(`\nThe guardian acted alone: ${sentBy.length} transactions, ${Object.keys(traffic.sockets).join(", ") || "local node"}.`);
 }
 
-/** The messages of each beat, before and after the fall: what someone who counts them would see. */
+/**
+ * The messages of each beat, before and after the fall: what someone who counts them would see. A beat has one message of
+ * 9,000 bytes, one of 6,000, and some to read, whose number depends on how many checks everyone can see on the chain.
+ */
 function beats(traffic: { at: number; host: string; sent: number }[], sent: number, fellAt: number) {
-  const groups: { at: number; messages: string[] }[] = [];
-  for (const m of traffic) if (m.sent >= 6_000 || groups.length) { if (m.sent === 9_000) groups.push({ at: m.at, messages: [] }); groups.at(-1)?.messages.push(`${m.host} ${m.sent}`); }
-  const [before, after] = [groups.filter((g) => g.at / 1000 < fellAt), groups.filter((g) => g.at / 1000 >= fellAt)];
-  return { sent, beatsBefore: before.length, beatsAfter: after.length, before: count(before), after: count(after) };
+  const groups: { at: number; fixed: string; reading: number }[] = [];
+  for (const m of traffic) { if (m.sent === 9_000) groups.push({ at: m.at, fixed: "", reading: 0 }); const g = groups.at(-1); if (g) { if (m.sent >= 6_000) g.fixed += `${g.fixed ? " + " : ""}${m.sent} to ${m.host}`; else g.reading++; } }
+  // The first beat after each opening of the tunnel also signs a permit, and the last one may be cut.
+  const whole = groups.slice(0, -1), sum = (l: typeof groups) => ({ beats: l.length, fixed: [...new Set(l.map((g) => g.fixed))], reading: [Math.min(...l.map((g) => g.reading)), Math.max(...l.map((g) => g.reading))] });
+  const before = sum(whole.filter((g) => g.at / 1000 < fellAt)), after = sum(whole.filter((g) => g.at / 1000 >= fellAt));
+  return { same: before.fixed.join() === after.fixed.join() && after.fixed.length === 1, transactions: sent, before, after };
 }
-const count = (g: { messages: string[] }[]) => { const shapes = new Map<string, number>(); for (const { messages } of g) { const big = messages.filter((m) => / (6000|9000)$/.test(m)).join(" + "), k = `${big} + ${messages.length - big.split(" + ").length} for reading`; shapes.set(k, (shapes.get(k) ?? 0) + 1); } return Object.fromEntries(shapes); };
 
 process.on("exit", () => guardian?.kill());
 try { await main(); } catch (error) { console.error(error); await shock(10_000, "real Chainlink price"); process.exit(1); }
