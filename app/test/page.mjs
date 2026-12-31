@@ -120,7 +120,7 @@ async function early({ run, until, check, press }) {
 }
 /** Votes and sales are public: whoever looks as somebody sees the same ones as a visitor, and is never told that one is opening. */
 async function eyes({ run, until, check, press, sleep }) {
-  const open = "JSON.stringify([Model.db.votes.map(x=>x.v).sort(),Model.db.sale?.v,Model.db.past?.v,Model.db.parts.map(x=>x.v).sort()])";
+  const open = "JSON.stringify([Model.db.votes.map(x=>x.v).sort(),Model.db.sale?.v,Model.db.parts.map(x=>x.v).sort()])"; // the last closed sale is left out: a lender sees its own, if it is more recent
   await check("a vote and a sale are open", until("Model.db.votes.some(x=>x.ends>Date.now())&&Model.db.sale?.open", 40));
   const visitor = JSON.parse(await run(open)).flat(), all = async () => { const now = JSON.parse(await run(open)).flat(); return visitor.every((v) => now.includes(v)); }; // an old vault of the lender may come on top
   await press("Look as Lender A");
