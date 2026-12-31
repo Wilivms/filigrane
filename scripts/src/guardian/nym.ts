@@ -13,6 +13,8 @@ export interface Exchange { at: number; host: string; sent: number; received: nu
 export const traffic: Exchange[] = [];
 export const sockets = new Map<string, number>();
 export const LEAK = 3;
+/** What to do when the process that watches has ended. Only a leak, or an end that was asked, is final. */
+export const afterExit = (code: number | null): "again" | "stop" => (code === LEAK || code === 0 ? "stop" : "again");
 
 const allowed = (host: string, port: number) => (host === DIRECTORY && port === 443) || port === GATEWAY_PORT;
 /**

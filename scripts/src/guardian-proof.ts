@@ -85,7 +85,7 @@ async function main() {
   const from = await client.getBlockNumber();
   guardian = spawn(process.execPath, [...process.execArgv, path("scripts/src/guardian/main.ts")], { cwd: path("scripts"), env: { ...process.env, FOLDER, TRAFFIC, EVERY: String(every) }, stdio: ["ignore", "pipe", "inherit"] });
   guardian.stdout!.on("data", (d) => { for (const line of String(d).split("\n")) if (/^\d{4}-/.test(line)) { said.push(line); console.log(`    | ${line}`); } });
-  guardian.once("exit", (code) => { if (guardian) { console.error(`the guardian stopped by itself, code ${code}`); process.exit(1); } });
+  guardian.once("exit", (code) => { if (guardian) { console.error(`the guardian stopped by itself, code ${code}`); void shock(10_000, "real Chainlink price").finally(() => process.exit(1)); } });
 
   const guarded = async (what: string, done: () => Promise<boolean>, minutes: number) => { for (const start = Date.now(); !(await done()); await sleep(local ? 300 : 4_000)) { assert(Date.now() - start < minutes * 60_000, `the guardian did not ${what}`); if (local) await client.request({ method: "evm_mine" } as never); } };
   const newest = async () => { const [list, last] = await get<[{ at: number }[], number]>("watches"); return list[last]!.at; };
@@ -136,5 +136,5 @@ function beats(traffic: { at: number; host: string; sent: number }[], sent: numb
 const count = (g: { messages: string[] }[]) => { const shapes = new Map<string, number>(); for (const { messages } of g) { const big = messages.filter((m) => / (6000|9000)$/.test(m)).join(" + "), k = `${big} + ${messages.length - big.split(" + ").length} for reading`; shapes.set(k, (shapes.get(k) ?? 0) + 1); } return Object.fromEntries(shapes); };
 
 process.on("exit", () => guardian?.kill());
-await main();
+try { await main(); } catch (error) { console.error(error); await shock(10_000, "real Chainlink price"); process.exit(1); }
 process.exit(0);

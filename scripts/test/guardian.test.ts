@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { decide, DEFAULTS, Patience, Power, settingsFrom, State, usable, type Settings, type View } from "../src/guardian/rules.js";
-import { nodeIsRecentEnough } from "../src/guardian/nym.js";
+import { afterExit, LEAK, nodeIsRecentEnough } from "../src/guardian/nym.js";
 
 const vault = `0x${"11".repeat(20)}` as const, account = `0x${"22".repeat(20)}` as const, T = 1_800_000_000, H = 3_600, DAY = 24 * H;
 const settings = (more: Partial<Settings> = {}) => settingsFrom({ vault, account, trial: false, ...more });
@@ -89,6 +89,14 @@ test("the settings start in trial mode, and a wrong one stops the program", () =
 
 test("versions of Node that can miss a connection are refused", () => {
   assert.deepEqual(["20.19.0", "22.16.0", "22.17.0", "23.11.0", "24.1.0", "24.2.0", "25.0.0"].map(nodeIsRecentEnough), [false, false, true, false, false, true, true]);
+});
+
+test("a crash of the tunnel starts another one, and only a leak stops the guardian for good", () => {
+  assert.equal(afterExit(1), "again", "Nym's library once stopped the process with an error of its own: url parse");
+  assert.equal(afterExit(4), "again");
+  assert.equal(afterExit(null), "again", "stopped by the system");
+  assert.equal(afterExit(LEAK), "stop");
+  assert.equal(afterExit(0), "stop");
 });
 
 /** Runs `code` in a new process that watches its connections. The address belongs to nobody, and nothing answers there. */

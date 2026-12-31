@@ -16,7 +16,7 @@ import { join } from "node:path";
 import type { Address } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { path } from "../paths.js";
-import { install, LEAK, nodeIsRecentEnough, openNym, sockets, traffic, watchSockets } from "./nym.js";
+import { afterExit, install, LEAK, nodeIsRecentEnough, openNym, sockets, traffic, watchSockets } from "./nym.js";
 import { decide, Patience, settingsFrom, type Action, type Decision, type Settings } from "./rules.js";
 
 const [command = "run", ...rest] = process.argv.slice(2), demo = command === "demo";
@@ -38,7 +38,7 @@ function init() {
   writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
   console.log(`Written in ${FOLDER}. It starts in trial mode.
 
-On the site, tab Activity, "Protect a loan":
+On the site, open Positions, choose your loan, then Guard, and copy these two lines:
   reading key   ${privateKeyToAccount(keys.reader).address}
   guard key     ${privateKeyToAccount(keys.guard).address}
 
@@ -77,7 +77,7 @@ function supervise(s: Settings) {
     child.on("message", (m) => { if (m === "beat") { beats++; failures = 0; } });
     child.on("exit", (code) => {
       if (code === LEAK) { log("STOPPED. A connection tried to go around Nym. The guardian does not start again by itself."); tell("Stopped: a connection tried to go around Nym.", s); process.exit(LEAK); }
-      if (code === 0 || code === 1) process.exit(code);
+      if (afterExit(code) === "stop") process.exit(0);
       failures++;
       const wait = Math.min(600, 10 * 2 ** Math.min(failures, 6));
       log(`The private connection was lost${beats ? "" : ", or did not open"}. Nothing goes out. Next try in ${wait} seconds.`);
@@ -90,6 +90,8 @@ function supervise(s: Settings) {
 }
 
 async function watch(s: Settings) {
+  // An error inside Nym's library reaches nobody: this process ends, and the next one opens a new tunnel.
+  for (const event of ["uncaughtException", "unhandledRejection"] as const) process.on(event, (e: unknown) => { log(`The program met an error: ${String((e as Error)?.message ?? e).split("\n")[0]}.`); process.exit(LOST); });
   watchSockets((what) => { log(`A connection to ${what} was refused: it does not go through Nym.`); process.exit(LEAK); }, (host, port) => local && `${host}:${port}` === new URL(rpcUrl).host);
   if (local) install(globalThis.fetch.bind(globalThis)); // a node on the same computer
   else {
