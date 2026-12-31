@@ -1,0 +1,8 @@
+{
+ "date": "2026-12-31T03:52:58.499Z",
+ "exit": 3,
+ "said": [
+  "2026-12-31 04:52:58  The private connection is open, in 3.5 s.",
+  "2026-12-31 04:52:58  A connection to example.com:443 was refused: it does not go through Nym."
+ ]
+}

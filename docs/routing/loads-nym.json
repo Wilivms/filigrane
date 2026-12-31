@@ -1,0 +1,68 @@
+{
+ "route": "nym",
+ "part": "loads",
+ "date": "2026-12-31T03:55:32.616Z",
+ "runs": 10,
+ "measures": {
+  "tunnel and first contacts": [
+   10470,
+   16132,
+   18573,
+   18527,
+   37892,
+   21579,
+   22705,
+   16206,
+   17872,
+   14867
+  ],
+  "open the page and read the demo vault": [
+   23207,
+   31835,
+   39069,
+   28596,
+   52439,
+   32156,
+   47137,
+   33931,
+   36971,
+   27373
+  ],
+  "read every vault": [
+   47738,
+   52243,
+   62670,
+   51594,
+   91009,
+   49852,
+   82302,
+   52375,
+   59134,
+   49117
+  ]
+ },
+ "failures": [],
+ "hosts": {
+  "bsc-testnet-rpc.publicnode.com (nym)": {
+   "requests": 150,
+   "failed": 0
+  },
+  "relayer.testnet.zama.org (nym)": {
+   "requests": 10,
+   "failed": 0
+  },
+  "bsc-testnet.bnbchain.org (nym)": {
+   "requests": 10,
+   "failed": 0
+  },
+  "ethereum-sepolia-rpc.publicnode.com (nym)": {
+   "requests": 10,
+   "failed": 0
+  },
+  "This site, to get test gas (nym)": {
+   "requests": 10,
+   "failed": 0
+  }
+ },
+ "retries": 1
+}

@@ -1,0 +1,14 @@
+{
+ "route": "direct",
+ "part": "address",
+ "date": "2026-12-31T03:51:45.519Z",
+ "runs": 10,
+ "measures": {},
+ "failures": [],
+ "hosts": {},
+ "address": {
+  "service": "api.ipify.org",
+  "sees": "203.0.113.7",
+  "same": true
+ }
+}

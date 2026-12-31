@@ -45,8 +45,9 @@ if (part === "uses")
   await page(0, async ({ run, until }) => {
     if (!(await until("window.Model?.loaded&&!Model.partial", 180))) return failed("open the page", "not read");
     const act = async (what, code, timed = true) => {
-      const r = JSON.parse(await run(`(async()=>{const t=performance.now();try{const v=await (${code});return JSON.stringify([performance.now()-t,v??null])}catch(e){return JSON.stringify([performance.now()-t,null,Model.error(e)])}})()`));
+      const r = JSON.parse(await run(`(async()=>{const t=performance.now();try{const v=await Promise.race([(${code}),new Promise((_,no)=>setTimeout(()=>no(new Error('nothing after five minutes')),300000))]);return JSON.stringify([performance.now()-t,v??null])}catch(e){return JSON.stringify([performance.now()-t,null,Model.error(e)])}})()`));
       if (r[2]) failed(what, r[2]); else if (timed) add(what, r[0]); else console.log(`${route} (${what})`);
+      if (r[2] && (await run("Model.net.state==='failed'"))) throw new Error("the private connection stopped"); // what follows would only fail too
       return r[2] ? undefined : r[1];
     };
     const S = "()=>{}", as = async (seat) => { await run(`Model.play('${seat}')`); await until(`Model.account()===Model.ME.${seat}`, 30); await run("Model.refresh()"); };

@@ -1,0 +1,44 @@
+{
+ "route": "direct",
+ "part": "loads",
+ "date": "2026-12-31T03:55:19.654Z",
+ "runs": 10,
+ "measures": {
+  "open the page and read the demo vault": [
+   634,
+   617,
+   517,
+   518,
+   511,
+   410,
+   426,
+   431,
+   512,
+   733
+  ],
+  "read every vault": [
+   636,
+   618,
+   517,
+   520,
+   512,
+   411,
+   431,
+   436,
+   514,
+   735
+  ]
+ },
+ "failures": [],
+ "hosts": {
+  "bsc-testnet-rpc.publicnode.com (direct)": {
+   "requests": 151,
+   "failed": 0
+  },
+  "filigrane-nu.vercel.app (direct)": {
+   "requests": 10,
+   "failed": 0
+  }
+ },
+ "retries": 0
+}

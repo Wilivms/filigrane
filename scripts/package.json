@@ -15,6 +15,7 @@
     "keep": "tsx src/keep.ts",
     "guardian": "tsx src/guardian/main.ts",
     "guardian:proof": "tsx src/guardian-proof.ts",
+    "report": "tsx src/report.ts",
     "story": "tsx src/story.ts",
     "seed": "tsx src/seed.ts",
     "fees": "tsx src/fees.ts",

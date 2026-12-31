@@ -1,0 +1,179 @@
+{
+ "route": "nym",
+ "part": "uses",
+ "date": "2026-12-31T14:02:37.765Z",
+ "runs": 10,
+ "measures": {
+  "read the chain": [
+   1897,
+   3033,
+   2150,
+   2093,
+   990,
+   3750,
+   842,
+   557,
+   1977,
+   1958
+  ],
+  "encrypt an amount": [
+   37337,
+   25757,
+   18613,
+   41938,
+   36930,
+   35872,
+   18562,
+   25336,
+   37301,
+   47440
+  ],
+  "decrypt a published amount": [
+   4570,
+   4135,
+   6766,
+   7389,
+   3730,
+   5450,
+   3776,
+   3413,
+   3458,
+   8625
+  ],
+  "create a vault": [
+   51552,
+   85774
+  ],
+  "deposit": [
+   114639,
+   121851
+  ],
+  "propose terms": [
+   78595,
+   69146,
+   88833,
+   84041,
+   93314,
+   74954,
+   86805,
+   66044,
+   64133,
+   51632
+  ],
+  "lend": [
+   112717,
+   103229,
+   72460,
+   95838,
+   84689,
+   120457,
+   99669,
+   73255,
+   82494,
+   67191
+  ],
+  "decrypt my loan": [
+   8137,
+   12633,
+   16169,
+   10755,
+   10985,
+   10812,
+   7604,
+   15550,
+   11533,
+   8456
+  ],
+  "vote": [
+   25401,
+   29785,
+   58377,
+   33544,
+   31570,
+   38219,
+   34235,
+   29275,
+   93118
+  ],
+  "count the votes": [
+   61233,
+   22776,
+   29458,
+   41530
+  ],
+  "ask lenders in secret": [
+   171683,
+   108224,
+   197310,
+   137816,
+   131717,
+   196553,
+   126623,
+   137839,
+   144254,
+   173484
+  ],
+  "answer a tender": [
+   97505,
+   80631,
+   106796,
+   83053,
+   89237,
+   84804,
+   84023,
+   86270,
+   106951,
+   83501
+  ]
+ },
+ "failures": [
+  {
+   "what": "three more lenders",
+   "why": "nothing after five minutes"
+  },
+  {
+   "what": "vote",
+   "why": "The time is over."
+  },
+  {
+   "what": "three more lenders",
+   "why": "nothing after five minutes"
+  },
+  {
+   "what": "ask for a vote",
+   "why": "nothing after five minutes"
+  },
+  {
+   "what": "vote",
+   "why": "NoVoteInProgress Nothing moved."
+  }
+ ],
+ "hosts": {
+  "bsc-testnet-rpc.publicnode.com (nym)": {
+   "requests": 5302,
+   "failed": 2
+  },
+  "relayer.testnet.zama.org (nym)": {
+   "requests": 534,
+   "failed": 0
+  },
+  "bsc-testnet.bnbchain.org (nym)": {
+   "requests": 292,
+   "failed": 0
+  },
+  "ethereum-sepolia-rpc.publicnode.com (nym)": {
+   "requests": 176,
+   "failed": 6
+  },
+  "This site, to get test gas (nym)": {
+   "requests": 14,
+   "failed": 0
+  },
+  "Zama key files, copied on this site (here)": {
+   "requests": 4,
+   "failed": 0
+  }
+ },
+ "offers": 5,
+ "browsers": 2
+}

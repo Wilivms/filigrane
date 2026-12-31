@@ -1,0 +1,156 @@
+{
+ "route": "direct",
+ "part": "uses",
+ "date": "2026-12-31T04:05:39.363Z",
+ "runs": 10,
+ "measures": {
+  "read the chain": [
+   34,
+   61,
+   40,
+   39,
+   48,
+   50,
+   36,
+   28,
+   29,
+   29
+  ],
+  "encrypt an amount": [
+   8652,
+   6137,
+   6141,
+   6169,
+   6186,
+   6202,
+   6348,
+   6198,
+   6192,
+   6181
+  ],
+  "decrypt a published amount": [
+   2920,
+   2677,
+   2658,
+   2656,
+   2650,
+   2632,
+   2753,
+   2639,
+   2653,
+   2630
+  ],
+  "create a vault": [
+   13657
+  ],
+  "deposit": [
+   18307
+  ],
+  "propose terms": [
+   14091,
+   17817,
+   16745,
+   16802,
+   16747,
+   14150,
+   16769,
+   16777,
+   16339,
+   16165
+  ],
+  "lend": [
+   27783,
+   24987,
+   24779,
+   23247,
+   23810,
+   24080,
+   28013,
+   22845,
+   22024,
+   24683
+  ],
+  "decrypt my loan": [
+   2865,
+   2768,
+   2906,
+   2748,
+   2758,
+   2902,
+   2768,
+   2766,
+   2852,
+   2775
+  ],
+  "vote": [
+   8266,
+   9892,
+   8265,
+   8363,
+   8302,
+   8353,
+   8762,
+   10054,
+   10992,
+   8370,
+   8383
+  ],
+  "count the votes": [
+   69938,
+   66965,
+   56450
+  ],
+  "ask lenders in secret": [
+   32455,
+   21527,
+   22304,
+   20945,
+   21804,
+   22876,
+   21006,
+   22297,
+   25100,
+   21061
+  ],
+  "answer a tender": [
+   16586,
+   16755,
+   17024,
+   17287,
+   19452,
+   16960,
+   18074,
+   24608,
+   18813,
+   18135
+  ]
+ },
+ "failures": [],
+ "hosts": {
+  "bsc-testnet-rpc.publicnode.com (direct)": {
+   "requests": 7640,
+   "failed": 0
+  },
+  "filigrane-nu.vercel.app (direct)": {
+   "requests": 8,
+   "failed": 0
+  },
+  "relayer.testnet.zama.org (direct)": {
+   "requests": 735,
+   "failed": 0
+  },
+  "zama-mpc-testnet-public-efd88e2b.s3.eu-west-1.amazonaws.com (direct)": {
+   "requests": 2,
+   "failed": 0
+  },
+  "ethereum-sepolia-rpc.publicnode.com (direct)": {
+   "requests": 84,
+   "failed": 0
+  },
+  "bsc-testnet.bnbchain.org (direct)": {
+   "requests": 146,
+   "failed": 0
+  }
+ },
+ "offers": 10
+}

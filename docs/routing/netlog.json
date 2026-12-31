@@ -1,0 +1,48 @@
+{
+ "date": "2026-12-31T03:54:26.834Z",
+ "nym": {
+  "page": {
+   "https://filigrane-nu.vercel.app:443": 75,
+   "https://validator.nymtech.net:443": 14,
+   "wss://nym-exit-de01.hermes-stakepool.de:9001": 2
+  },
+  "chrome": {
+   "http://clients2.google.com:80": 1,
+   "https://accounts.google.com:443": 1,
+   "https://clientservices.googleapis.com:443": 1,
+   "https://clients2.google.com:443": 1,
+   "https://www.google.com:443": 1,
+   "https://www.gstatic.com:443": 1,
+   "https://update.googleapis.com:443": 2,
+   "http://edgedl.me.gvt1.com:80": 1,
+   "https://clients2.googleusercontent.com:443": 1,
+   "http://redirector.gvt1.com:80": 1,
+   "http://rr6---sn-cv0tb0xn-jqby.gvt1.com:80": 1,
+   "https://rr6---sn-cv0tb0xn-jqby.gvt1.com:443": 1,
+   "https://translate.googleapis.com:443": 1,
+   "https://www.googleapis.com:443": 1,
+   "https://optimizationguide-pa.googleapis.com:443": 9
+  }
+ },
+ "direct": {
+  "page": {
+   "https://filigrane-nu.vercel.app:443": 27,
+   "https://bsc-testnet-rpc.publicnode.com:443": 19
+  },
+  "chrome": {
+   "http://clients2.google.com:80": 1,
+   "https://accounts.google.com:443": 1,
+   "https://clientservices.googleapis.com:443": 1,
+   "https://clients2.google.com:443": 1,
+   "https://www.google.com:443": 1,
+   "https://www.gstatic.com:443": 1,
+   "https://update.googleapis.com:443": 1,
+   "http://edgedl.me.gvt1.com:80": 1,
+   "https://clients2.googleusercontent.com:443": 1,
+   "http://redirector.gvt1.com:80": 1,
+   "http://rr6---sn-cv0tb0xn-jqby.gvt1.com:80": 1,
+   "https://rr6---sn-cv0tb0xn-jqby.gvt1.com:443": 1,
+   "https://translate.googleapis.com:443": 1
+  }
+ }
+}
