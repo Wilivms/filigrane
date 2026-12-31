@@ -55,7 +55,7 @@ Open [filigrane-nu.vercel.app](https://filigrane-nu.vercel.app). You need no wal
 
 - **On the site, a passkey or a wallet always goes through Nym:** readings, encryption, decryption, transactions, test gas. Only a visitor who looks at the demo starts without it, since there is nobody to hide yet, and one switch turns it on. Nothing falls back to a direct connection by itself. If Nym cannot be reached, the page stops and says so, and going on without it is a choice, for that tab only ([tested](app/test/page.mjs), `door`). The browser itself refuses what would go around ([23 ways out tried for real](app/test/leaks.mjs)).
 - **Accounts that sign without sending.** A normal wallet sends its transactions through its own servers. Here, a wallet or a passkey signs an order, the page carries it through Nym, and any address pays the gas ([SignedAccount.sol](contracts/src/account/SignedAccount.sol)). The passkey is checked by BNB Chain itself, at the P-256 precompile `0x100`.
-- **The guardian** is a program that a lender runs at home. It watches one vault day and night, with the same messages at the same moments whether all is well or not. Its key can ask for a verdict and collect a payment, never lend or transfer. On BSC testnet, prices fell and [it did the rest alone, through Nym](docs/ROUTING-REPORT.md#the-guardian-does-not-show-that-it-worries) ([how it works](docs/GUARDIAN.md)).
+- **The guardian** is a program that a lender runs at home. It writes to the lender's page [through the mixnet, from end to end](docs/GUARDIAN.md#its-letters-to-your-page), with letters that are all alike, so no mail or bot learns about a problem. It watches one vault day and night, with the same messages at the same moments whether all is well or not. Its key can ask for a verdict and collect a payment, never lend or transfer. On BSC testnet, prices fell and [it did the rest alone, through Nym](docs/ROUTING-REPORT.md#the-guardian-does-not-show-that-it-worries) ([how it works](docs/GUARDIAN.md)).
 
 **What it costs in time.** Medians on the public site, [all measured the same day](docs/ROUTING-REPORT.md#time):
 
@@ -111,7 +111,7 @@ Yes. Lenders would see each other's book and rates, and traders could target the
 
 **Built with BNB Chain:** the P-256 precompile at `0x100` checks passkeys and the ML-DSA-65 one at `0x71` checks post-quantum keys, so no server vouches for a signature. Prices come from Chainlink on BNB Smart Chain. Accounts that only sign let any address carry an order and pay its gas.
 
-**Built with Nym:** `mix-fetch` carries every request of the page and of the guardian, and a content security policy on the page and a connection filter in Node refuse what would go around it.
+**Built with Nym:** `nym-client-wasm` carries the letters of the guardian, answered with SURBs so that it never learns where the page is ([letters.mjs](app/test/letters.mjs)). `mix-fetch` carries every request of the page and of the guardian, and a content security policy on the page and a connection filter in Node refuse what would go around it.
 
 ## What it does not solve
 

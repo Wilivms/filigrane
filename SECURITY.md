@@ -158,7 +158,7 @@ The attack: four real browsers, each with a lender of the same vault, on a local
 
 What stays visible:
 
-- **The last line.** A new amount is read only on demand, and the page says what that shows. Zama's relayer needs the account to check its right, so no page can hide it.
+- **The last line.** Without a guardian, a new amount is read only on demand, and the page says what that shows. Zama's relayer needs the account to check its right, so no page can hide it. With a guardian, its letters bring the amounts it has read at its fixed beat, and the page asks nothing: 0 questions counted after a new check ([letters.mjs](app/test/letters.mjs), [how](docs/GUARDIAN.md#its-letters-to-your-page)). An amount that the guardian does not read, such as the rate of an offer, still waits for a click.
 - The first visit of an account in a browser: it has nothing in memory, so it asks.
 - Any operation, for three minutes: the chain has just shown it to everyone.
 - The group of eight vaults that a visitor's own vaults are in, and that somebody opened the page.
