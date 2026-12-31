@@ -23,6 +23,8 @@ for (const [name, abi] of Object.entries(abis)) {
 // Not a contract of the chain: the site gives its code to `eth_call`.
 const unpacker = json(path("contracts/out/PackedCall.sol/PackedCall.json"));
 writeFileSync(path("deployments/abi/PackedCall.json"), JSON.stringify({ code: unpacker.deployedBytecode.object }, null, 2) + "\n");
+const snapshot = json(path("contracts/out/Snapshot.sol/Snapshot.json"));
+writeFileSync(path("deployments/abi/Snapshot.json"), JSON.stringify({ abi: snapshot.abi, code: snapshot.deployedBytecode.object }, null, 2) + "\n");
 
 interface Tx {
   hash: Hex;
