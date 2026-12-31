@@ -4,6 +4,7 @@ pragma solidity 0.8.27;
 import {FiligraneFactory} from "../FiligraneFactory.sol";
 import {FiligraneVault} from "../FiligraneVault.sol";
 import {Rank, State} from "../VaultTypes.sol";
+import {Pack} from "./Pack.sol";
 
 /// @title What a page needs to read, in one question that names no account
 /// @notice Never deployed. The site gives this code to `eth_call` as if it were at an address. It asks the vaults everything
@@ -49,7 +50,17 @@ contract Snapshot {
 
     error AnswerTooLarge();
 
-    function take(Ask calldata ask) external view returns (bytes memory out) {
+    /// @notice The same answer in about a seventh of the size, see Pack.sol. This is the one that the site asks for.
+    function takePacked(Ask calldata ask) external view returns (bytes memory) {
+        bytes memory out = take(ask);
+        assembly ("memory-safe") {
+            // Nothing else in memory is used again: the room that the answer left is cheaper than more of it.
+            mstore(0x40, and(add(add(out, mload(out)), 63), not(31)))
+        }
+        return Pack.pack(out);
+    }
+
+    function take(Ask calldata ask) public view returns (bytes memory out) {
         Notes memory n = Notes(new bytes(ROOM + 32), 0, new address[](MAX_PEOPLE), 0);
         address[] memory all = ask.factory.vaults();
         _ask(n, address(ask.factory), abi.encodeCall(ask.factory.vaults, ()));

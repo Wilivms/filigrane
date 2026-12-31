@@ -3,6 +3,7 @@ pragma solidity ^0.8.27;
 
 import {console2} from "forge-std/console2.sol";
 import {Snapshot} from "../src/tools/Snapshot.sol";
+import {unpack} from "./Pack.t.sol";
 import "./utils/VaultTest.sol";
 
 /// @dev Measures inside one call: outside, each call of a test is a transaction of its own.
@@ -29,7 +30,10 @@ contract SnapshotTest is VaultTest {
         tokens[0] = address(cash);
         Snapshot.Question[] memory others = new Snapshot.Question[](1);
         others[0] = Snapshot.Question(address(factory), abi.encodeCall(factory.delays, ()));
-        return tool.take(Snapshot.Ask(factory, 8, groups, more, tokens, 6, 25, others));
+        Snapshot.Ask memory ask = Snapshot.Ask(factory, 8, groups, more, tokens, 6, 25, others);
+        bytes memory out = tool.take(ask);
+        assertEq(keccak256(unpack(tool.takePacked(ask))), keccak256(out)); // what the site receives
+        return out;
     }
 
     function _one(uint256 group) private pure returns (uint256[] memory list) {
@@ -103,7 +107,8 @@ contract SnapshotTest is VaultTest {
         assertGt(_take(_one(9), new address[](0)).length, 0); // a group past the end is empty
     }
 
-    /// Public nodes stop a question at 50 million gas.
+    /// Public nodes stop a question at 50 million gas. A whole group of eight full vaults has to fit, packed, with room to
+    /// spare. The page asks for anything larger in several times (app/test/snapshot.test.ts).
     function test_a_vault_with_every_seat_taken_stays_cheap() public {
         for (uint256 i; i < 8; i++) {
             address s = address(uint160(0x4001 + i));
@@ -128,12 +133,12 @@ contract SnapshotTest is VaultTest {
         uint256 used = _gasOf(_one(0)) - empty;
         console2.log("gas of one full vault", used);
         assertGt(used, 100_000);
-        assertLt(used, 2_500_000);
+        assertLt(empty + 8 * used, 40_000_000);
     }
 
     function _gasOf(uint256[] memory groups) private returns (uint256) {
         Snapshot.Ask memory ask =
             Snapshot.Ask(factory, 8, groups, new address[](0), new address[](0), 6, 25, new Snapshot.Question[](0));
-        return new Meter().measure(address(tool), abi.encodeCall(tool.take, (ask)));
+        return new Meter().measure(address(tool), abi.encodeCall(tool.takePacked, (ask)));
     }
 }

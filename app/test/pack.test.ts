@@ -1,17 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pack } from "../src/pack.ts";
+import { pack, unpack } from "../src/pack.ts";
 
-/** The unpacker of PackedCall.sol, in plain words. The real one is tried in contracts/test/PackedCall.t.sol and by the site. */
-function unpack(packed: Uint8Array) {
-  const out: number[] = [];
-  for (let at = 0; at < packed.length; ) {
-    const token = packed[at++]!;
-    if (token < 128) { out.push(...packed.subarray(at, at + token + 1)); at += token + 1; }
-    else { const back = packed[at]! * 256 + packed[at + 1]!; at += 2; for (let i = 0; i < token - 124; i++) out.push(out[out.length - back]!); }
-  }
-  return new Uint8Array(out);
-}
 const random = (seed: number) => () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
 
 test("whatever is packed comes back the same", () => {

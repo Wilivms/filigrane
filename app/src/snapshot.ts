@@ -4,6 +4,7 @@
  * here. So the node cannot tell from the question who is looking.
  */
 import { bytesToHex, concat, decodeFunctionResult, encodeFunctionData, hexToBytes, type Abi, type Address, type Hex } from "viem";
+import { unpack } from "./pack.ts";
 import tool from "../../deployments/abi/Snapshot.json" with { type: "json" };
 
 /** Nothing lives there. The node believes that it does, for one question. */
@@ -19,9 +20,17 @@ export class Snapshot {
   private constructor(answers: Map<string, Hex>) { this.answers = answers; }
 
   static async take(ask: Ask, wanted: Wanted): Promise<Snapshot> {
-    const { groups, terms, operations, ...rest } = wanted, args = [{ ...rest, size: BigInt(GROUP), groups: groups.map(BigInt), terms: BigInt(terms), operations: BigInt(operations) }];
-    const answer = await ask({ method: "eth_call", params: [{ to: TOOL, data: encodeFunctionData({ abi: tool.abi as Abi, functionName: "take", args }) }, "latest", { [TOOL]: { code: tool.code } }] });
-    return Snapshot.from(hexToBytes(decodeFunctionResult({ abi: tool.abi as Abi, functionName: "take", data: answer }) as Hex));
+    const { groups, more, terms, operations, ...rest } = wanted, args = [{ ...rest, more, size: BigInt(GROUP), groups: groups.map(BigInt), terms: BigInt(terms), operations: BigInt(operations) }];
+    try {
+      const answer = await ask({ method: "eth_call", params: [{ to: TOOL, data: encodeFunctionData({ abi: tool.abi as Abi, functionName: "takePacked", args }) }, "latest", { [TOOL]: { code: tool.code } }] });
+      return Snapshot.from(unpack(hexToBytes(decodeFunctionResult({ abi: tool.abi as Abi, functionName: "takePacked", data: answer }) as Hex)));
+    } catch (error) {
+      // A node gives 50 million gas to a question. Vaults that are all full need more: they are asked in two times.
+      if (groups.length + more.length < 2 || !/gas|revert/i.test(String((error as Error)?.message))) throw error;
+      const g = groups.length >> 1, m = groups.length ? 0 : more.length >> 1;
+      const [one, two] = await Promise.all([Snapshot.take(ask, { ...wanted, groups: groups.slice(0, g), more: groups.length ? more : more.slice(0, m) }), Snapshot.take(ask, { ...wanted, groups: groups.slice(g), more: more.slice(more.length && !groups.length ? m : more.length) })]);
+      return one.with(two);
+    }
   }
 
   /** The format is written in Snapshot.sol. */
