@@ -78,6 +78,8 @@ export interface Network {
   factory: Address;
   /** Zama's list of key epochs. The library does not know its address on BNB Chain yet. */
   protocolConfig: Address;
+  /** What this browser remembers, so that the address of an account is asked once. */
+  known?: { get: (key: string) => string | null; set: (key: string, value: string) => void };
   /** Time of the chain, in seconds. */
   now: () => number;
 }
@@ -92,14 +94,16 @@ export class Account {
   readonly reader: Reader;
   private created = false;
   private next = 0n;
-  private constructor(readonly network: Network, readonly kind: Kind, readonly address: Address, readonly key: Key, readonly firstKeyHash: Hex) {
+  private constructor(readonly network: Network, readonly kind: Kind, readonly address: Address, readonly key: Key, readonly firstKeyHash: Hex, /** This browser has opened it before. */ readonly met: boolean) {
     this.reader = new Reader(network, kind, address, key);
   }
 
   /** The address follows from the key, so it is known before the account exists. */
   static async open(network: Network, kind: Kind, key: Key, firstKeyHash = key.keyHash): Promise<Account> {
-    const address = (await network.client.readContract({ address: network.factory, abi: kind.factoryAbi, functionName: "accountOf", args: [firstKeyHash, ...kind.first] })) as Address;
-    return new Account(network, kind, address, key, firstKeyHash);
+    const name = ["account", network.zama.id, network.factory, firstKeyHash, ...kind.first].join(" "), before = network.known?.get(name) as Address | null | undefined;
+    const address = before ?? ((await network.client.readContract({ address: network.factory, abi: kind.factoryAbi, functionName: "accountOf", args: [firstKeyHash, ...kind.first] })) as Address);
+    if (!before) network.known?.set(name, address);
+    return new Account(network, kind, address, key, firstKeyHash, !!before);
   }
 
   /** An account that is not created yet can receive, but it cannot read: nobody can ask it if a permission is its own. */
