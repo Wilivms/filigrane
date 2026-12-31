@@ -122,7 +122,7 @@ export const costOf = (receipt: TransactionReceipt) => receipt.gasUsed * receipt
 /** Some BSC testnet validators take half the usual gas price, so a transaction waits up to 25 seconds for one of them. */
 const LOW_PRICE = 50_000_000n;
 const USUAL_PRICE = 100_000_000n;
-const PATIENCE = 90_000;
+const PATIENCE = Number(process.env.PATIENCE_MS ?? 90_000); // 0: the usual price at once
 
 /** Everything paid by this process, in wei. */
 export const spent = { wei: 0n, transactions: 0, recent: [] as { at: number; wei: bigint }[] };
@@ -173,12 +173,12 @@ export class Actor {
     return [...encryptedValues, inputProof] as Hex[];
   }
 
-  /** After `patience` milliseconds without a cheap validator, the usual price is paid. 0 pays it at once. */
-  async send(address: Address, contractAbi: Abi, functionName: string, args: unknown[] = [], patience = PATIENCE) {
+  /** After `patience` milliseconds without a cheap validator, the usual price is paid. 0 pays it at once. `least`: gas to give even if the node says that less is enough. */
+  async send(address: Address, contractAbi: Abi, functionName: string, args: unknown[] = [], patience = PATIENCE, least = 0n) {
     const request = { address, abi: contractAbi, functionName, args, account: this.wallet.account } as const;
     const receipt = await this.submit(async () => {
-      const estimate = await client.estimateContractGas(request as never);
-      return (price) => this.wallet.writeContract({ ...request, chain, gas: (estimate * 13n) / 10n, ...price } as never);
+      const estimate = ((await client.estimateContractGas(request as never)) * 13n) / 10n;
+      return (price) => this.wallet.writeContract({ ...request, chain, gas: estimate > least ? estimate : least, ...price } as never);
     }, patience);
     if (receipt.status !== "success") throw new Reverted(functionName, receipt);
     return receipt;

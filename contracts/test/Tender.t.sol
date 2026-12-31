@@ -386,6 +386,37 @@ contract TenderTest is VaultTest {
         _openTender(60 * M, 500, due); // and the next one can start
     }
 
+    /// @dev A refund that runs out of gas is skipped and stays due. A wallet that gives the least gas "that works" pays one lender only.
+    function test_a_refund_short_of_gas_pays_fewer_lenders_and_loses_nothing() public {
+        _openTender(60 * M, 500, due);
+        for (uint256 i; i < 4; i++) {
+            _offerLoan(_seat(i), 30 * M, 100, 0);
+        }
+        _send("cancelTender", FUND, abi.encodeCall(vault.cancelTender, ()));
+        uint256 state = vm.snapshotState();
+        bool partly;
+        for (uint256 gas = 200_000; gas < 4_000_000; gas += 200_000) {
+            vm.revertToState(state);
+            vm.prank(OUTSIDER);
+            (bool ok,) = address(vault).call{gas: gas}(abi.encodeCall(vault.refundTender, (1)));
+            uint256 paid;
+            for (uint256 i; i < 4; i++) {
+                bool refunded = vault.tenderOffer(1, _seat(i)).refunded;
+                assertEq(_cashOf(_seat(i)), refunded ? 1000 * M : 970 * M); // the mark always says the truth
+                if (refunded) paid++;
+            }
+            assertEq(ok, paid > 0);
+            if (paid > 0 && paid < 4) {
+                partly = true;
+                _refundTender(1); // anyone pays the others
+                for (uint256 i; i < 4; i++) {
+                    assertEq(_cashOf(_seat(i)), 1000 * M);
+                }
+            }
+        }
+        assertTrue(partly);
+    }
+
     function test_the_fund_cancels_before_the_closing_time() public {
         _openTender(60 * M, 500, due);
         _offerLoan(L1, 30 * M, 100, 0);

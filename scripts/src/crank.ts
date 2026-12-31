@@ -32,6 +32,13 @@ export enum Rank {
 const REPAY = 4;
 const RELEASE = 5;
 
+enum TenderPhase {
+  None,
+  Open,
+  Decided,
+  Ended,
+}
+
 export interface Position {
   admitted: boolean;
   asset: number;
@@ -70,6 +77,10 @@ const triedAt = new Map<Address, number>();
 const ROUTINE = 3_600;
 /** A visitor's vault gets no routine check once its last operation is this old, in seconds. Everything else is still settled. */
 const LEFT_ALONE = 7_200;
+/** Last tender of each vault whose lenders all have their money back. */
+/** A refund that fails is skipped, even for want of gas: the least gas that a node finds "enough" pays one lender only. So all of them are counted here. */
+export const refundGas = (lenders: number) => 500_000n + 900_000n * BigInt(lenders);
+const refundedTenders = new Map<Address, number>();
 const releases = new Map<Address, { count: number; waiting: Set<Address> }>();
 
 export interface Visit {
@@ -90,11 +101,11 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
   const done: Step[] = [];
   if (finished.has(vault)) return done;
   const get = <T>(name: string, args: unknown[] = []) => view<T>(vault, vaultAbi, name, args);
-  const act = async (name: string, args: unknown[] = []) => {
+  const act = async (name: string, args: unknown[] = [], least = 0n) => {
     if (budget && !budget.allows(vault)) throw new OverBudget(vault);
     try {
       // Someone may be waiting in front of the site, so a visitor's vault does not wait for a cheap validator.
-      const receipt = await actor.send(vault, vaultAbi, name, args, budget ? 0 : undefined);
+      const receipt = await actor.send(vault, vaultAbi, name, args, budget ? 0 : undefined, least);
       budget?.charge(vault, costOf(receipt));
       done.push({ name, hash: receipt.transactionHash });
     } catch (error) {
@@ -107,13 +118,32 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
     return { yes: values[0] as boolean, proof };
   };
 
-  const [state, delays, time] = await Promise.all([
+  const [state, tenders, delays, time] = await Promise.all([
     get<State>("state"),
+    get<number>("tenderRound"),
     delaysOf.get(vault) ?? get<Record<string, number>>("delays"),
     known ?? now(),
   ]);
   delaysOf.set(vault, delays);
   const proofWindow = delays.proofWindow!;
+
+  /** The count of a tender, then its refunds. A tender without offers ends by itself. */
+  for (let round = (refundedTenders.get(vault) ?? 0) + 1; round <= tenders; round++) {
+    const read = () => get<{ phase: TenderPhase; closesAt: number; complete: boolean; lenders: Address[] }>("tender", [round]);
+    let t = await read();
+    const live = round === tenders && t.phase === TenderPhase.Open && time < t.closesAt + proofWindow && state === State.Open;
+    if (live) {
+      if (t.lenders.length === 0 || !(t.complete || time >= t.closesAt)) break;
+      while (t.phase === TenderPhase.Open) {
+        await act("countTender");
+        t = await read();
+      }
+    }
+    const offers = await Promise.all(t.lenders.map((lender) => get<{ refunded: boolean }>("tenderOffer", [round, lender])));
+    // The token can refuse one of them. The others are paid, and anyone can try again for that one.
+    if (offers.some((o) => !o.refunded)) await act("refundTender", [round], refundGas(offers.length));
+    refundedTenders.set(vault, round);
+  }
 
   if (state === State.Confirming) {
     const [inDefault, inPart, since] = await get<[Handle, Handle, number]>("verdict");
