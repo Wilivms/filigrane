@@ -6,7 +6,7 @@
  *   npm run test:accounts -- http://localhost:8123      on a node freshly loaded, with P-256 (anvil --hardfork osaka). ONLY=wallet, ONLY=passkey or ONLY=spare runs one part. SHOTS=folder keeps pictures.
  */
 import { writeFileSync } from "node:fs";
-import { ask, failed, page, rpc } from "./browser.mjs";
+import { DIRECT, ask, failed, page, rpc } from "./browser.mjs";
 
 if (!rpc) throw new Error("This test signs with the accounts of a local node.");
 /** A browser wallet that keeps its keys in the local node. It answers questions and signs. Anything that sends is written down and refused. */
@@ -71,9 +71,7 @@ const says = (words) => `/${words}/.test(document.querySelector('#in').innerText
 
 async function wallet(t) {
   const { run, until, check } = t;
-  await dialog(t, "[data-kind=w]");
-  await check("the page says what the private connection covers", run(says("covers it from end to end")));
-  await run("document.querySelector('#in [data-a=wallet]').click()");
+  await dialog(t, "[data-a=wallet]");
   if (!(await check("a wallet that only signs opens two accounts", until("Model.method()==='signs'&&Model.ME.fund!==Model.ME.lender&&!document.querySelector('#in').open", 30)))) return;
   await tender(t, "wallet");
   const asked = await run("window.__asked.join()");
@@ -81,10 +79,6 @@ async function wallet(t) {
   console.log(`     signatures asked: ${asked.split("eth_signTypedData_v4").length - 1}`);
   await dialog(t);
   await check("the dialog says how it works", run(says("Your wallet only signs, and the page sends")));
-  // The former way is still there, and gives the address of the wallet itself.
-  await run("document.querySelector('#in [data-a=leave]').click()");
-  await dialog(t, "[data-kind=w]", "[data-a=sends]");
-  await check("a wallet can still send by itself", until(`Model.method()==='sends'&&Model.account().toLowerCase()==='${address.toLowerCase()}'`, 20));
 }
 
 async function passkey(t) {
@@ -107,6 +101,6 @@ async function spare(t) {
   await check("a sign-in finds the same accounts", until(`Model.method()==='passkey'&&JSON.stringify(Model.ME)===${JSON.stringify(me)}`, 30));
 }
 const only = process.env.ONLY, parts = { wallet: [wallet, WALLET], passkey: [passkey, ""], spare: [spare, ""] };
-await Promise.all(Object.entries(parts).filter(([name]) => !only || name === only).map(([, [work, first]]) => page(0, work, "#lend", first)));
+await Promise.all(Object.entries(parts).filter(([name]) => !only || name === only).map(([, [work, first]]) => page(0, work, "#lend", DIRECT + first)));
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);

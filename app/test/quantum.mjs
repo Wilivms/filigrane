@@ -6,7 +6,7 @@
  *   npm run test:quantum -- http://localhost:8123       ONLY=phone, ONLY=wide or ONLY=passkey runs one part. SHOTS=folder keeps pictures.
  */
 import { writeFileSync } from "node:fs";
-import { failed, page } from "./browser.mjs";
+import { DIRECT, failed, page } from "./browser.mjs";
 
 const text = "document.querySelector('main').innerText";
 const work = (width, height) => async ({ run, until, check, cdp, sleep }) => {
@@ -82,7 +82,7 @@ async function passkey({ run, until, check }) {
   await check("and not the ordinary ones", !Object.values(JSON.parse(ordinary)).some((a) => first.includes(a)));
 }
 const only = process.env.ONLY, sizes = { phone: [390, 780], wide: [1280, 800] };
-if (!only || only === "passkey") await page(0, passkey, "#lend");
+if (!only || only === "passkey") await page(0, passkey, "#lend", DIRECT);
 await Promise.all(Object.entries(sizes).filter(([name]) => !only || name === only).map(([, [w, h]]) => page(0, work(w, h), "#home")));
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);

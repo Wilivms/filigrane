@@ -8,7 +8,7 @@
 import { writeFileSync } from "node:fs";
 import { createPublicClient, http, parseAbiItem } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { base, failed, page, rpc, sleep } from "./browser.mjs";
+import { DIRECT, base, failed, page, rpc, sleep } from "./browser.mjs";
 
 const nym = process.argv[3] === "nym", file = process.argv[4], chainId = rpc ? 31337 : 97;
 /** A wallet that signs and refuses everything else. Its key stays in this program: the page leaves its question, and gets the answer. */
@@ -26,7 +26,7 @@ const later = () => { let go; const p = new Promise((r) => (go = r)); return Obj
 const KINDS = [
   { kind: "passkey", method: "passkey", rate: 2, first: "", picks: ["[data-a=new]"] },
   { kind: "post-quantum", method: "guest", rate: 3, first: "", picks: ["[data-kind=pq]", "[data-a=guest]"] },
-  { kind: "wallet that signs", method: "signs", rate: 4, first: WALLET, picks: ["[data-kind=w]", "[data-a=wallet]"] },
+  { kind: "wallet that signs", method: "signs", rate: 4, first: WALLET, picks: ["[data-a=wallet]"] },
 ];
 const here = KINDS.map(later), asked = later(), answers = KINDS.map(later), counted = later();
 const out = { date: new Date().toISOString(), site: base, route: nym ? "nym" : "direct", chainId, vault: null, lenders: [], transactions: [], hosts: {} };
@@ -76,7 +76,7 @@ await Promise.all(KINDS.map(({ kind, method, rate, first, picks }, i) => page(0,
     out.hosts[kind] = Object.fromEntries(flows.map(([h, r, n]) => [`${h} (${r})`, n]));
     if (nym) await check(`${kind}: no request left directly`, !flows.some(([, r]) => r === "direct"));
   } finally { over = true; await wallet; for (const p of [here[i], answers[i], ...(i ? [] : [asked, counted])]) p.go(); }
-}, "#lend", (nym ? "if(!sessionStorage.x){sessionStorage.x=1;localStorage.setItem('filigrane.private','1')}" : "") + first, false)));
+}, "#lend", (nym ? "if(!sessionStorage.x){sessionStorage.x=1;localStorage.setItem('filigrane.private','1')}" : DIRECT) + first, false)));
 
 if (file && out.vault) {
   // The transactions as the chain has them, not as the page says. Each kind of account announces the orders that it carried out.

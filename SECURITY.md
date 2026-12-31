@@ -136,7 +136,7 @@ Attacks on a post-quantum account, in [PostQuantumAccount.t.sol](contracts/test/
 - Two things stay possible, because no page can forbid them: a connection opened in advance (`preconnect`) and WebRTC taken from an empty frame. A socket to port 9001 of any server also passes, since the gateways change all the time. It takes a script inside the page to use them, and only the files of the site can run there.
 - It hides the internet address of a visitor from the nodes, from Zama's relayer and from the route that gives test gas. Accounts, dates and kinds of operation stay public onchain.
 - The host of the site sees who opens the page the first time. The browser then keeps the site, and asks its host for a new version at most once a day ([kept.mjs](app/test/kept.mjs)). `npm run local` in `app` serves it from your own computer instead.
-- A browser wallet that sends by itself uses its own connection. The accounts of the page, the passkeys and the wallets that only sign are covered from end to end, with the limit on wallets below.
+- A passkey or a wallet only opens with it. The site no longer offers a wallet that sends by itself, which would use its own connection. If Nym cannot be reached, the visitor can choose to go on without it in that tab, and is told that the servers then see its address. A visitor of the demo starts without it.
 - The exit of the mixnet sees which server is called, not the content (HTTPS), and not who calls. Two accounts used in the same session leave by the same exit, so a node can link them.
 - The mixnet protects better when many people use it. It does not resist someone who watches the whole network for a long time.
 - It is slower and can be down. The page then stops instead of going around it.

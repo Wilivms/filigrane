@@ -318,7 +318,7 @@ The vault to show is `Model.featured`. In the view of a role, it is the only one
 | `await enterGuest(seat, postQuantum)` | opens accounts made by the page for this tab. A reload keeps them, `leave()` deletes them. `postQuantum` is optional: with `true`, both seats are post-quantum accounts. `passkey(create, seat, postQuantum)` does the same with a passkey |
 | `postQuantum()`, `isPostQuantum()` | does this chain have post-quantum accounts, and is the one in use such an account? The rest of the calls do not change |
 | `method()` | how the account in use works: `null`, `"guest"` (keys of the page), `"derived"` (keys made from a secret of a passkey), `"passkey"` (the chain checks the passkey), `"signs"` (a wallet that only signs), `"sends"` (a wallet that sends by itself, so outside the private connection) |
-| `await connect(seat, sends)` | a wallet. It only signs unless `sends` is `true` |
+| `await connect(seat, sends)` | a wallet. It only signs unless `sends` is `true`, which the site no longer offers: that wallet would go around the private connection |
 | `canSign()`, `await addPasskey(step)` | does this chain have the accounts that sign without sending? Adds a second passkey to both seats |
 | `await story.ask(step)` | the fund's side: opens a vault, deposits $100K of test BTC, invites three lenders and asks for $60K. Returns what the chain shows of it: `{ what, hash, gas, events }`, or `null` if the transaction cannot be found again |
 | `await story.offer(rate, step)` | the visitor offers $40K at this rate, and the two other lenders answer |

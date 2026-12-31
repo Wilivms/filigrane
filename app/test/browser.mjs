@@ -7,6 +7,8 @@ import { join } from "node:path";
 export const base = process.argv[2] ?? "http://localhost:8123";
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const path = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+/** Runs before the page: this tab has given up the private connection, so a passkey or a wallet opens without it. */
+export const DIRECT = "try{sessionStorage.setItem('filigrane.open','1')}catch(e){}";
 export let failed = 0;
 let next = 9500 + (process.pid % 300);
 

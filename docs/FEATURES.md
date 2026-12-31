@@ -16,7 +16,7 @@ Press **Lender** or **Fund** at the top. **Start now** makes accounts that last 
 | **Full sale** | Same pages, with new accounts | Deposit 100, then lend 60 in first rank for 4 minutes and leave it unpaid. A part would not be enough, so everything is sold. Collect your money in Positions |
 | **Read-only access** | Any seat, Activity | **Give a read-only access** to an auditor's address, until a date. A minute later, the auditor presses **Open one I received**, then **Fund** at the top to see the vault. It can read and never act |
 | **Resale of a loan** | Lender, Positions, Sell | Sell a second-rank loan at a secret price. The buyer must be another second-rank lender of this vault, with a loan that ends the same day, so this one needs a second person: the fund sends an offer to the lender address of each of you |
-| **A wallet that only signs** | Any seat, when you open an account | **Connect a wallet**, then **It signs, the page sends**. The page carries each order, through Nym if the private connection is on |
+| **A wallet that only signs** | Any seat, when you open an account | **Connect a wallet**. The page carries each order, through Nym |
 | **Second passkey** | The account window, at the top | **Add a second passkey**, on another device or a security key. If you lose one, the other still opens the accounts |
 | **Guardian** | Lender, Positions, Guard | With a passkey or a wallet that signs: give a key that may do three things and no more, for a program [at your home](GUARDIAN.md) |
 | **Post-quantum account** | Any seat, when you open an account | **Post-quantum account**, then the same steps as above. Its signatures are made to resist quantum computers ([what that covers](../SECURITY.md#post-quantum-accounts)) |

@@ -5,7 +5,7 @@
  *
  * CHROME gives the path of the browser. ONLY=down, ONLY=rights, ONLY=bare, ONLY=early, ONLY=eyes, ONLY=phone, ONLY=wide, ONLY=passkey or ONLY=300 (one clock) runs one part.
  */
-import { failed, page } from "./browser.mjs";
+import { DIRECT, failed, page } from "./browser.mjs";
 
 const text = "document.querySelector('main').innerText";
 const read = "Model.db.loans.some(l=>l.who===Model.ME.lender&&l.claim>0)";
@@ -148,11 +148,32 @@ async function passkey({ run, until, check, press }) {
   await check("it reads its balance", until("Model.db.cash.lender>100", 90));
   await check("and nothing failed", run(`!/could not be decrypted/.test(${text})`));
 }
+/** A passkey or a wallet opens with the private connection only. If it cannot open, giving it up is a clear choice of the visitor, for this tab. Reads nothing through Nym, so it also runs where Nym is blocked. */
+async function door({ run, until, check, sleep }) {
+  const said = (words) => `/${words}/.test(document.querySelector('#in').innerText)`, ready = "window.Model?.net&&document.querySelector('#in')?.open";
+  await run("document.querySelector('#acc').click()");
+  await check("the visitor is told that a passkey always uses it", run(said("Always on with a passkey or a wallet")));
+  await run("window.__old=1;document.querySelector('#in [data-a=new]').click()");
+  await check("a passkey turns it on, and the window comes back", until(`!window.__old&&${ready}&&Model.net.on`, 30));
+  await check("no passkey is made before it is open", run("Model.net.state==='ready'||document.querySelector('#in [data-a=new]').disabled"));
+  await check("and nothing left directly", run("![...Model.net.flows.values()].some(f=>f.route==='direct')&&!!document.querySelector('meta[http-equiv=Content-Security-Policy]')"));
+  await run("location.reload()"); await sleep(1500);
+  await check("a reload for another tunnel keeps the window", until(`${ready}&&Model.net.on`, 30));
+  await run("window.__old=1;{const b=document.createElement('button');b.dataset.net='off';document.body.append(b);b.click()}"); // the button of a connection that does not open
+  await check("giving it up reloads the page without it", until("!window.__old&&window.Model?.loaded&&!Model.net.on", 60));
+  await until("document.querySelector('#in').open", 10);
+  await check("the window says that it is off", run(said("Off in this tab")));
+  await run("document.querySelector('#in [data-a=new]').click()");
+  await check("then the passkey opens", until("Model.kind()==='passkey'&&!document.querySelector('#in').open", 30));
+  await run("document.querySelector('#acc').click()");
+  await check("its window says what the servers see", run(said("the servers see your internet address")));
+}
 const only = process.env.ONLY, parts = { 0: looking, 20: looking, 300: looking, "-300": looking, down, rights, bare, early, passkey };
 // Alone and first: a transaction of another part moves the clock of a local node, and ends the vote and the sale.
 if (!only || only === "eyes") await page(0, eyes);
 if (!only || only === "phone") await page(0, phone, "#home");
+if (!only || only === "door") await page(0, door, "#lend");
 if (!only || only === "wide") await page(0, wide, "#home");
-await Promise.all(Object.entries(parts).filter(([name]) => !only || name === only).map(([name, work]) => page(["down", "rights", "bare", "early"].includes(name) ? 0 : name === "passkey" ? 300 : Number(name), work)));
+await Promise.all(Object.entries(parts).filter(([name]) => !only || name === only).map(([name, work]) => page(["down", "rights", "bare", "early"].includes(name) ? 0 : name === "passkey" ? 300 : Number(name), work, "#positions", name === "passkey" ? DIRECT : "")));
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);

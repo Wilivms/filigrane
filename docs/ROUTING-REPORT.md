@@ -8,6 +8,8 @@ Made by `npm run report` in `scripts`, on 2026-12-31, against https://filigrane-
 
 ### The browser, with the private connection on
 
+A passkey or a wallet always uses it. A visitor of the demo starts without it, as nobody is lending there, and can turn it on. Without it, the same requests go to the same servers directly: that is the "Direct" of the times below.
+
 | Connection | Route | Why |
 |---|---|---|
 | Chain readings, to a node of BNB Chain | **Nym** | |
