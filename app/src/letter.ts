@@ -82,8 +82,10 @@ export class Reader {
   readonly session = random(16);
   private n = 0;
   private last = 0;
-  /** Letters that did not come from the guardian, or came twice. */
+  /** Letters that this guardian did not write for this visit. */
   refused = 0;
+  /** Its own letters, twice or after a newer one: the mixnet delays each packet by chance, so two of them can cross. */
+  late = 0;
   news: News | null = null;
   every = 300;
   /** When the last letter came, and when the first hello left, on the clock of this page. */
@@ -97,7 +99,8 @@ export class Reader {
   }
   async receive(letter: Uint8Array, now: number): Promise<News | null> {
     const r = (await this.envelope.open("guardian", letter)) as Report | null;
-    if (!r || r.session !== this.session || !(r.n > this.last)) { this.refused++; return null; }
+    if (!r || r.session !== this.session) { this.refused++; return null; }
+    if (!(r.n > this.last)) { this.late++; return null; }
     this.last = r.n;
     this.every = Math.min(3_600, Math.max(1, r.every));
     this.heardAt = now;

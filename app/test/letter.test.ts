@@ -51,6 +51,7 @@ test("a letter that comes twice, late or from another session is refused", async
   assert.equal(await page.receive(second, T + 301), null, "twice");
   assert.equal(await page.receive(first, T + 302), null, "\"covered\" held back and given after \"not covered\"");
   assert.equal(page.news!.covered, false);
+  assert.deepEqual([page.late, page.refused], [2, 0]);
   const next = new Reader(secret);
   await next.hello(T + 400);
   assert.equal(await next.receive(second, T + 400), null, "yesterday's report, shown to a page that has just opened");
