@@ -3,7 +3,7 @@
  *
  *   npm run test:story -- http://localhost:8123       built for chain 31337, with a seeded demo
  *
- * ONLY=story, ONLY=rate, ONLY=poor, ONLY=lost, ONLY=vote, ONLY=large, ONLY=slow, ONLY=late, ONLY=dates or ONLY=access runs one part.
+ * ONLY=story, ONLY=rate, ONLY=poor, ONLY=lost, ONLY=vote, ONLY=large, ONLY=slow, ONLY=behind, ONLY=late, ONLY=dates or ONLY=access runs one part.
  */
 import { ask, failed, page, rpc } from "./browser.mjs";
 
@@ -203,12 +203,21 @@ async function large(t) {
 }
 
 /** Zama's network can take 10 to 40 seconds to decrypt. No step waits for it, and the end is never guessed. */
+/** A node that is one block late answers a reading with an error, once in a while. The same question a moment later is answered: a step must not stop for that. */
+const BEHIND = `{const f=window.fetch.bind(window),says=[[-32602,'BlockOutOfRangeError: block height is 138 but requested was 137'],[-32000,'header not found'],[-32000,'missing trie node 6a1f (path ) state is not available']];window.__late=0;let n=0;window.fetch=async(i,o)=>{const b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(/"eth_/.test(b)&&!/"eth_send/.test(b)&&++n%4===0){const [code,message]=says[window.__late++%3],q=JSON.parse(b),no=({id})=>({jsonrpc:'2.0',id,error:{code,message}});return new Response(JSON.stringify(Array.isArray(q)?q.map(no):no(q)),{headers:{'content-type':'application/json'}})}return f(i,o)}}`;
+async function behind(t) {
+  const { check, run } = t;
+  for (const n of [0, 1, 2]) await check(`${STEPS[n]}, while one reading in four fails`, step(t, n));
+  const late = await run("window.__late");
+  await check(`the node was late ${late} times`, late > 10);
+}
 async function slow(t) {
   const { check, run, until } = t, began = Date.now();
-  await run("{const f=window.fetch.bind(window);window.__asked=0;window.fetch=async(i,o)=>{const b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(/0xd28e4071/.test(b)){window.__asked++;await new Promise(r=>setTimeout(r,9e3))}return f(i,o)}}");
+  // Well under the 10 seconds after which the page gives a question up: at 9, a busy computer crossed that line one time in forty.
+  await run("{const f=window.fetch.bind(window);window.__asked=0;window.fetch=async(i,o)=>{const b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(/0xd28e4071/.test(b)){window.__asked++;await new Promise(r=>setTimeout(r,6e3))}return f(i,o)}}");
   for (const n of [0, 1, 2]) {
     const from = Date.now(), ok = await step(t, n), seconds = (Date.now() - from) / 1000;
-    await check(`${STEPS[n]} is over after ${seconds.toFixed(1)} s, while each decryption takes 9 more`, ok && seconds < 8.5);
+    await check(`${STEPS[n]} is over after ${seconds.toFixed(1)} s, while each decryption takes 6 more`, ok && seconds < 5.5);
     await check("the page says that the answer is being decrypted", run("/Decrypting, \\d+\\ss|decrypting the answer/.test(document.querySelector('#play').innerText)"));
     if (n < 2) await check("and shows what the public sees of the transactions", run("/Amount/.test(document.querySelector('#play').innerText)&&/Private/.test(document.querySelector('#play').innerText)&&/\\dM/.test(document.querySelector('#play').innerText)"));
   }
@@ -219,7 +228,10 @@ async function slow(t) {
   const shown = await run("Math.max(...[...document.querySelectorAll('#play [data-since]')].map(q=>Number(/\\d+/.exec(q.textContent))))"), real = (Date.now() - began) / 1000;
   await check(`the seconds shown are real ones, even when the clock moves: ${shown} for ${real.toFixed(0)}`, shown <= real + 1);
   await check("no result is shown before the answer", run(`${out(2)}===undefined&&!/You lent/.test(document.querySelector('#play').innerText)`));
-  await check("the result comes from a decryption", (await answered(t, 2)) && (await run("window.__asked")) > 0 && (await until("/You lent a part/.test(document.querySelector('#play').innerText)", 5)));
+  const came = (await answered(t, 2)) && (await run("window.__asked")) > 0 && (await until("/You lent a part/.test(document.querySelector('#play').innerText)", 5));
+  // A failure has to explain itself: this one took a day to be understood.
+  if (!came) console.log("     the page:", await run("JSON.stringify({kept:sessionStorage.getItem('filigrane.story'),asked:window.__asked,offers:Model.story.traces().map(t=>t.what),text:document.querySelector('#play').innerText.slice(0,1500)})"), "answer:", await run("Model.story.answer(2).then(String,e=>'ERROR '+(e.stack||e))"));
+  await check("the result comes from a decryption", came);
 }
 
 /** The public node is made of several machines. Just after a transaction, the one that answers may not know it yet. */
@@ -281,7 +293,7 @@ async function access(t) {
   await check("choosing a line of the list shows it again", run(`!${panel}.querySelector('form')`));
 }
 
-const only = process.env.ONLY, parts = { story, rate, poor, lost, vote, large, slow, late, dates, access };
-for (const [name, work] of Object.entries(parts)) if (!only || name === only) await page(0, work, "#play");
+const only = process.env.ONLY, parts = { story, rate, poor, lost, vote, large, slow, behind, late, dates, access };
+for (const [name, work] of Object.entries(parts)) if (!only || name === only) await page(0, work, "#play", name === "behind" ? BEHIND : "");
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);

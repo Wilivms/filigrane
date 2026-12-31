@@ -1,6 +1,6 @@
 /** The page in a real Chrome, driven from Node. Shared by the page tests. CPU=6 slows the processor six times, LATENCY=400 adds 400 ms to each request. */
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,7 +10,10 @@ const path = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/Mac
 /** Runs before the page: this tab has given up the private connection, so a passkey or a wallet opens without it. */
 export const DIRECT = "try{sessionStorage.setItem('filigrane.open','1')}catch(e){}";
 export let failed = 0;
-let next = 9500 + (process.pid % 300);
+/** The browsers of this test. A test that is stopped takes them along: one left behind keeps its port and its old page. */
+const open = new Set();
+process.on("exit", () => open.forEach((c) => c.kill("SIGKILL")));
+for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => process.exit(1));
 
 // A local node keeps its own time, often far from the real one: clocks are counted from its last block.
 export const rpc = { 97: null, 31337: "http://127.0.0.1:8545" }[(await fetch(`${base}/deployment.json`).then((r) => r.json())).chainId];
@@ -59,17 +62,19 @@ async function attach(tab) {
 
 /** `clock`: seconds the page is ahead of the chain. `first`: code that runs before the page. `ready`: wait until the chain is read. */
 export async function page(clock, work, at = "#positions", first = "", ready = true) {
-  const port = next++, profile = mkdtempSync(join(tmpdir(), "filigrane-")), chrome = spawn(path, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, ...(process.env.OPEN_LOCAL ? ["--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets,LocalNetworkAccessChecksWebRTC,BlockInsecurePrivateNetworkRequests"] : []), ...(process.env.NETLOG ? [`--log-net-log=${process.env.NETLOG}`, "--net-log-capture-mode=Default"] : []), ...(process.env.PROXY ? [`--proxy-server=${process.env.PROXY}`] : []), "--window-size=1280,900", "about:blank"], { stdio: "ignore" });
+  const profile = mkdtempSync(join(tmpdir(), "filigrane-")), chrome = spawn(path, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, ...(process.env.OPEN_LOCAL ? ["--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets,LocalNetworkAccessChecksWebRTC,BlockInsecurePrivateNetworkRequests"] : []), ...(process.env.NETLOG ? [`--log-net-log=${process.env.NETLOG}`, "--net-log-capture-mode=Default"] : []), ...(process.env.PROXY ? [`--proxy-server=${process.env.PROXY}`] : []), "--window-size=1280,900", "about:blank"], { stdio: "ignore" });
+  open.add(chrome);
   try {
-    let tab;
-    for (let i = 0; i < 60 && !tab; i++) { await sleep(250); tab = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === "page")).catch(() => null); }
+    let tab, port; // Chrome picks a free port and writes it down: with a number of our own, two tests at the same time could drive the same browser
+    for (let i = 0; i < 60 && !tab; i++) { await sleep(250); try { port = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch { continue; } tab = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === "page")).catch(() => null); }
     const { ws, cdp, run, until, click } = await attach(tab);
     /** Another tab of the same browser: it shares what the browser keeps, not what the first tab keeps. */
     const tabTo = async (hash) => attach(await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(`${base}/${hash}`)}`, { method: "PUT" }).then((r) => r.json()));
     const check = async (name, ok) => { ok = await ok; if (!ok) failed++; console.log(`${ok ? "ok  " : "FAIL"} clock ${clock >= 0 ? "+" : ""}${clock} s: ${name}`); return ok; };
     // Buttons change with what the page has read. One that never comes is a failure: what follows would mean nothing.
-    const press = async (label) => (await until(`(()=>{const b=[...document.querySelectorAll('main button')].find(b=>b.offsetParent&&!b.disabled&&b.textContent.trim().startsWith(${JSON.stringify(label)}));b?.click();return !!b})()`, 5)) || check(`the button "${label}" is there`, false);
+    const press = async (label) => (await until(`(()=>{const b=[...document.querySelectorAll('main button')].find(b=>b.offsetParent&&!b.disabled&&b.textContent.trim().startsWith(${JSON.stringify(label)}));b?.click();return !!b})()`, 5)) || (console.log("     the page:", await run("JSON.stringify([...document.querySelectorAll('main button')].filter(b=>b.offsetParent).map(b=>b.textContent.trim()+(b.disabled?' (off)':'')))+' '+document.querySelector('main').innerText.slice(0,1500)").catch(String)), check(`the button "${label}" is there`, false));
     await cdp("Page.enable");
+    if (process.env.LIFT) await cdp("Page.setBypassCSP", { enabled: true }); // for a local node behind a page whose policy only allows the mixnet
     if (process.env.CPU) await cdp("Emulation.setCPUThrottlingRate", { rate: Number(process.env.CPU) });
     if (process.env.LATENCY) { await cdp("Network.enable"); await cdp("Network.emulateNetworkConditions", { offline: false, latency: Number(process.env.LATENCY), downloadThroughput: 2e5, uploadThroughput: 1e5 }); }
     await cdp("WebAuthn.enable");
@@ -81,7 +86,7 @@ export async function page(clock, work, at = "#positions", first = "", ready = t
     const hand = { run, until, check, press, click, tabTo, cdp, sleep, pass };
     if (!ready) return void (await until("document.readyState==='complete'", 30), await work(hand), ws.close());
     // The chain is often read before the page is drawn, which also takes the fonts and the pictures of the note.
-    if (!(await check("the page reads the chain", until("window.Model?.loaded", 60)))) return;
+    if (!(await check("the page reads the chain", until("window.Model?.loaded", Number(process.env.OPENS ?? 60))))) return;
     if (!(await check("the page is drawn", until(`document.body.dataset.p===${JSON.stringify(at.slice(1) || "home")}`, 30)))) return;
     await work(hand);
     ws.close();
