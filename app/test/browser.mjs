@@ -19,10 +19,42 @@ export const ask = async (method, params = []) => (await fetch(rpc, { method: "P
 const block = rpc && (await ask("eth_getBlockByNumber", ["latest", false]));
 const ahead = block ? Number(block.timestamp) * 1000 - Date.now() : 0;
 
+/** The first mint of a token costs less gas than the next ones. Two pages that make it at the same time would both count on the lower price, and one would fail. On BSC testnet the tokens already circulate, so a fresh node does the same before the pages open. */
+export async function circulate() {
+  const { cash, assets } = (await fetch(`${base}/deployment.json`).then((r) => r.json())).factories.demo, from = (await ask("eth_accounts"))[9], word = (x) => x.toString(16).padStart(64, "0");
+  for (const to of [cash, ...assets.map((a) => a.token)]) {
+    const hash = await ask("eth_sendTransaction", [{ from, to, data: `0x2893c5b0${word(BigInt(from))}${word(1_000_000n)}`, gas: "0x1e8480" }]); // mint(address,uint64)
+    let receipt = null;
+    for (let n = 0; hash && !receipt && n < 50; n++) { receipt = await ask("eth_getTransactionReceipt", [hash]); if (!receipt) await sleep(100); }
+    if (receipt?.status !== "0x1") throw new Error(`The first mint of ${to} failed.`);
+  }
+}
+
 /** Lets time go by on the local node. */
 export async function pass(seconds) {
   await ask("evm_increaseTime", [seconds]);
   await ask("evm_mine");
+}
+
+/** Speaks to one tab. `click` moves a real mouse: a button that is hidden, covered or switched off is not pressed. */
+async function attach(tab) {
+  const ws = new WebSocket(tab.webSocketDebuggerUrl), wait = new Map();
+  let id = 0;
+  await new Promise((r) => (ws.onopen = r));
+  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) wait.get(d.id)?.(d.result); };
+  const cdp = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  const run = async (expression) => { const r = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
+  const until = async (code, seconds = 45) => { for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) if (await run(`!!(${code})`).catch(() => false)) return true; return false; };
+  const click = async (selector, label = "", seconds = 10) => {
+    for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(150)) {
+      const at = await run(`(()=>{const e=[...document.querySelectorAll(${JSON.stringify(selector)})].find(e=>!e.disabled&&e.textContent.trim().startsWith(${JSON.stringify(label)}));if(!e)return null;e.scrollIntoView({block:'center',behavior:'instant'});const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,t=document.elementFromPoint(x,y);return r.width&&t&&(t===e||e.contains(t))?[x,y]:null})()`).catch(() => null);
+      if (!at) continue;
+      for (const type of ["mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
+      return true;
+    }
+    return false;
+  };
+  return { ws, cdp, run, until, click };
 }
 
 /** `clock`: seconds the page is ahead of the chain. `first`: code that runs before the page. `ready`: wait until the chain is read. */
@@ -31,13 +63,9 @@ export async function page(clock, work, at = "#positions", first = "", ready = t
   try {
     let tab;
     for (let i = 0; i < 60 && !tab; i++) { await sleep(250); tab = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === "page")).catch(() => null); }
-    const ws = new WebSocket(tab.webSocketDebuggerUrl), wait = new Map();
-    let id = 0;
-    await new Promise((r) => (ws.onopen = r));
-    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) wait.get(d.id)?.(d.result); };
-    const cdp = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
-    const run = async (expression) => { const r = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
-    const until = async (code, seconds = 45) => { for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) if (await run(`!!(${code})`).catch(() => false)) return true; return false; };
+    const { ws, cdp, run, until, click } = await attach(tab);
+    /** Another tab of the same browser: it shares what the browser keeps, not what the first tab keeps. */
+    const tabTo = async (hash) => attach(await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(`${base}/${hash}`)}`, { method: "PUT" }).then((r) => r.json()));
     const check = async (name, ok) => { ok = await ok; if (!ok) failed++; console.log(`${ok ? "ok  " : "FAIL"} clock ${clock >= 0 ? "+" : ""}${clock} s: ${name}`); return ok; };
     // Buttons change with what the page has read. One that never comes is a failure: what follows would mean nothing.
     const press = async (label) => (await until(`(()=>{const b=[...document.querySelectorAll('main button')].find(b=>b.offsetParent&&!b.disabled&&b.textContent.trim().startsWith(${JSON.stringify(label)}));b?.click();return !!b})()`, 5)) || check(`the button "${label}" is there`, false);
@@ -50,11 +78,12 @@ export async function page(clock, work, at = "#positions", first = "", ready = t
     // contract that plays it on a local node.
     await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `{const now=Date.now.bind(Date);Date.now=()=>now()+${Math.round(clock * 1000 + ahead)};const f=window.fetch.bind(window);window.fetch=async(i,o)=>{if(window.__down){const u=String(i instanceof Request?i.url:i),b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(/user-decrypt/.test(u)||/901f8942346f7ab3a01f6d7613119bca447bb030/i.test(b)&&/eth_call/.test(b))return new Response('{}',{status:503});}return f(i,o)}}${first}` });
     await cdp("Page.navigate", { url: `${base}/${at}` });
-    if (!ready) return void (await until("document.readyState==='complete'", 30), await work({ run, until, check, press, cdp, sleep, pass }), ws.close());
+    const hand = { run, until, check, press, click, tabTo, cdp, sleep, pass };
+    if (!ready) return void (await until("document.readyState==='complete'", 30), await work(hand), ws.close());
     // The chain is often read before the page is drawn, which also takes the fonts and the pictures of the note.
     if (!(await check("the page reads the chain", until("window.Model?.loaded", 60)))) return;
     if (!(await check("the page is drawn", until(`document.body.dataset.p===${JSON.stringify(at.slice(1) || "home")}`, 30)))) return;
-    await work({ run, until, check, press, cdp, sleep, pass });
+    await work(hand);
     ws.close();
   } catch (error) { failed++; console.log(`FAIL clock ${clock}: ${error.message}`); } finally { const gone = new Promise((r) => chrome.once("exit", r)); chrome.kill(); await gone; rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); }
 }

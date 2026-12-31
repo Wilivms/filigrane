@@ -300,6 +300,8 @@ function enter(made: { lender: LocalAccount | Session; fund: LocalAccount | Sess
 /** Passkey accounts start empty. The site gives them the test gas they need, against a small proof of work. */
 const LEND_GAS = 330_000_000_000_000n; // 0.00033 tBNB, for a test lender: on BSC testnet a first-rank loan uses 1.7M gas, but the node asks for 2.5M and 10% more
 const LOW_GAS = 1_900_000_000_000_000n; // under 0.002 tBNB, api/gas.js fills an account
+/** The least gas of an offer that the page sends. It uses 1.3M at most on BSC testnet, but a node that prices it in the block of the offer before says less: some of its encrypted values are already there. The copy of Zama's contracts on a local node uses 2.9M. */
+const OFFER_GAS = local ? 3_500_000n : 1_600_000n;
 const VOTE_GAS = 80_000_000_000_000n; // and a vote (0.4M)
 let filling: Promise<void> | null = null;
 /** Asks for test gas if the account in use has less than `need`, so that little is left behind in throwaway accounts. */
@@ -903,7 +905,7 @@ async function offerAs(h: Session, v: Address, round: number, values: bigint[], 
   if (!(await read<boolean>(factory.cash, assetAbi, "isOperator", [h.address, v]))) await transact(factory.cash, assetAbi, "setOperator", [v, (await chainTime()) + 30 * 86_400], h);
   const sealed = await ready;
   await after;
-  return transact(v, vaultAbi, "offerLoan", [round, true, ...sealed], h);
+  return transact(v, vaultAbi, "offerLoan", [round, true, ...sealed], h, { least: OFFER_GAS });
 }
 /** Every step of a count, then the refunds. The server does it within seconds: this waits for it a little, then does what is left. */
 /** `patience`: how many times it looks if the server of the demo has done a step, before it sends it. The story does not wait for it. */

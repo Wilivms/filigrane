@@ -6,7 +6,7 @@
  *   npm run test:accounts -- http://localhost:8123      on a node freshly loaded, with P-256 (anvil --hardfork osaka). ONLY=wallet, ONLY=passkey or ONLY=spare runs one part. SHOTS=folder keeps pictures.
  */
 import { writeFileSync } from "node:fs";
-import { DIRECT, ask, failed, page, rpc } from "./browser.mjs";
+import { DIRECT, ask, circulate, failed, page, rpc } from "./browser.mjs";
 
 if (!rpc) throw new Error("This test signs with the accounts of a local node.");
 /** A browser wallet that keeps its keys in the local node. It answers questions and signs. Anything that sends is written down and refused. */
@@ -33,6 +33,10 @@ async function tender(t, name) {
   await check(`the fund asks from Borrow: ${await run(said)}`, until("Model.db.tenders.some(t=>t.state==='open'&&t.v===Model.own)", 90));
   await until("/are asked/.test(document.querySelector('#borrow').innerText)", 60);
   await check("the fund reads what it asked, and no offer", run("(()=>{const t=Model.db.tenders.find(t=>t.v===Model.own);return t.asked===30&&t.rate===5&&t.offers===2&&!t.mine})()"));
+  // A node that prices the second offer in the block of the first one says too little: 10% more is then not enough.
+  const vault = (await run("Model.own")).toLowerCase(), last = Number(await ask("eth_blockNumber")), offers = [];
+  for (let n = last; n > last - 30 && n > 0 && offers.length < 2; n--) for (const t of (await ask("eth_getBlockByNumber", [`0x${n.toString(16)}`, true])).transactions) if (t.to === vault && t.input.startsWith("0x20cfcc0f")) offers.push(Number(t.gas) / Number((await ask("eth_getTransactionReceipt", [t.hash])).gasUsed));
+  await check(`the offers of the page keep a margin of gas: ${offers.map((x) => x.toFixed(2))}`, offers.length === 2 && offers.every((x) => x > 1.15));
   await shot("asked");
   await run("document.querySelector('#seat [data-r=lender]').click();location.hash='lend'");
   await check("the lender sees the tender on Lend", until(`Model.account()===Model.ME.lender&&/Funds asking for money/.test(${text("lend")})&&document.getElementById('tr')`, 60));
@@ -101,6 +105,7 @@ async function spare(t) {
   await check("a sign-in finds the same accounts", until(`Model.method()==='passkey'&&JSON.stringify(Model.ME)===${JSON.stringify(me)}`, 30));
 }
 const only = process.env.ONLY, parts = { wallet: [wallet, WALLET], passkey: [passkey, ""], spare: [spare, ""] };
+await circulate();
 await Promise.all(Object.entries(parts).filter(([name]) => !only || name === only).map(([, [work, first]]) => page(0, work, "#lend", DIRECT + first)));
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);
