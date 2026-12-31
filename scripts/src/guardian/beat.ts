@@ -142,6 +142,11 @@ export class Watcher {
       ...this.known(claims), knownFrom: this.knownFrom,
     });
   }
+  /** What the owner may read in the page without asking Zama again: the claims, and the last check. */
+  get opened(): [string, string][] {
+    const { handles } = this.last!, last = [...this.checks].sort((a, b) => b[1] - a[1])[0]?.[0];
+    return [...Object.values(handles.claims), ...(last ? [last] : [])].flatMap((h) => (this.clear.has(h) ? [[h, String(this.clear.get(h))] as [string, string]] : []));
+  }
   private get blockTime() { return this.place.chain.id === 31337 ? 1 : 0.45; }
   private known(handles: Record<number, Hex>) {
     const amount = (h: Hex) => (h === ZERO ? 0 : this.clear.has(h) ? Number(this.clear.get(h)) / DOLLAR : null);
