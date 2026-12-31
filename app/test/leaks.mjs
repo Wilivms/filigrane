@@ -4,10 +4,14 @@
  * are made with the connection off first: a way out that does not work then proves nothing.
  *
  *   npm run test:leaks -- http://localhost:8123        the mixnet itself is not needed
+ *
+ * From a public address, Chrome would stop these attempts by itself, since the server is on this computer. That protection is
+ * switched off here, so that only the policy of the page is tested.
  */
+process.env.OPEN_LOCAL = "1";
 import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
-import { failed, page } from "./browser.mjs";
+const { failed, page } = await import("./browser.mjs");
 
 const WAYS = {
   "fetch": "window.__native?__native(OUT):fetch(OUT,{mode:'no-cors'})",

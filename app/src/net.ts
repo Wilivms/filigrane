@@ -5,6 +5,7 @@
  * (test/leaks.mjs tries every way out, and names the two that no policy covers).
  * Import this file before anything that makes requests.
  */
+import { pulse, TICK } from "./alive";
 export const PRIVATE_KEY = "filigrane.private";
 const RETRY_KEY = "filigrane.private.tries";
 const SITE = "https://filigrane-nu.vercel.app";
@@ -38,6 +39,10 @@ async function contact(through: typeof fetch) {
   if (servers[0]) await Promise.race([contacts.get(new URL(servers[0][0]).host), late]);
 }
 
+/** An open tunnel can die, for example while the computer sleeps. The page then says so: a new one needs a fresh page, and the visitor may be filling a form. */
+const beat = pulse(() => Date.now());
+const heard = (answered: boolean) => { const now = beat(answered); if (now === "dead" && net.state === "ready") say("failed", "stopped"); else if (now === "alive" && net.error === "stopped") say("ready"); };
+
 let tunnel: Promise<typeof fetch> | null = null;
 /** Opens the tunnel once per page. The library cannot open a second one, so another entry gateway needs a fresh page. */
 export function open(): Promise<typeof fetch> {
@@ -70,14 +75,16 @@ async function count(host: string, route: Flow["route"], run: () => Promise<Resp
   flow.count++;
   const line = { at: Math.round(from), host, route, what: typeof init?.body === "string" ? [...new Set(init.body.match(/"eth_\w+"/g))].join(" ").replaceAll('"', "") : "", sent: sizeOf(init?.body), received: -1, ms: -1 };
   if (net.log.push(line) > 2_000) net.log.shift();
+  const waits = route === "nym" ? setInterval(() => heard(false), TICK) : undefined;
   try {
     const response = await run();
+    if (route === "nym") heard(true);
     line.ms = Math.round(performance.now() - from);
     void response.clone().arrayBuffer().then((b) => { line.received = b.byteLength; }, () => {});
     flow.ms.push(performance.now() - from);
     if (flow.ms.length > 50) flow.ms.shift();
     return response;
-  } catch (error) { flow.failed++; throw error; }
+  } catch (error) { flow.failed++; if (route === "nym") heard(false); throw error; } finally { clearInterval(waits); }
 }
 
 /** A browser asks for compressed answers by itself. Through the mixnet the page has to do it. */

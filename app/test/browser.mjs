@@ -25,7 +25,7 @@ export async function pass(seconds) {
 
 /** `clock`: seconds the page is ahead of the chain. `first`: code that runs before the page. `ready`: wait until the chain is read. */
 export async function page(clock, work, at = "#positions", first = "", ready = true) {
-  const port = next++, profile = mkdtempSync(join(tmpdir(), "filigrane-")), chrome = spawn(path, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, ...(process.env.NETLOG ? [`--log-net-log=${process.env.NETLOG}`, "--net-log-capture-mode=Default"] : []), "--window-size=1280,900", "about:blank"], { stdio: "ignore" });
+  const port = next++, profile = mkdtempSync(join(tmpdir(), "filigrane-")), chrome = spawn(path, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, ...(process.env.OPEN_LOCAL ? ["--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets,LocalNetworkAccessChecksWebRTC,BlockInsecurePrivateNetworkRequests"] : []), ...(process.env.NETLOG ? [`--log-net-log=${process.env.NETLOG}`, "--net-log-capture-mode=Default"] : []), ...(process.env.PROXY ? [`--proxy-server=${process.env.PROXY}`] : []), "--window-size=1280,900", "about:blank"], { stdio: "ignore" });
   try {
     let tab;
     for (let i = 0; i < 60 && !tab; i++) { await sleep(250); tab = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === "page")).catch(() => null); }
