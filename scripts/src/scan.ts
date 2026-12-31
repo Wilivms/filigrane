@@ -19,6 +19,7 @@ const PUBLIC: Record<string, string> = {
   assetId: "which asset", asset: "which asset", rank: "which rank", id: "number of an operation", kind: "kind of an operation", state: "state of the vault",
   termsId: "number of an offer", due: "due date of a loan", until: "end of a right", points: "points asked in a vote", round: "number of a round",
   voteEnds: "end of a vote", minimumBidBps: "lowest bid of a round, in % of the market", endsAt: "end of a round",
+  closesAt: "end of a tender", next: "step of the count of a tender, which follows the number of offers", offers: "how many offers were paid back",
   nonce: "number of an order", deadline: "end of an order", gas: "gas of an order", value: "test BNB sent by an order",
   bps: "test shock on the prices", shockBps: "test shock on the prices",
 };
