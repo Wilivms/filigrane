@@ -77,9 +77,9 @@ const triedAt = new Map<Address, number>();
 const ROUTINE = 3_600;
 /** A visitor's vault gets no routine check once its last operation is this old, in seconds. Everything else is still settled. */
 const LEFT_ALONE = 7_200;
-/** Last tender of each vault whose lenders all have their money back. */
 /** A refund that fails is skipped, even for want of gas: the least gas that a node finds "enough" pays one lender only. So all of them are counted here. */
 export const refundGas = (lenders: number) => 500_000n + 900_000n * BigInt(lenders);
+/** Last tender of each vault whose lenders all have their money back. */
 const refundedTenders = new Map<Address, number>();
 const releases = new Map<Address, { count: number; waiting: Set<Address> }>();
 

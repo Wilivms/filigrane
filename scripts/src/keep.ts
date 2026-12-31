@@ -45,7 +45,7 @@ const budget: Budget = new Budget(limits, 3, () => balance > DEMO_LIMIT);
 
 /** The account that gives test gas to passkey accounts (app/api/gas.js). Its key is on the site's host, not here. */
 const TAP: Address = "0xCA08454bF445905FDbf5e8F28cca20f8F420dDaC";
-const TAP_LEVEL = parseEther("0.044"); // 20 stories of the Play page, one gift each
+const TAP_LEVEL = parseEther("0.06"); // 20 stories of the Play page, one gift each
 /** Under this, app/api/gas.js refuses to give. */
 const TAP_EMPTY = parseEther("0.0022");
 

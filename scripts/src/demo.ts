@@ -12,7 +12,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import type { Address, Hex } from "viem";
-import { abi, Actor, archive, chainId, decryptPublic, deployment, events, now, vaultAbi, view, ZERO_HANDLE, type Handle } from "./chain.js";
+import { abi, Actor, archive, chainId, decryptPublic, deployment, events, local, now, vaultAbi, view, ZERO_HANDLE, type Handle } from "./chain.js";
 import { log, Rank, State, type Position } from "./crank.js";
 import { path } from "./paths.js";
 import { approve, giveAsset, giveCash, giveGas } from "./supply.js";
@@ -89,7 +89,7 @@ class DemoVault {
     const fund = new Actor("fund", index);
     let address = await view<Address>(factory.address, factoryAbi, "vaultOf", [fund.address]);
     if (BigInt(address) === 0n) {
-      await giveGas(operator, fund);
+      await giveGas(operator, fund, local ? "1" : "0.002");
       const receipt = await fund.send(factory.address, factoryAbi, "createVault", [declarations]);
       address = events(receipt, factory.address, factoryAbi)[0]!.args.vault as Address;
       log(address, "vault created");
