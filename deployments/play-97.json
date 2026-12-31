@@ -1,0 +1,275 @@
+{
+ "date": "2026-12-31",
+ "chainId": 97,
+ "site": "https://filigrane-nu.vercel.app",
+ "plays": [
+  {
+   "route": "direct",
+   "width": 1280,
+   "seconds": {
+    "open": 0.8,
+    "Let the fund ask": 15.2,
+    "Offer $40K at": 8.5,
+    "Let it choose": 6.8,
+    "answer shown, from the first press": 59.8
+   },
+   "transactions": [
+    {
+     "what": "The fund opens a vault",
+     "hash": "0x94a5b6422c5b78b877095ba039a9c66b6f3f8ac2d36f572fb990854c2c62bd88",
+     "gas": 6910288,
+     "events": 106
+    },
+    {
+     "what": "The fund adds collateral",
+     "hash": "0xdc4828971cba526ed729c8fe0bed30705907eebc338e6376a03af339c42e5050",
+     "gas": 1281661,
+     "events": 48
+    },
+    {
+     "what": "The fund asks its lenders for money",
+     "hash": "0x6a537f15f829e907f20a8dbdff120f6ae305d5da82518292168de2768342cbcd",
+     "gas": 642600,
+     "events": 14
+    },
+    {
+     "what": "Lender B answers in secret",
+     "hash": "0xb370b773a48b4a9b2c8503cb647c46f13c32edef7a878bddb0f5c9d2be42b904",
+     "gas": 1273332,
+     "events": 41
+    },
+    {
+     "what": "Lender C answers in secret",
+     "hash": "0xfbc1b1f144c789b8c9ffcb00ee12af93fa7a85555f9254bf1872823f814fecbe",
+     "gas": 1230807,
+     "events": 40
+    },
+    {
+     "what": "You answer in secret",
+     "hash": "0xda6d0ec2bce44d768ed0f1e78962797d7e651bcb440421b71c2a6673a3d65f67",
+     "gas": 1235416,
+     "events": 41
+    },
+    {
+     "what": "The contract compares the offers",
+     "hash": "0x7a41b647093bc000f0fd4f67d20fb8f576f3331bc4abf6b34dadc42630e4bdb9",
+     "gas": 2032748,
+     "events": 90
+    },
+    {
+     "what": "The contract compares the offers",
+     "hash": "0xade16c437549889e3ec82868ce853370269eb1891a3f93931895dc398be02d0a",
+     "gas": 3564237,
+     "events": 141
+    },
+    {
+     "what": "What was not lent goes back to all three",
+     "hash": "0x14f01109848174bdbe83d72f41803e58339bff8c6deb6b302835222f63421e61",
+     "gas": 1087557,
+     "events": 43
+    }
+   ]
+  },
+  {
+   "route": "direct",
+   "width": 390,
+   "seconds": {
+    "open": 0.5,
+    "Let the fund ask": 16.2,
+    "Offer $40K at": 9.0,
+    "Let it choose": 6.9,
+    "answer shown, from the first press": 58.9
+   },
+   "transactions": [
+    {
+     "what": "The fund opens a vault",
+     "hash": "0xe3b9f41ebbc1d0e6172c234562230c48ab4ed29db600b5a5286f8ea6cb36c43d",
+     "gas": 6910288,
+     "events": 106
+    },
+    {
+     "what": "The fund adds collateral",
+     "hash": "0xea2c4362332653d8ad8d8b1116ad8dbf4b7a6944eefa6795897cff2cb9594465",
+     "gas": 1281673,
+     "events": 48
+    },
+    {
+     "what": "The fund asks its lenders for money",
+     "hash": "0x6e3d4c1261158fa35228b9e00231b3f51fbbb6b2f89a27e5b87009af3b741ab6",
+     "gas": 642612,
+     "events": 14
+    },
+    {
+     "what": "Lender B answers in secret",
+     "hash": "0xb65a7de16fb82100f0ab4347fd6e6500eeacc0728ebe4226eee1b5cfa9a38285",
+     "gas": 1273356,
+     "events": 41
+    },
+    {
+     "what": "Lender C answers in secret",
+     "hash": "0x9d1b46acaf4d41cfea08d9af5c152f4fea187ca8b005bf038dc738b3bb7b6520",
+     "gas": 1230807,
+     "events": 40
+    },
+    {
+     "what": "You answer in secret",
+     "hash": "0xa3bda9db031b0d5ed597a8fc0a4fd3209e870c2a7d2880d6ebb1241355236593",
+     "gas": 1235392,
+     "events": 41
+    },
+    {
+     "what": "The contract compares the offers",
+     "hash": "0x31f38591156cc87eee0098500d65a76a0056c78a9c3c14542237496c7466d9fb",
+     "gas": 2032748,
+     "events": 90
+    },
+    {
+     "what": "The contract compares the offers",
+     "hash": "0xc1c6c0d64be89e36bef0115e8a00a46a5de75d15e15ca8cdccdc2a1f6605478f",
+     "gas": 3564237,
+     "events": 141
+    },
+    {
+     "what": "What was not lent goes back to all three",
+     "hash": "0x5f0e230ebd047a9422d5e4376fe134d5ad8d23607eb54b3701d2a22cab2f85c5",
+     "gas": 1087557,
+     "events": 43
+    }
+   ]
+  },
+  {
+   "route": "nym",
+   "width": 1280,
+   "seconds": {
+    "open": 35.7,
+    "Let the fund ask": 122.9,
+    "Offer $40K at": 85.7,
+    "Let it choose": 38.7,
+    "answer shown, from the first press": 271.8
+   },
+   "transactions": [
+    {
+     "what": "The fund opens a vault",
+     "hash": "0xf24ea6708801194d9a2eeab4ae1f31d95cc3cea05f076490f7b4bb79e4cd2582",
+     "gas": 6910288,
+     "events": 106
+    },
+    {
+     "what": "The fund adds collateral",
+     "hash": "0x3290f6acea51153afa67fa9957198bc22851d14b8e47a15919ab1913f19161ee",
+     "gas": 1281673,
+     "events": 48
+    },
+    {
+     "what": "The fund asks its lenders for money",
+     "hash": "0x32a0a24b4a72d8a8c1c554c46754e9fefe60a0c44c04780a5991131b47282ac5",
+     "gas": 642612,
+     "events": 14
+    },
+    {
+     "what": "Lender B answers in secret",
+     "hash": "0x16074ac911b9c9116c9642f9256e0694fd83335395b3e4582cbf276624cf16a1",
+     "gas": 1273308,
+     "events": 41
+    },
+    {
+     "what": "You answer in secret",
+     "hash": "0xedc00b8222a1352937ea21d2ce69188ed57db51d5c388150013e0f69cc03c851",
+     "gas": 1230843,
+     "events": 40
+    },
+    {
+     "what": "Lender C answers in secret",
+     "hash": "0x5835737a93f553b95ac53eae610e753e886fc247a83a916fd4218c3ed18e30f7",
+     "gas": 1235392,
+     "events": 41
+    },
+    {
+     "what": "The contract compares the offers",
+     "hash": "0xcf2bcd91b7347e7c7ff195531e8654e3279d2e92bb23767a121f86c42a7f70b3",
+     "gas": 2032748,
+     "events": 90
+    },
+    {
+     "what": "The contract compares the offers",
+     "hash": "0x0648d4111975d5ddb22eb24c5f852fccb98e77264c7c5144d82874b16b4793ec",
+     "gas": 3564237,
+     "events": 141
+    },
+    {
+     "what": "What was not lent goes back to all three",
+     "hash": "0xcb1bc4ce4f304d84177d81853e4c39aee90f234c341ae40acca27c25b39db4e9",
+     "gas": 1087557,
+     "events": 43
+    }
+   ]
+  },
+  {
+   "route": "nym",
+   "width": 390,
+   "seconds": {
+    "open": 63.5,
+    "Let the fund ask": 148.7,
+    "Offer $40K at": 80.6,
+    "Let it choose": 41.7,
+    "answer shown, from the first press": 303.4
+   },
+   "transactions": [
+    {
+     "what": "The fund opens a vault",
+     "hash": "0x29dff0c621ac818242962ea2aec20d92d28200abb95cf5d9745f307ed5b5167c",
+     "gas": 6910288,
+     "events": 106
+    },
+    {
+     "what": "The fund adds collateral",
+     "hash": "0x1aeca3fe52fdfe70801d08a022b609bc957e5ae29fec528989f8fa92be6c12f0",
+     "gas": 1281661,
+     "events": 48
+    },
+    {
+     "what": "The fund asks its lenders for money",
+     "hash": "0x79f866f5253fb40e04f43cd7e39a331d27e68e942f535d92ad2e07ed8e4de836",
+     "gas": 642576,
+     "events": 14
+    },
+    {
+     "what": "Lender B answers in secret",
+     "hash": "0x4e7e9cc832ea3847fbc4b16f7ed6c86eefa1f2beb102a1085df314ebb815b8d0",
+     "gas": 1273344,
+     "events": 41
+    },
+    {
+     "what": "Lender C answers in secret",
+     "hash": "0x9470705b522a0ffa90fa2cdea5e409ef5c64f188d635aaa33869e869fe4a418f",
+     "gas": 1230855,
+     "events": 40
+    },
+    {
+     "what": "You answer in secret",
+     "hash": "0x58cfc03d1b4820b327b168e73ec6032f1b460d2f3f0731125c916348e704f496",
+     "gas": 1235392,
+     "events": 41
+    },
+    {
+     "what": "The contract compares the offers",
+     "hash": "0x3efda9894bedde5644c7a03f8fe484df60520b4c85585f8e4608035f75abf6b8",
+     "gas": 2032748,
+     "events": 90
+    },
+    {
+     "what": "The contract compares the offers",
+     "hash": "0xafb057c186f06f51eab673040d7a666f2223324f15edf2149d5034d79f3d7796",
+     "gas": 3564237,
+     "events": 141
+    },
+    {
+     "what": "What was not lent goes back to all three",
+     "hash": "0x75f7c48ab215e20587851a32f6484f8cf101fa143e211c2b10eac72a01b217f4",
+     "gas": 1087557,
+     "events": 43
+    }
+   ]
+  }
+ ]
+}

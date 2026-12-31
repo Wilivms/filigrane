@@ -81,18 +81,17 @@ What is left comes from chance: a random ciphertext has a few zero bytes more or
 
 ## A visitor
 
-Played on 31 December 2026 by a new visitor who presses each button at once, on BSC testnet, from a local copy of the site, at phone width:
+Played four times on [the public site](https://filigrane-nu.vercel.app/#play) on 31 December 2026, by new visitors who press each button at once: once at computer width and once at phone width, without and with the private connection. Their transactions are in [deployments/play-97.json](../deployments/play-97.json).
 
-| | Time |
-|---|---|
-| The fund opens a vault, pledges and asks | 14.3 s |
-| You offer $40K | 9.0 s |
-| The contract chooses, lends and gives the rest back | 7.6 s |
-| **the loan is decrypted and shown, from the first press** | **57.6 s** |
+| | Direct | Through Nym |
+|---|---|---|
+| Open the page | 0.8 and 0.5 s | 36 and 64 s |
+| The fund opens a vault, pledges and asks | 15.2 and 16.2 s | 123 and 149 s |
+| You offer $40K | 8.5 and 9.0 s | 86 and 81 s |
+| The contract chooses, lends and gives the rest back | 6.8 and 6.9 s | 39 and 42 s |
+| **the loan is decrypted and shown, from the first press** | **59.8 and 58.9 s** | **272 and 303 s** |
 
 A step ends when its transaction is confirmed. The rest is the wait for Zama's network, which computes the new amounts and then decrypts the answer. The page shows meanwhile what the public sees, and never announces an answer before it is decrypted.
-
-With the private connection on, the same three steps took 78, 61 and 21 s.
 
 The story uses about 17.6 million gas, 0.0017 tBNB, and gives 0.001 to the three lenders. The site gives 0.0032 once, so that no step runs out of gas.
 
