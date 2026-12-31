@@ -31,7 +31,7 @@ const RANKS = [0, 1, 2] as const;
 const PERMIT_SECONDS = 86_400, RENEW_SECONDS = 72_000;
 const MOST = 20;
 /** Blocks of history asked at most: public nodes of BSC keep and serve about 10,000, a little more than an hour. */
-const LOGS = 9_000;
+const LOGS = 9_000, ROUND = 500;
 
 export interface Place {
   rpcUrl: string;
@@ -98,10 +98,10 @@ export class Watcher {
       [account, accountAbi, "guardOf", [guard]],
     ];
     const data = encodeFunctionData({ abi: multicallAbi, functionName: "aggregate3", args: [ask.map(([target, abi, functionName, args]) => ({ target, allowFailure: true, callData: encodeFunctionData({ abi, functionName, args }) }))] });
-    // The first look goes back as far as a public node remembers, or to the last beat before a restart. The next ones overlap.
-    const overlap = Math.ceil((this.s.every * 2) / this.blockTime);
+    // Always the same range behind the last block, on round numbers, and never "since the last beat": a guardian that starts again
+    // would otherwise tell the node where it had stopped. (What nym-swizzle calls the range problem: nym.com/docs/developers/swizzle.)
     const head = this.last ? this.lastBlock : Number((await this.post([{ method: "eth_blockNumber", params: [] }], 200))[0]!.result);
-    const start = Math.max(0, head - LOGS, this.lastBlock - overlap);
+    const start = Math.max(0, Math.ceil((head - LOGS) / ROUND) * ROUND);
     const [state, nonce, price, height, logs] = await this.post([
       { method: "eth_call", params: [{ to: this.place.multicall, data }, "latest"] },
       { method: "eth_getTransactionCount", params: [guard, "latest"] },
