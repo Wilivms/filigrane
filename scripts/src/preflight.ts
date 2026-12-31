@@ -6,7 +6,7 @@
  *   RPC_56=https://... npm run preflight      with another node
  */
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
-import { concat, decodeFunctionResult, encodeFunctionData, parseAbi, toHex, type Address, type Hex } from "viem";
+import { concat, decodeFunctionResult, encodeFunctionData, parseAbi, sha256, toHex, type Address, type Hex } from "viem";
 import * as zamaChains from "@zama-fhe/sdk/chains";
 import { reader } from "./readonly.js";
 
@@ -25,6 +25,8 @@ const VERSIONS = { BSC_ACL_HOST: "ACL v0.5.0", BSC_FHEVM_EXECUTOR: "FHEVMExecuto
 const FEEDS = { "BTC / USD": "0x264990fbd0A4796A3E3d8E37C4d5F87a3aCa5Ebf", "ETH / USD": "0x9ef1B8c0E4F7dc8bF5719Ea496883DC6401d5b2e", "BNB / USD": "0x0567F2323251f0Aab15c8dFb1967E4e8A7D42aeE" } as const;
 const MAX_AGE = 25 * 3_600; // as in Deploy.s.sol
 const CONTRACT_LIMITS = { tx: 20_000_000, depth: 5_000_000 }; // what Limits.t.sol checks against
+
+const P256_SIGNATURE: Hex = "0xf7dc329fbd312209aae818537bfd6ef3d8712a5dae22e84372c2a1508a480eca8312940ad9b6efffaa937d4048289178445a301515d3403ef20a896d31d120c1cdec3b9ec4383200781b34a62673aeeaecb733bd35fb480fa2f1beb1d3b2328fc938769794fb0ec2651cebac31a54065aa6838d5495ef35998f21a49dcf9f98b";
 
 const abi = parseAbi([
   "function getVersion() view returns (string)", "function paused() view returns (bool)", "function getHCULimitAddress() view returns (address)", "function getThreshold() view returns (uint256)",
@@ -74,6 +76,14 @@ console.log("\nConfidential tokens (ERC-7984) in Zama's registry");
 const tokens = Object.values(listed).filter((c) => c.chain === "bsc" && /confidential_(wrapper|token)/.test(c.type)), symbols = tokens.map((t) => t.symbol ?? "?");
 await check("a dollar to lend", async () => { const found = symbols.filter((s) => /USD/i.test(s)); return [found.length > 0, found.join(", ") || "none"]; });
 for (const asset of ["BTC", "ETH", "BNB"]) await check(`${asset} as collateral`, async () => { const found = symbols.filter((s) => s.toUpperCase().includes(asset)); return [found.length > 0, found.join(", ") || "none"]; });
+
+console.log("\nOnly for passkeys that the chain checks, which are optional");
+await check("P-256 is verified at 0x100", async () => {
+  // A signature of the word "Filigrane", made once, and its public key: the key that signed was not kept.
+  const answer = async (word: string) => (await read("eth_call", { to: "0x0000000000000000000000000000000000000100", data: concat([sha256(toHex(word)), P256_SIGNATURE]) }, "latest")) as Hex;
+  const [good, bad] = await Promise.all([answer("Filigrane"), answer("Filigranes")]);
+  return [good === toHex(1, { size: 32 }) && bad === "0x", good === "0x" ? "nothing answers there" : `a real signature gives ${Number(good)}, another message gives ${bad === "0x" ? "nothing" : bad}`];
+}, false);
 
 console.log("\nOnly for post-quantum accounts, which are optional");
 await check("ML-DSA-65 is verified at 0x71 (Hooke upgrade)", async () => {

@@ -10,7 +10,7 @@
 | an open, covered vault with first-rank loans, used by the Attack page | five loans, renewed one after the other five days before their due date, so four remain at any time. If prices fall, the fund adds collateral |
 | a recent private check of coverage | the crank sends `checkCoverage` about once an hour to the vault that everyone reads and to those of visitors, until two hours after their last operation, and to the vote vaults while the demo is awake, so that a check means nothing by itself |
 | the views of Lender A, Lender B and the fund | the server renews the read-only access of the three viewer keys before it ends |
-| test gas for passkey accounts | the account of `app/api/gas.js` holds up to 0.044 tBNB, enough for 20 stories of the Play page. Under half of it, the server refills it, within the limit of the day |
+| test gas for passkey accounts | the account of `app/api/gas.js` holds up to 0.064 tBNB, enough for 20 stories of the Play page. Under half of it, the server refills it, within the limit of the day |
 
 ## Asleep, awake, resting
 
@@ -28,7 +28,7 @@ Every task reads the chain and does what is missing, so the program can stop any
 
 ## Vaults of visitors
 
-Two hours after the last operation recorded by a vault (a deposit, a loan, a repayment, a bid), the server sends no routine check there any more. A new operation starts the checks again. Everything else is still settled, however old the vault is: votes, reserves to give back, verdicts on late loans, sales and bids.
+Two hours after the last operation recorded by a vault (a deposit, a loan, a repayment, a bid), the server sends no routine check there any more. A new operation starts the checks again. Everything else is still settled, however old the vault is: votes, tenders to count, reserves to give back, verdicts on late loans, sales and bids.
 
 The demo is served first: what it may spend in a day, 0.02 tBNB, is never touched. The limits follow what is left above it, so a refill raises them at once:
 
@@ -67,7 +67,7 @@ During the first of these hours the chain was read every five seconds, 708 times
 
 The end of a visitor's sale (verdict, round, result, payment of the bid) cost the server 0.00024 tBNB.
 
-The loans and offers of the demo end on 23 February 2027 or later. None has to be renewed before 18 February.
+The loans and offers of the demo end on 1 March 2027 or later. None has to be renewed before 24 February.
 
 Transactions leave at 0.05 gwei, half the usual price, which some validators take. After 90 seconds (18 for a vote) they are sent again at the usual price. The rounds of the sale and the vaults of visitors pay the usual price at once.
 

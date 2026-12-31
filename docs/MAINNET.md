@@ -11,7 +11,7 @@ npm run preflight                       # RPC_56=https://... to use another node
 
 The script reads chain 56 and Zama's [registry](https://github.com/zama-ai/protocol-registry). It has no key and no wallet, and its connection refuses every method that signs or sends before it leaves the computer ([readonly.ts](../scripts/src/readonly.ts), [test](../scripts/test/readonly.test.ts)). It ends with an error while something is missing.
 
-Result on 26 December 2026:
+Result on 31 December 2026:
 
 | Needed | Chain 56 |
 |---|---|
@@ -22,9 +22,10 @@ Result on 26 December 2026:
 | Zama SDK | **missing**: no entry for chain 56 in the version we use (3.10.0) |
 | A confidential dollar | **missing** |
 | Confidential BTC, ETH and BNB | **missing** |
-| ML-DSA-65 verifier at `0x71` (Hooke upgrade), only for post-quantum accounts | **absent** on 27 December 2026: nothing answers there. We found no date for it. On BSC testnet it is active |
+| P-256 verifier at `0x100`, only for passkeys that the chain checks | there: a real signature is accepted, a wrong one refused |
+| ML-DSA-65 verifier at `0x71` (Hooke upgrade), only for post-quantum accounts | **absent**: nothing answers there. We found no date for it. On BSC testnet it is active |
 
-Without that verifier, creating a post-quantum account fails and says `VerifierMissing`. The vaults do not need it. `npm run preflight` asks it with a real signature.
+Without the ML-DSA verifier, creating a post-quantum account fails and says `VerifierMissing`. The vaults do not need it. `npm run preflight` asks it with a real signature.
 
 The contracts being there does not mean that the service is open: we did not ask the mainnet relayer for a decryption.
 
@@ -33,7 +34,8 @@ The contracts being there does not mean that the service is open: we did not ask
 1. An independent audit.
 2. The missing lines above. Another ERC-7984 token can be used if its issuer is trusted: whoever can freeze or mint it can hurt the vault.
 3. A new deployment script, reviewed on its own, with the standard delays and without `ShockFeed` or `TestAsset`. `TestAsset` refuses chain 56 in its constructor. The addresses of the feeds are in [preflight.ts](../scripts/src/preflight.ts); check them again with Chainlink.
-4. Lower ratios and small amounts at first. The vault has no owner, no pause and no upgrade: a mistake in a setting stays.
+4. For the private connection, a paid node and a relayer that accept requests from the exits of Nym, and more than one of each. A lender's guardian needs them too.
+5. Lower ratios and small amounts at first. The vault has no owner, no pause and no upgrade: a mistake in a setting stays.
 
 ## When something fails
 
