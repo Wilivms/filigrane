@@ -204,6 +204,8 @@ The attack: four real browsers, each with a lender of the same vault, on a local
 
 Why it is 50%: in the same situation the four browsers ask the same things, word for word, and no request carries an account. The test checks both on the real requests, and fails otherwise: that is the proof. Nothing then sets the lenders apart, so 50% follows, and the program only confirms it. The number of polls of an open page varies a little, with the time it stays open.
 
+The same was seen on the real network, on 1 January 2027: two lenders with passkey accounts, on the public site, through Nym. Each time they came back after a new answer, Zama's relayer received one question from each, the same word for word, without an account, a key or a signature ([every request](docs/routing/relayer.json), [relayer.mjs](app/test/relayer.mjs)). In the recorded story, a lender reads the published answer with its mask after [this check](https://testnet.bscscan.com/tx/0xdb787402c04fe87e318d4b67fee7ed8cbef212c78090d414dac4af849bcca635) and [this one](https://testnet.bscscan.com/tx/0xec3736713059c804ea5145a062654c03f6edb88d493a3c8585d612b2ea7525fc).
+
 What stays visible:
 
 - **That somebody looks at this vault, or at one of the seven others of its group.** The last line: more visits after a fall show that somebody here worries, if nothing else happens in the group. The masks hide who, not that. A node that answers the page knows the group of eight vaults, and so does the relayer.

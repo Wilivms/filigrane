@@ -26,7 +26,7 @@ const ready = (until) => until(`window.Model?.loaded&&!Model.partial${nym ? "&&M
 
 const fund = page(0, async (hand) => {
   const { run, until, check } = hand, does = act(hand, "fund");
-  await check("fund: the page is ready", ready(until));
+  await check("fund: the page is ready", until("window.Model?.loaded&&!Model.partial", 60)); // it does without Nym, in every run
   await run("Model.enterGuest('fund')"); await until("Model.account()&&Model.account()===Model.ME.fund", 60);
   await does("opens a vault", `Model.open(true,${S})`); await does("pledges $100K", `Model.deposit(0,100,${S})`);
   out.vault = await run("Model.own");
