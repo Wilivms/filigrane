@@ -317,6 +317,20 @@ contract RulesTest is VaultTest {
             abi.encodeCall(vault.buyPosition, (seller, e.externalEuint64At(0), e.externalEuint64At(1), e.inputProof()));
     }
 
+    /// @dev An offer outlives the seat of the buyer, and leaves with the one of the seller.
+    function test_nobody_trades_a_seat_that_was_closed() public {
+        _register(X1, 0, 50 * M);
+        _offer(X1, X2, M);
+        uint256 snapshot = vm.snapshotState();
+        _close(Rank.Junior, X2);
+        _fails(IVaultErrors.NotLender.selector, X2, _purchase(X2, X1));
+        vm.revertToState(snapshot);
+        _repay(Rank.Junior, X1, ALL);
+        _release(X1);
+        _close(Rank.Junior, X1);
+        _fails(IVaultErrors.NoOffer.selector, X2, _purchase(X2, X1));
+    }
+
     /// @dev While the chain waits for the proof that the seat of the buyer is empty, it cannot fill it. To the second.
     function test_a_seat_that_is_closing_buys_nothing() public {
         _register(X1, 0, 50 * M);

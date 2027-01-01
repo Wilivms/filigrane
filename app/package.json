@@ -23,6 +23,7 @@
     "test:amounts": "node test/amounts.mjs",
     "test:failures": "node test/failures.mjs",
     "test:zama": "node test/zama.mjs",
+    "test:hands": "node test/hands.mjs",
     "test:labels": "node test/labels.mjs",
     "test:leaks": "node test/leaks.mjs",
     "test:cut": "node test/cut.mjs",
