@@ -3,6 +3,7 @@ pragma solidity ^0.8.27;
 
 import {externalEuint64} from "encrypted-types/EncryptedTypes.sol";
 import {IVaultErrors} from "../src/interfaces/IVaultErrors.sol";
+import {IVaultEvents} from "../src/interfaces/IVaultEvents.sol";
 import "./utils/VaultTest.sol";
 
 /// @dev Sealed bids, payout by rank, and the resale of a junior position.
@@ -131,6 +132,35 @@ contract SaleTest is VaultTest {
         _tallyBids();
         _settle();
         assertEq(uint256(vault.state()), uint256(State.Settled));
+    }
+
+    /// @dev Two bids are in the vault. The first refund must not take the money of the second.
+    function test_a_cancelled_bid_is_refunded_once_and_says_so() public {
+        _twoLoans();
+        _setPrice(45);
+        assertTrue(_declareShortfall());
+        _invite(L1, B1);
+        _invite(L1, B2);
+        _bid(B1, 120 * M);
+        _bid(B2, 130 * M);
+        _tallyBids();
+        vm.warp(block.timestamp + 1 hours + 1);
+        _send("restartSale", OUTSIDER, abi.encodeCall(vault.restartSale, ()));
+        vm.expectEmit(address(vault));
+        emit IVaultEvents.BidSettled(1, B1, ebool.wrap(0));
+        vault.settleBid(1, B1);
+        assertEq(_cashOf(B1), 1000 * M);
+        assertEq(_cashOf(address(vault)), 130 * M);
+        _settleBid(1, B2);
+        assertEq(_cashOf(B2), 1000 * M);
+    }
+
+    function test_an_outsider_collects_nothing() public {
+        _twoLoans();
+        _setPrice(45);
+        assertTrue(_declareShortfall());
+        _sell(120 * M, 125 * M);
+        _fails(IVaultErrors.NotLender.selector, OUTSIDER, abi.encodeCall(vault.collect, (Rank.Senior)));
     }
 
     function test_running_bid_cannot_be_refunded_early() public {

@@ -68,7 +68,7 @@ contract Deploy is Script {
 
     function demoDelays() public pure returns (Delays memory) {
         return Delays({
-            vote: 5 minutes,
+            vote: 10 minutes, // it ends as soon as everyone has voted: the rest is for slow connections, as through Nym
             voteCooldown: 5 minutes,
             grace: 3 minutes,
             alarmWindow: 1 days,

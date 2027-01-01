@@ -66,7 +66,7 @@ Open [filigrane-nu.vercel.app](https://filigrane-nu.vercel.app). You need no wal
 | Lend | 24 s | 90 s |
 | Answer a tender | 18 s | 86 s |
 
-On the demo vaults, a vote is open for five minutes: through Nym, one visitor who plays every lender can be too late, and a missing vote is a no.
+On the demo vaults, a vote is open for ten minutes, and ends as soon as every lender has voted. A missing vote is a no.
 
 Every connection, with its route and its reason: [docs/ROUTING-REPORT.md](docs/ROUTING-REPORT.md).
 
