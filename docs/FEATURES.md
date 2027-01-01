@@ -20,6 +20,7 @@ Press **Lender** or **Fund** at the top. **Start now** makes accounts that last 
 | **Second passkey** | The account window, at the top | **Add a second passkey**, on another device or a security key. If you lose one, the other still opens the accounts |
 | **Guardian** | Lender, Positions, Guard | With a passkey or a wallet that signs: give a key that may do three things and no more, for a program [at your home](GUARDIAN.md) |
 | **Post-quantum account** | Any seat, when you open an account | **Post-quantum account**, then the same steps as above. Its signatures are made to resist quantum computers ([what that covers](../SECURITY.md#post-quantum-accounts)) |
+| **Recovery key** | The account window of a post-quantum account | **Save a recovery key** and keep the file elsewhere. In a new post-quantum account, give the file: the lost accounts come back after a delay, and any order of the old key cancels that ([limits](../SECURITY.md#post-quantum-accounts)) |
 | **Hidden visitor** | Attack | **Find out who is looking**, then turn on the [private connection](PRIVATE-CONNECTION.md), and look again. See the [routing report](ROUTING-REPORT.md) |
 
 The waiting times are those of the demo. The standard vaults give the fund a full day. A normal wallet works too, with your own test gas.

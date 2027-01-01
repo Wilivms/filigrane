@@ -24,6 +24,7 @@ Result on 31 December 2026:
 | Confidential BTC, ETH and BNB | **missing** |
 | P-256 verifier at `0x100`, only for passkeys that the chain checks | there: a real signature is accepted, a wrong one refused |
 | ML-DSA-65 verifier at `0x71` (Hooke upgrade), only for post-quantum accounts | **absent**: nothing answers there. We found no date for it. On BSC testnet it is active |
+| SLH-DSA verifier at `0x72` (same upgrade), only for the recovery key of those accounts | **absent** too. Active on BSC testnet |
 
 Without the ML-DSA verifier, creating a post-quantum account fails and says `VerifierMissing`. The vaults do not need it. `npm run preflight` asks it with a real signature.
 

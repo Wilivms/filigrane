@@ -6,6 +6,7 @@
  *   RPC_56=https://... npm run preflight      with another node
  */
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+import { slh_dsa_sha2_128s } from "@noble/post-quantum/slh-dsa.js";
 import { concat, decodeFunctionResult, encodeFunctionData, parseAbi, sha256, toHex, type Address, type Hex } from "viem";
 import * as zamaChains from "@zama-fhe/sdk/chains";
 import { reader } from "./readonly.js";
@@ -89,6 +90,12 @@ console.log("\nOnly for post-quantum accounts, which are optional");
 await check("ML-DSA-65 is verified at 0x71 (Hooke upgrade)", async () => {
   const { publicKey, secretKey } = ml_dsa65.keygen(), message = new Uint8Array(32).fill(7), signature = ml_dsa65.sign(message, secretKey), other = message.map((b) => b ^ 1);
   const answer = async (m: Uint8Array) => (await read("eth_call", { to: "0x0000000000000000000000000000000000000071", data: concat([toHex(publicKey), toHex(m), toHex(signature)]) }, "latest")) as Hex;
+  const [good, bad] = await Promise.all([answer(message), answer(other)]), word = (n: number) => toHex(n, { size: 32 });
+  return [good === word(1) && bad === word(0), good === "0x" ? "nothing answers there" : `a real signature gives ${Number(good)}, another message gives ${Number(bad)}`];
+}, false);
+await check("SLH-DSA-SHA2-128s, for the recovery key, is verified at 0x72", async () => {
+  const { publicKey, secretKey } = slh_dsa_sha2_128s.keygen(), message = new Uint8Array(32).fill(7), signature = slh_dsa_sha2_128s.sign(message, secretKey), other = message.map((b) => b ^ 1);
+  const answer = async (m: Uint8Array) => (await read("eth_call", { to: "0x0000000000000000000000000000000000000072", data: concat([toHex(publicKey), toHex(m), toHex(signature)]) }, "latest")) as Hex;
   const [good, bad] = await Promise.all([answer(message), answer(other)]), word = (n: number) => toHex(n, { size: 32 });
   return [good === word(1) && bad === word(0), good === "0x" ? "nothing answers there" : `a real signature gives ${Number(good)}, another message gives ${Number(bad)}`];
 }, false);

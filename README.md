@@ -107,9 +107,11 @@ Yes. Lenders would see each other's book and rates, and traders could target the
 - **Onchain:** a loan and its claim are created in the same transaction, and nobody can renegotiate the payout order in a crisis. No agent sees everything.
 - **For the long term:** a chain keeps everything, and an account keeps the right to decrypt its old amounts. A lender or a fund can hold that right with an ML-DSA-65 key instead of an ordinary one, checked by BNB Chain at `0x71` ([a loan read that way](https://testnet.bscscan.com/tx/0x0fbcfa87e04e7e2af760eb19fcf0b05cb1b918ac61929a1d9e5840aadeef45ec), [limits](SECURITY.md#post-quantum-accounts)).
 
+**Why these three.** BNB Chain's [privacy white paper](https://bnbchain.ghost.io/content/files/2026/12/1207_BNB_Chain_Privacy_Whitepaper.pdf) of December 2026, "Public Settlement, Private Books", lists the Zama Protocol for computing on encrypted amounts and Nym for hiding internet addresses (pages 8 and 9). Filigrane puts both in one product: the chain settles in public, and each lender keeps its book. Every function used, with its file and its proof, and what we left out and why: [docs/STACKS.md](docs/STACKS.md).
+
 **Built with Zama:** ERC-7984 confidential tokens, `FHE.select` for all-or-nothing loans and for the order of the offers, `FHE.mulDiv` for encrypted fees and payouts, per-user decryption, ERC-1271 permissions for contract accounts, and KMS-verified public results.
 
-**Built with BNB Chain:** the P-256 precompile at `0x100` checks passkeys and the ML-DSA-65 one at `0x71` checks post-quantum keys, so no server vouches for a signature. Prices come from Chainlink on BNB Smart Chain. Accounts that only sign let any address carry an order and pay its gas.
+**Built with BNB Chain:** the P-256 precompile at `0x100` checks passkeys and the ML-DSA-65 one at `0x71` checks post-quantum keys, so no server vouches for a signature. If that key is lost, a recovery key of another family, SLH-DSA at `0x72`, can ask for a new one after a delay, and any order of the present key cancels it ([tests](contracts/test/Recovery.t.sol), [how](docs/DESIGN.md#8-recovery-of-a-post-quantum-account)). Prices come from Chainlink on BNB Smart Chain. Accounts that only sign let any address carry an order and pay its gas.
 
 **Built with Nym:** `nym-client-wasm` carries the letters of the guardian, answered with SURBs so that it never learns where the page is ([letters.mjs](app/test/letters.mjs)). `mix-fetch` carries every request of the page and of the guardian, and a content security policy on the page and a connection filter in Node refuse what would go around it.
 
@@ -178,6 +180,7 @@ On BSC testnet, `npm run keys` creates a test key in `.env` and prints the addre
 | | |
 |---|---|
 | [docs/FEATURES.md](docs/FEATURES.md) | every feature, with the page and the button |
+| [docs/STACKS.md](docs/STACKS.md) | what we use of Zama, Nym and BNB Chain, and what we left out |
 | [docs/SPEC.md](docs/SPEC.md) | rules, design decisions, limits |
 | [docs/FRONT.md](docs/FRONT.md) | everything needed to build a front |
 | [SECURITY.md](SECURITY.md) | attacks closed, with their tests, and known limits |

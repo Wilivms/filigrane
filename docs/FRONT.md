@@ -180,7 +180,7 @@ Before moving a token, each user allows the vault once: `token.setOperator(vault
 | Remove its declaration | `removeDeclaration(itself)` | |
 | Resell, junior | `offerPosition(buyer, price, proof)`, `cancelOffer()` | the buyer can then read the claim and the reserve. Lending again deletes the offer |
 | Buy, junior | `buyPosition(seller, maxPrice, minClaim, proof)` | encrypt both values in the same input, in this order |
-| Take back the reserve | `releaseReserve(lender)` | once the loan is repaid. Anyone can send it |
+| Take back the reserve | `releaseReserve(lender)` | once the loan is repaid. Anyone can send it, a stranger once per `proofWindow` (`TooEarly`) |
 | Leave | `requestClose(rank, lender)` | then a public step |
 
 Interest is for the whole term and owed from the first day: `claim = received + received * interestBps / 10000`.
@@ -274,6 +274,7 @@ A revert never depends on an encrypted value, so it can be shown as it is.
 | `NoVoteInProgress`, `AlreadyVoted` | |
 | `TooEarly(availableAt)` | Possible from this date |
 | `TooLate` | The time is over |
+| `Blocked` | The cash token refuses this address, so nobody can repay it. It cannot force a sale for that |
 | `NoAlarm` | No private check is old enough. Check the coverage first |
 | `NotDue` | This loan is not due yet |
 | `NotAccepted` | This fund did not accept declarations |
@@ -320,6 +321,10 @@ The vault to show is `Model.featured`. In the view of a role, it is the only one
 | `method()` | how the account in use works: `null`, `"guest"` (keys of the page), `"derived"` (keys made from a secret of a passkey), `"passkey"` (the chain checks the passkey), `"signs"` (a wallet that only signs), `"sends"` (a wallet that sends by itself, so outside the private connection) |
 | `await connect(seat, sends)` | a wallet. It only signs unless `sends` is `true`, which the site no longer offers: that wallet would go around the private connection |
 | `canSign()`, `await addPasskey(step)` | does this chain have the accounts that sign without sending? Adds a second passkey to both seats |
+| `await recoveryState(ask)` | for a post-quantum account: `{ set, wait, threat, mine }`. `threat` is the date at which another key takes over, `mine` says that this page asked for it |
+| `await makeRecovery(save, step)` | makes the recovery key of both seats. `save(name, text)` gives the file to the visitor, and the chain learns the key after |
+| `await recover(file, step)` | with that file and a new account: asks that the new key take the lost accounts |
+| `await keepKey(step)` | cancels a request that the owner did not make |
 | `await story.ask(step)` | the fund's side: opens a vault, deposits $100K of test BTC, invites three lenders and asks for $60K. Returns what the chain shows of it: `{ what, hash, gas, events }`, or `null` if the transaction cannot be found again |
 | `await story.offer(rate, step)` | the visitor offers $40K at this rate, and the two other lenders answer |
 | `await story.choose(step)` | the two transactions of the count, then the refunds |
