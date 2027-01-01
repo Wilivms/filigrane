@@ -21,6 +21,7 @@
     "test:tender": "node test/tender.mjs",
     "test:apart": "node test/apart.mjs",
     "test:amounts": "node test/amounts.mjs",
+    "test:failures": "node test/failures.mjs",
     "test:labels": "node test/labels.mjs",
     "test:leaks": "node test/leaks.mjs",
     "test:cut": "node test/cut.mjs",
