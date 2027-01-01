@@ -4,7 +4,7 @@
 
 | A visitor finds | How |
 |---|---|
-| a vote in progress, within seconds of a visit | three vaults take turns: one vault may ask only every ten minutes, and a vote lasts five. The next vote opens 40 seconds before the last one ends |
+| a vote in progress, within seconds of a visit | three vaults take turns: a vote lasts ten minutes, or until everyone has voted, and the same vault may ask again five minutes after its end. The next vote opens 40 seconds before the last one ends |
 | a sale in progress, within seconds of a visit | nobody bids, so a new round of five minutes starts when one ends |
 | an offer that can be accepted | replaced five days before its due date |
 | an open, covered vault with first-rank loans, used by the Attack page | five loans, renewed one after the other five days before their due date, so four remain at any time. If prices fall, the fund adds collateral |
@@ -61,13 +61,15 @@ In that second hour, 16 vaults left by the visitors of the day cost 0.00122 more
 
 Measured again with the two-hour rule, on 27 December 2026 from 00:11 to 01:11 UTC, asleep: one transaction in all, 0.00005 tBNB. The three newest vaults of visitors had two checks each, at their last operation and one hour later, then none.
 
+These hours were measured on the contracts of December. Since 1 January 2027, a check of coverage also publishes the masked answer: 1.18 million gas instead of 0.8, at most 0.00012 tBNB ([costs](COSTS.md)).
+
 If no validator took the low price, the demo alone would cost up to twice as much.
 
 During the first of these hours the chain was read every five seconds, 708 times. A vote was open each time, and a sale 99.3% of the time: a new round takes about five seconds to open.
 
 The end of a visitor's sale (verdict, round, result, payment of the bid) cost the server 0.00024 tBNB.
 
-The loans and offers of the demo end on 1 March 2027 or later. None has to be renewed before 24 February.
+The loans and offers of the demo end on 2 March 2027 or later. None has to be renewed before 25 February.
 
 Transactions leave at 0.05 gwei, half the usual price, which some validators take. After 90 seconds (18 for a vote) they are sent again at the usual price. The rounds of the sale and the vaults of visitors pay the usual price at once.
 

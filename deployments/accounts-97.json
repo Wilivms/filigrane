@@ -1,8 +1,8 @@
 {
   "chainId": 97,
-  "factory": "0xde446da0fd0bd01af0ef5884054f0a5dc4bca9ee",
-  "transaction": "0x27788bf60d803d6896ab14923e9fba0e36f463b4a52414b8353cd818b2fd18f7",
-  "block": 150921263,
+  "factory": "0xf5a4ca6aeb70b6af6413e9729be84ba27b1c0733",
+  "transaction": "0x8078c990a3b6ac9ac27191b5a5dbffab535b9f6d3d2935c55ffbff3660cd9fcd",
+  "block": 151917410,
   "protocolConfig": "0xC320dd3d4e15D8E4c20dff42fE09Aa936A88b3ED",
   "signed": {
     "factory": "0xfc8ca86406260af1154cf156f2047d05f30d4241",

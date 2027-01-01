@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-31T18:18:17.542Z",
+  "site": "https://filigrane-nu.vercel.app",
+  "route": "nym",
+  "chainId": 97,
+  "vault": "0xaB15AB71f34a332981297Ef52559F770D8298766",
+  "lenders": [
+    {
+      "kind": "post-quantum",
+      "account": "0x05e7A211A2aBB244B64aa65a2EaCC360910A8596",
+      "rate": 3,
+      "reads": 10.3,
+      "transactions": [
+        "0x9c5bc3c2d5151c4639d7f5840a272814f48354a4374d56d540f4f411e9d5cbc7"
+      ]
+    },
+    {
+      "kind": "wallet that signs",
+      "account": "0x38FF3A21C9A870265d658D6eFe95D0429E3A59ed",
+      "rate": 4,
+      "reads": 10.4,
+      "transactions": [
+        "0x120263a0f6fd96ba4a0156a597af0ae986cf0bad7db31e4aaa3c303951511db7"
+      ]
+    },
+    {
+      "kind": "passkey",
+      "account": "0x218659c167d6f267aa6EAf4D3BDB5ce358411914",
+      "rate": 2,
+      "reads": 10.2,
+      "transactions": [
+        "0xd56d63e82b44f8c133b267de54b05e74aa4dc351dae257761e4fd5286d7de32c"
+      ]
+    }
+  ],
+  "transactions": [
+    "0x84f01f70329694d5568ae7207728cc25cb66485dd9bdd684a3dc688539029bb2",
+    "0x44d14b5e3b458f421d7ee174c7e09ecbd18813ac8546be456832b8f67afff2c5",
+    "0x5f66c8e30ab80d0db5af577f9d9e8d636febc4f65e911c746c37f910523a21a2",
+    "0x000ab032b503ecb602f506fba501fee3ee6f0915a5bb8e8535da39a8d264367d",
+    "0xe9e0719358cd1e31bafc7dfe47c2915dc3dc4d3958922b119d3ba2644f81007d",
+    "0xb98f247bf723cfade7e2cb2608f6351c1cdcd6a807de09761bf185e6c33f3339",
+    "0x120263a0f6fd96ba4a0156a597af0ae986cf0bad7db31e4aaa3c303951511db7",
+    "0x9c5bc3c2d5151c4639d7f5840a272814f48354a4374d56d540f4f411e9d5cbc7",
+    "0xd56d63e82b44f8c133b267de54b05e74aa4dc351dae257761e4fd5286d7de32c",
+    "0x86d4c1f548bac7e7b9e48a6bbb3f792ca0a501c5265c362e243c7d7e9ba144c4",
+    "0x3ff97cce3da5b0ccf7e9c64ab4a293aacba96b3fefe64305ae4caa18eca90c14",
+    "0xaaf8b6db57b5dfb6cebc64e4b81fab73e850397f3c7954b90899dbd151a4528a"
+  ],
+  "hosts": {
+    "post-quantum": {
+      "bsc-testnet-rpc.publicnode.com (nym)": 316,
+      "relayer.testnet.zama.org (nym)": 23,
+      "bsc-testnet.bnbchain.org (nym)": 11,
+      "ethereum-sepolia-rpc.publicnode.com (nym)": 14,
+      "This site, to get test gas (nym)": 5,
+      "Zama key files, copied on this site (here)": 2
+    },
+    "wallet that signs": {
+      "bsc-testnet-rpc.publicnode.com (nym)": 330,
+      "relayer.testnet.zama.org (nym)": 22,
+      "bsc-testnet.bnbchain.org (nym)": 8,
+      "ethereum-sepolia-rpc.publicnode.com (nym)": 14,
+      "This site, to get test gas (nym)": 6,
+      "Zama key files, copied on this site (here)": 2
+    },
+    "passkey": {
+      "bsc-testnet-rpc.publicnode.com (nym)": 430,
+      "relayer.testnet.zama.org (nym)": 28,
+      "bsc-testnet.bnbchain.org (nym)": 43,
+      "ethereum-sepolia-rpc.publicnode.com (nym)": 25,
+      "This site, to get test gas (nym)": 7,
+      "Zama key files, copied on this site (here)": 2
+    }
+  }
+}

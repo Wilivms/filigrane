@@ -1,6 +1,6 @@
 # What each action costs
 
-Every figure comes from a receipt on BSC testnet (chain 97), on 31 December 2026 unless another date is written.
+Every figure comes from a receipt on BSC testnet (chain 97), on 1 January 2027 unless another date is written.
 
 The usual price there is 0.1 gwei. A million gas then costs 0.0001 tBNB.
 
@@ -10,57 +10,57 @@ Read from the recorded story, [deployments/story-97.json](../deployments/story-9
 
 | Action | Times | Gas, in millions | tBNB at 0.1 gwei, at most |
 |---|---|---|---|
-| `createVault` | 3 | 6.91 to 6.93 | 0.000693 |
-| `countTender` | 4 | 2.03 to 3.54 | 0.000354 |
-| `register` | 1 | 2.88 | 0.000288 |
-| `settlePartialSale` | 1 | 2.04 | 0.000204 |
+| `createVault` | 3 | 7.01 to 7.03 | 0.000703 |
+| `countTender` | 4 | 2.03 to 3.52 | 0.000352 |
+| `register` | 1 | 2.85 | 0.000285 |
+| `settlePartialSale` | 1 | 2.00 | 0.000200 |
 | `lend` | 12 | 1.67 to 1.77 | 0.000177 |
-| `withdraw` | 1 | 1.63 | 0.000163 |
+| `withdraw` | 1 | 1.62 | 0.000162 |
 | `settleBid` | 4 | 1.44 to 1.60 | 0.000160 |
 | `repay` | 2 | 1.51 | 0.000151 |
 | `withdrawCash` | 1 | 1.36 | 0.000136 |
 | `tallyBids` | 2 | 0.68 to 1.33 | 0.000133 |
 | `bid` | 4 | 1.27 to 1.31 | 0.000131 |
-| `deposit` | 5 | 1.26 to 1.28 | 0.000128 |
 | `offerLoan` | 6 | 1.23 to 1.27 | 0.000127 |
-| `confirmOverdue` | 2 | 1.22 to 1.25 | 0.000125 |
+| `deposit` | 5 | 1.25 to 1.27 | 0.000127 |
+| `confirmOverdue` | 2 | 1.24 to 1.26 | 0.000126 |
+| `checkCoverage` | 2 | 1.18 | 0.000118 |
+| `proposeTerms` | 13 | 0.41 to 1.14 | 0.000114 |
 | `refundTender` | 2 | 1.09 | 0.000109 |
 | `resolveVerdict` | 3 | 0.40 to 0.92 | 0.000092 |
-| `checkCoverage` | 2 | 0.78 to 0.82 | 0.000082 |
+| `admitLender` | 4 | 0.55 to 0.78 | 0.000078 |
 | `confirmShortfall` | 1 | 0.75 | 0.000075 |
 | `creditFees` | 2 | 0.29 to 0.74 | 0.000074 |
-| `proposeTerms` | 13 | 0.41 to 0.70 | 0.000070 |
 | `openTender` | 2 | 0.62 to 0.64 | 0.000064 |
-| `tallyVote` | 1 | 0.61 | 0.000061 |
 | `requestException` | 1 | 0.59 | 0.000059 |
 | `declareDebt` | 2 | 0.57 | 0.000057 |
+| `tallyVote` | 1 | 0.45 | 0.000045 |
 | `collect` | 6 | 0.45 | 0.000045 |
 | `settleSale` | 1 | 0.44 | 0.000044 |
+| `closePosition` | 1 | 0.40 | 0.000040 |
 | `voteOnException` | 5 | 0.40 | 0.000040 |
-| `closePosition` | 1 | 0.39 | 0.000039 |
 | `resolveVote` | 1 | 0.39 | 0.000039 |
 | `mint` | 23 | 0.05 to 0.35 | 0.000035 |
 | `wrap` | 18 | 0.35 | 0.000035 |
-| `admitLender` | 4 | 0.33 to 0.35 | 0.000035 |
 | `inviteBidder` | 4 | 0.18 to 0.20 | 0.000020 |
 | `requestClose` | 1 | 0.15 | 0.000015 |
 | `setOperator` | 25 | 0.03 to 0.05 | 0.000005 |
 | `approve` | 18 | 0.05 | 0.000005 |
 | `setShock` | 12 | 0.02 to 0.03 | 0.000003 |
-| `send gas` | 4 | 0.02 | 0.000002 |
+| `send gas` | 5 | 0.02 | 0.000002 |
 
 `mint`, `wrap`, `approve` and `setOperator` belong to the test tokens. `setShock` moves the prices of the demo, and does not exist in the standard factory.
 
 Anyone can send `countTender`, `refundTender`, `resolveVerdict`, `tallyVote`, `resolveVote`, `tallyBids`, `settleSale`, `settleBid` and `creditFees`. On the demo, the server pays for them.
 
-The whole story took 200 transactions, 130.89 million gas and 0.013089 tBNB, at the usual price.
+The whole story took 201 transactions, 134.92 million gas and 0.008972 tBNB: many left at half the usual price.
 
 ## A refused loan
 
 | | Gas | Events |
 |---|---|---|
-| [refused](https://testnet.bscscan.com/tx/0xa976ef5e9a75aa7d22d75595360e2954601e06317b98c16471280454193806cb) | 1,676,622 | 61 |
-| [same loan, accepted](https://testnet.bscscan.com/tx/0xcd827cd732a96e21328b6e9ead4b71a1a2c5888352333a1eafe25a7708a8854c) | 1,676,762 | 61 |
+| [refused](https://testnet.bscscan.com/tx/0xf89daa05a861d32fe2a8e57c999f7d05c7783d36f548acafc5f32b9315bda845) | 1,676,661 | 61 |
+| [same loan, accepted](https://testnet.bscscan.com/tx/0xd80ab04035b0f68503e4619c9a4abd5315489546b7d1efd7bc95b8de19fb9e14) | 1,676,801 | 61 |
 
 The two loans are 140 gas apart. They did not start from the same state: a vote changed the vault in between. From the same state, the test finds the same gas to the unit, once the price of the call data is removed, because it depends on how many bytes of the ciphertext happen to be zero ([test](../contracts/test/Privacy.t.sol), `test_a_refused_loan_costs_the_same_gas_as_an_accepted_one`).
 
