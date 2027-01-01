@@ -122,4 +122,34 @@ contract ExceptionTest is VaultTest {
         assertEq(_outcome(_lend(L1, M)), DONE);
         assertEq(vault.coverageThreshold(), 100);
     }
+
+    function test_three_lenders_are_not_enough_to_ask() public {
+        _lend(L1, 40 * M);
+        _lend(L2, 30 * M);
+        _lend(L3, 30 * M);
+        (externalEuint64 h, bytes memory p) = _enc(FUND, 1);
+        uint40 until = uint40(block.timestamp + 60 days);
+        bytes memory ask = abi.encodeCall(vault.requestException, (1, until, h, p));
+        _fails(IVaultErrors.NotEnoughLenders.selector, FUND, ask);
+        _lend(L4, 20 * M);
+        _send("requestException", FUND, ask);
+    }
+
+    /// @dev Four credits a call: a fifth would take the call close to what Zama computes in one transaction.
+    function test_fees_are_paid_four_lenders_at_a_time_and_the_exception_waits_for_the_last() public {
+        _fourLoans();
+        _lend(X1, 10 * M);
+        _request(5, 100);
+        _allVote(100);
+        _vote(X1, 100);
+        _send("tallyVote", OUTSIDER, abi.encodeCall(vault.tallyVote, ()));
+        (bool yes, bytes memory proof) = decryptPublicWithSignatures(vault.exception().consent);
+        _send("resolveVote", OUTSIDER, abi.encodeCall(vault.resolveVote, (yes, proof)));
+        _send("creditFees", OUTSIDER, abi.encodeCall(vault.creditFees, ()));
+        assertEq(vault.exception().creditsLeft, 1);
+        assertEq(vault.coverageThreshold(), 100);
+        _send("creditFees", OUTSIDER, abi.encodeCall(vault.creditFees, ()));
+        assertEq(vault.coverageThreshold(), 95);
+        assertEq(_debt(Rank.Senior), 131_300_000);
+    }
 }
