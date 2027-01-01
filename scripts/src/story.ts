@@ -439,7 +439,9 @@ async function tender() {
       const [amount, rate] = offers[i]!, sealed = await lender.encrypt(vault.address, ...secret("offer in a tender: sum, rate, least", amount, rate, 0n));
       await vault.send(lender, "secret offer", "offerLoan", [round, true, ...sealed]);
     }
-    assert((await vault.get<Round>("tender", [round])).complete, "every admitted lender has answered");
+    const { complete, closesAt } = await vault.get<Round>("tender", [round]);
+    assert(complete, "every admitted lender has answered");
+    await waitUntil(closesAt); // a few seconds after the last offer
     const back = async () => (await Promise.all(lenders.map((l) => vault.get<{ refunded: boolean }>("tenderOffer", [round, l.address])))).every((o) => o.refunded);
     await vault.crankUntil(back);
     return Promise.all(lenders.map(async (l, i) => (await vault.claim(Rank.Senior, l)) - before[i]!));

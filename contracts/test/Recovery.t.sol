@@ -114,14 +114,14 @@ contract RecoveryTest is Test, PostQuantum {
         assertEq(_readyAt(), readyAt);
         vm.warp(readyAt - 1);
         vm.expectRevert(abi.encodeWithSelector(PostQuantumAccount.TooEarly.selector, readyAt));
-        accounts.finishRecovery(first);
+        accounts.finishRecovery(address(account));
         vm.expectRevert(PostQuantumAccount.WrongSignature.selector); // not one order before
         this.hit(newKey);
         vm.warp(readyAt);
         vm.expectEmit(address(account));
         emit PostQuantumAccount.KeyReplaced(first, keccak256(newKey));
         vm.prank(CARRIER);
-        assertEq(accounts.finishRecovery(first), address(account));
+        accounts.finishRecovery(address(account));
         assertEq(account.keyHash(), keccak256(newKey));
         assertEq(_readyAt(), 0);
         vm.expectRevert(PostQuantumAccount.WrongSignature.selector);
@@ -129,7 +129,6 @@ contract RecoveryTest is Test, PostQuantum {
         _hit(newKey);
         assertEq(counter.calls(), 1);
         assertEq(accounts.accountOf(keccak256(newKey)), address(account));
-        assertEq(accounts.firstAccountOf(first), address(account));
         Order memory order = _order(account, address(counter), abi.encodeCall(counter.hit, ()));
         accounts.createAndExecute(order, newKey, _sign(newKey, account.hashOrder(order)));
         assertEq(counter.calls(), 2);
@@ -152,11 +151,11 @@ contract RecoveryTest is Test, PostQuantum {
         _choose(RECOVERY);
         _start(RECOVERY, newKey);
         skip(RECOVERY_DELAY);
-        accounts.finishRecovery(first);
+        accounts.finishRecovery(address(account));
         bytes memory third = _publicKey(address(0xA11CE3));
         _start(RECOVERY, third);
         skip(RECOVERY_DELAY);
-        accounts.finishRecovery(first);
+        accounts.finishRecovery(address(account));
         _hit(third);
         assertEq(accounts.accountOf(keccak256(third)), address(account));
     }
@@ -165,13 +164,12 @@ contract RecoveryTest is Test, PostQuantum {
         _choose(RECOVERY);
         _start(RECOVERY, newKey);
         skip(RECOVERY_DELAY);
-        accounts.finishRecovery(first);
+        accounts.finishRecovery(address(account));
         _start(RECOVERY, key);
         skip(RECOVERY_DELAY);
-        accounts.finishRecovery(first);
+        accounts.finishRecovery(address(account));
         _hit(key);
         assertEq(accounts.accountOf(first), address(account));
-        assertEq(accounts.recovered(first), address(0));
     }
 
     /// Someone finishes the recovery without the factory: it still learns where the account is.
@@ -181,7 +179,7 @@ contract RecoveryTest is Test, PostQuantum {
         skip(RECOVERY_DELAY);
         account.finishRecovery();
         assertTrue(accounts.accountOf(keccak256(newKey)) != address(account));
-        accounts.finishRecovery(first);
+        accounts.finishRecovery(address(account));
         assertEq(accounts.accountOf(keccak256(newKey)), address(account));
     }
 
@@ -373,9 +371,10 @@ contract RecoveryTest is Test, PostQuantum {
     // ---------------------------------------------------------------- the factory
 
     function test_the_factory_finishes_nothing_by_itself() public {
-        vm.expectRevert(); // no such account
-        accounts.finishRecovery(keccak256("nobody"));
-        assertEq(accounts.finishRecovery(first), address(account)); // nothing waits: nothing changes
+        PostQuantumAccount stranger = _become(address(0xBAD)); // the right code, but made elsewhere, and it could lie
+        vm.expectRevert(PostQuantumAccountFactory.UnknownAccount.selector);
+        accounts.finishRecovery(address(stranger));
+        accounts.finishRecovery(address(account)); // nothing waits: nothing changes
         assertEq(accounts.accountOf(first), address(account));
         assertEq(account.keyHash(), first);
     }
@@ -396,7 +395,7 @@ contract RecoveryTest is Test, PostQuantum {
         assertTrue(ok);
         skip(RECOVERY_DELAY);
         before = gasleft();
-        accounts.finishRecovery(first);
+        accounts.finishRecovery(address(account));
         emit log_named_uint("finish", before - gasleft());
     }
 }

@@ -338,8 +338,11 @@ async function addPasskey(step: Step) {
   }
   return 1;
 }
+/** What the accounts in use come from, to open them again after a recovery. Never stored. */
+let opened: Made | null = null;
 /** The two seats of a visitor, held by post-quantum accounts. Their library is loaded here, so that nobody else waits for it. */
 async function postQuantum(made: Made) {
+  opened = made;
   const [{ Account }, { KIND, keyFrom }] = await Promise.all([import("./account"), import("./postquantum")]);
   const zama = local ? zamaLocalStack : zamaBscTestnet, now = () => Math.floor((globalThis as any).chainNow() / 1000);
   const network = { client: client as any, zama, ...config.accounts!, known, now };
@@ -349,6 +352,77 @@ async function postQuantum(made: Made) {
   };
   const [lender, fund] = await Promise.all([seat("lender"), seat("fund")]);
   return { lender, fund };
+}
+/** The accounts whose key waits for its turn in this browser. The secret of the file is not kept. */
+const RECOVERING = "filigrane.recovering";
+const recovering = (): Address[] => { try { const all = JSON.parse(localStorage.getItem(RECOVERING) ?? "[]"); return Array.isArray(all) ? all : []; } catch { return []; } };
+const keepRecovering = (all: Address[]) => { try { if (all.length) localStorage.setItem(RECOVERING, JSON.stringify(all)); else localStorage.removeItem(RECOVERING); } catch { /* the file is asked again */ } };
+const seats = () => [keys!.lender, keys!.fund];
+/** What the chain says about the recovery of an account. `at` is when the key that waits takes its place, in milliseconds, or 0. */
+async function recoveryAt(s: Session, address: Address) {
+  const { abi } = s.orders!.kind;
+  if (!(await client.getCode({ address }))) return { key: ZERO as Hex, number: 0n, holder: ZERO as Hex, next: ZERO as Hex, at: 0 };
+  const [key, number, holder, [next, at]] = await Promise.all([read<Hex>(address, abi, "recoveryKey"), read<bigint>(address, abi, "recoveryNumber"), read<Hex>(address, abi, "keyHash"), read<[Hex, bigint]>(address, abi, "pending")]);
+  return { key, number, holder, next, at: Number(at) * 1000 };
+}
+/** Chooses a recovery key for the two accounts. `save` gives the file to the person before the chain hears of it, so that no key is chosen that nobody has. */
+async function makeRecovery(save: (name: string, text: string) => void, step: Step) {
+  const { backupOf, choiceOf, recoveryKey } = await import("./recovery"), both = seats(), file = backupOf(config.chainId, both.map((s) => s.address));
+  save(`filigrane-recovery-${both[0]!.address.slice(2, 8).toLowerCase()}.json`, JSON.stringify(file, null, 2));
+  for (const [i, s] of both.entries()) {
+    step(`Choosing it, ${i + 1} of 2`);
+    await new Promise((r) => setTimeout(r, 30)); // the signature takes a moment: the words show first
+    const { kind, address } = s.orders!, key = recoveryKey(file.secret, address, local);
+    await order(s, address, kind.abi, "setRecoveryKey", [key.publicKey, key.sign(choiceOf(kind, config.chainId, address, key.publicKey))], 450_000n);
+  }
+  return 1;
+}
+/**
+ * Gives the accounts of a recovery file to the keys in use: asks for it, or ends what was asked before. Without a file, goes on
+ * with what this browser asked. Returns when the keys take their place, in milliseconds, or 0 once it is done.
+ */
+async function recover(text: string | null, step: Step) {
+  const { readBackup, recoveryKey, replacementOf } = await import("./recovery"), both = seats(), file = text === null ? null : readBackup(text, config.chainId), lost = file?.accounts ?? recovering();
+  if (lost.length !== both.length) throw new Error("Choose the recovery file.");
+  if (lost.some((a) => both.some((s) => same(a, s.address)))) throw new Error("This file is for the accounts in use. Sign in with the new passkey first.");
+  const made = config.accounts!.factory, { factoryAbi } = both[0]!.orders!.kind, now = (await chainTime()) * 1000;
+  let latest = 0;
+  for (const [i, s] of both.entries()) {
+    const { kind, key } = s.orders!, address = lost[i]!, before = await recoveryAt(s, address), mine = before.next === key.keyHash;
+    if (before.holder === key.keyHash || (mine && before.at <= now)) {
+      step(`Finishing, ${i + 1} of 2`);
+      if (!same(await read<Address>(made, factoryAbi, "accountOf", [key.keyHash]), address)) await transact(made, factoryAbi, "finishRecovery", [address], purse(s));
+      continue;
+    }
+    if (mine) { latest = Math.max(latest, before.at); continue; }
+    if (!file) throw new Error("This recovery was cancelled, or another key was asked for. Choose the recovery file to ask again.");
+    if (before.key === ZERO) throw new Error("This account has no recovery key.");
+    step(`Asking, ${i + 1} of 2`);
+    await new Promise((r) => setTimeout(r, 30));
+    const deadline = BigInt(now / 1000 + 600), message = replacementOf(kind, config.chainId, address, key.keyHash, before.number, deadline), old = recoveryKey(file.secret, address, local);
+    if (old.publicKey !== before.key) throw new Error("This file was replaced by a later one.");
+    await transact(address, kind.abi, "startRecovery", [deadline, key.publicKey, await key.sign(message), old.sign(message)], purse(s));
+    latest = Math.max(latest, (await recoveryAt(s, address)).at);
+  }
+  keepRecovering(latest ? lost : []);
+  if (latest) return latest;
+  for (const [i, s] of both.entries()) s.orders!.moved(lost[i]!);
+  enter({ ...opened!, ...(await postQuantum(opened!)) }, same(account, both[1]!.address) ? "fund" : "lender");
+  await reread().catch(() => {});
+  return 0;
+}
+/** What the window of the account shows. Null: with the private connection, an account that did nothing yet is not named to a server. */
+async function recoveryState(asked = false) {
+  const wait = Number(await read<bigint>(config.accounts!.factory, keys!.fund.orders!.kind.factoryAbi, "recoveryDelay")) * 1000, mine = recovering().length > 0;
+  if (!asked && seats().some(discreetly)) return { known: false, set: false, threat: 0, mine, wait };
+  const both = await Promise.all(seats().map((s) => recoveryAt(s, s.address)));
+  return { known: true, set: both.every((r) => r.key !== ZERO), threat: Math.max(...both.map((r) => r.at)), mine, wait };
+}
+/** Any order cancels a key that waits. This one does nothing else. */
+async function keepKey(step: Step) {
+  step("Cancelling");
+  for (const s of seats()) if ((await recoveryAt(s, s.address)).at) await inLine(s, async () => carry(s, await s.orders!.hello()));
+  return 1;
 }
 /** An account that this browser has opened before: with the private connection, nobody is asked about it until it acts. Its gas is then checked at that moment. */
 const discreetly = (s: Session) => net.on && !guest && !!s.orders?.met;
@@ -846,7 +920,7 @@ async function transact(address: Address, abi: Abi, functionName: string, args: 
   const request = { address, abi, functionName, args, value, account: s.signer } as never;
   const hash = await inLine(s, async () => {
     // A lender paid by the account in use has just enough for its loan. The others keep a larger margin.
-    const ours = (s === session || s === carriers.get(session!) || (guest && s === keys?.fund)) && typeof s.signer !== "string", estimate = () => client.estimateContractGas({ ...(request as object), prepare: false } as never);
+    const ours = (s === session || [session, keys?.lender, keys?.fund].some((k) => k && s === carriers.get(k)) || (guest && s === keys?.fund)) && typeof s.signer !== "string", estimate = () => client.estimateContractGas({ ...(request as object), prepare: false } as never);
     // A node refuses to estimate for an account that cannot pay: it is filled first, then asked again.
     const ask = () => Promise.all([gasPrice(), typeof s.signer === "string" ? [0n, undefined] as const : standing(s)]), all = ask();
     all.catch(() => {});
@@ -1066,7 +1140,10 @@ async function count(v: Address, step: Step, by = session!, patience = 5) {
   for (let n = 0; n < 8; n++) {
     const t = await get(), now = await chainTime();
     if (t.phase !== 1 || now >= t.closesAt + db.delays.proofWindow) break;
-    if (!t.complete && now < t.closesAt) throw new Error("This tender still takes offers.");
+    if (now < t.closesAt) {
+      if (!t.complete) throw new Error("This tender still takes offers.");
+      await new Promise((r) => setTimeout(r, (t.closesAt - now + 1) * 1_000)); // the last offer settles for a few seconds: its block could still be dropped
+    }
     const at = t.step, moved = async () => { const x = await get(); return x.phase !== 1 || x.step !== at; };
     await settle(moved, () => transact(v, vaultAbi, "countTender", [], by), step, "The contract is choosing", patience);
   }
@@ -1322,6 +1399,8 @@ const api: any = {
   guest: () => (guest && !!keys) || (!account && hasGuest()), async enterGuest(seat: "lender" | "fund", pq = false) { const made = guestAccounts(), next = pq ? await postQuantum(made) : {}; guest = true; keepKind(pq); enter({ ...made, ...next }, seat); }, story,
   /** Whether this chain has post-quantum accounts, and whether the account in use is one. */
   postQuantum: () => !!config.accounts, isPostQuantum: () => keys?.fund.orders?.kind.name.includes("Post-Quantum") ?? false,
+  /** The recovery key of post-quantum accounts. */
+  makeRecovery, recover, recoveryState, keepKey,
   passkey,
   /** Changes the account in use. With a wallet, both seats are the same account. */
   play(seat: Seat) { if (viewing) return; if (!keys || seat === "public" || same(account, keys[seat].address)) return; use(keys[seat]); if (!discreetly(session!)) void fuel(1n).catch(() => {}); void reread().catch(() => {}); },

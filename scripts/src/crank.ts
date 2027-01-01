@@ -129,11 +129,11 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
 
   /** The count of a tender, then its refunds. A tender without offers ends by itself. */
   for (let round = (refundedTenders.get(vault) ?? 0) + 1; round <= tenders; round++) {
-    const read = () => get<{ phase: TenderPhase; closesAt: number; complete: boolean; lenders: Address[] }>("tender", [round]);
+    const read = () => get<{ phase: TenderPhase; closesAt: number; lenders: Address[] }>("tender", [round]);
     let t = await read();
     const live = round === tenders && t.phase === TenderPhase.Open && time < t.closesAt + proofWindow && state === State.Open;
     if (live) {
-      if (t.lenders.length === 0 || !(t.complete || time >= t.closesAt)) break;
+      if (t.lenders.length === 0 || time < t.closesAt) break;
       while (t.phase === TenderPhase.Open) {
         await act("countTender");
         t = await read();

@@ -89,6 +89,7 @@ const LIFE = 600n;
 /** More blocks than BNB Chain makes in that time. */
 const SPAN = 2_000n;
 
+const nameOf = (network: Network, kind: Kind, keyHash: Hex) => ["account", network.zama.id, network.factory, keyHash, ...kind.first].join(" ");
 /** One account: what it signs, and what it reads. An ordinary account brings its orders to the chain. */
 export class Account {
   readonly reader: Reader;
@@ -100,11 +101,14 @@ export class Account {
 
   /** The address follows from the key, so it is known before the account exists. */
   static async open(network: Network, kind: Kind, key: Key, firstKeyHash = key.keyHash): Promise<Account> {
-    const name = ["account", network.zama.id, network.factory, firstKeyHash, ...kind.first].join(" "), before = network.known?.get(name) as Address | null | undefined;
+    const name = nameOf(network, kind, firstKeyHash), before = network.known?.get(name) as Address | null | undefined;
     const address = before ?? ((await network.client.readContract({ address: network.factory, abi: kind.factoryAbi, functionName: "accountOf", args: [firstKeyHash, ...kind.first] })) as Address);
     if (!before) network.known?.set(name, address);
     return new Account(network, kind, address, key, firstKeyHash, !!before);
   }
+
+  /** To call once a recovery gave another account to this key: this browser opens that one from now on. */
+  moved = (address: Address) => this.network.known?.set(nameOf(this.network, this.kind, this.key.keyHash), address);
 
   /** An account that is not created yet can receive, but it cannot read: nobody can ask it if a permission is its own. */
   exists = async () => (this.created ||= !!(await this.network.client.getCode({ address: this.address })));

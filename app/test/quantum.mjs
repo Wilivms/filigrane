@@ -3,10 +3,10 @@
  * own amounts, and finds everything again after a reload. The site must be served at the address given, on a local node
  * where `npm run accounts` was run, or on chain 97 (this uses the test gas of visitors).
  *
- *   npm run test:quantum -- http://localhost:8123       ONLY=phone, ONLY=wide or ONLY=passkey runs one part. SHOTS=folder keeps pictures.
+ *   npm run test:quantum -- http://localhost:8123       ONLY=phone, ONLY=wide, ONLY=passkey or ONLY=rescue runs one part. SHOTS=folder keeps pictures.
  */
 import { writeFileSync } from "node:fs";
-import { DIRECT, ask, circulate, failed, page, rpc } from "./browser.mjs";
+import { DIRECT, ask, circulate, failed, page, pass, rpc } from "./browser.mjs";
 
 const text = "document.querySelector('main').innerText";
 const work = (width, height) => async ({ run, until, check, cdp, sleep }) => {
@@ -113,9 +113,86 @@ async function passkey({ run, until, check }) {
   await check("the same ones the next time", first === again);
   await check("and not the ordinary ones", !Object.values(JSON.parse(ordinary)).some((a) => first.includes(a)));
 }
+/** The key is lost: new accounts ask for the old ones with the recovery file, wait, and get them back. Then a thief who has the file is stopped. */
+const rescue = (width, height) => async ({ run, until, check, cdp, sleep }) => {
+  await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 700 });
+  const shot = async (name) => process.env.SHOTS && (await sleep(500), writeFileSync(`${process.env.SHOTS}/${width}-${name}.png`, Buffer.from((await cdp("Page.captureScreenshot")).data, "base64")));
+  const fits = () => run("(()=>{const d=document.querySelector('#in');return d.scrollWidth<=d.clientWidth&&document.documentElement.scrollWidth<=innerWidth})()");
+  const click = (what) => run(`document.querySelector('#in ${what}').click()`), window_ = "document.querySelector('#in').innerText", error = "document.querySelector('#in>.err').innerText";
+  const shown = (what, seconds = 60) => until(`/${what}/.test(${window_})`, seconds);
+  const account = () => run("document.querySelector('#in').open||document.querySelector('#acc').click()");
+  const fresh = async () => { await account(); await click("[data-kind=pq]"); await click("[data-a=guest]"); await until("Model.isPostQuantum()&&Model.account()&&!document.querySelector('#in').open", 60); return run("JSON.stringify(Model.ME)"); };
+  const give = (text) => run(`{const i=document.querySelector('#in input[type=file]'),d=new DataTransfer();d.items.add(new File([${JSON.stringify(text)}],'key.json'));i.files=d.files;i.dispatchEvent(new Event('change',{bubbles:true}))}`);
+  await run("location.hash='borrow'");
+  await sleep(700);
+  await run("{const make=URL.createObjectURL;URL.createObjectURL=b=>{b.text().then(t=>window.file=t);return make.call(URL,b)}}");
+  const lost = await fresh();
+  await run("Model.play('fund')");
+  await check("a fund has a vault with $100K", (await run("Model.open(true,()=>{}).then(()=>Model.deposit(0,100,()=>{}))")) === 1);
+  await account();
+  await check("the window offers a recovery key", shown("Save a recovery key"));
+  await check("and fits", fits());
+  await shot("recovery-offer");
+  await click("[data-a=save]");
+  await check("the chain takes it, for both accounts", shown("Make another recovery key"));
+  const file = await run("file"), kept = await run("sessionStorage.getItem('filigrane.guest')");
+  await check("the file has a secret and two accounts", JSON.parse(file).accounts.length === 2 && JSON.parse(lost).fund === JSON.parse(file).accounts[1]);
+  await check("the page kept no copy of the secret", run(`![localStorage,sessionStorage].some(s=>JSON.stringify(s).includes(${JSON.stringify(JSON.parse(file).secret)}))`));
+  await give(file);
+  await check("a file of the accounts in use changes nothing", until(`/for the accounts in use/.test(${error})`, 20));
+  await click("[data-a=leave]");
+  const after = await fresh();
+  await check("the new accounts are others", after !== lost);
+  await account();
+  await shown("Recover lost accounts");
+  await give("{}");
+  await check("another file is refused", until(`/not a recovery file/.test(${error})`, 20));
+  await give(file);
+  await check("the new key waits for its turn", shown("takes over on"));
+  await shot("recovery-waits");
+  await click("[data-a=finish]");
+  await sleep(1500);
+  await check("finishing too early changes nothing", run("JSON.stringify(Model.ME)").then((me) => me === after));
+  await pass(310);
+  await until("!document.querySelector('#in [data-a=finish]').disabled", 20);
+  await click("[data-a=finish]");
+  await check("then the lost accounts are back", until(`JSON.stringify(Model.ME)===${JSON.stringify(lost)}`, 60));
+  await run("Model.play('fund')");
+  const reads = "Model.account()===Model.ME.fund&&Model.own&&Model.books(Model.own)?.rows[0].held>99";
+  await check("and the new key reads what they hold", until(reads, 60));
+  await check("and acts for them", (await run("Model.deposit(0,10,()=>{})")) === 1);
+  const now = await run("sessionStorage.getItem('filigrane.guest')");
+  await run("location.reload()");
+  await sleep(1500);
+  await check("after a reload too", until(`window.Model?.isPostQuantum?.()&&JSON.stringify(Model.ME)===${JSON.stringify(lost)}`, 90));
+  // A thief who found the file asks for the accounts. Their owner opens the window.
+  await run("Model.leave()");
+  await fresh();
+  await account();
+  await shown("Recover lost accounts");
+  await give(file);
+  await check("whoever has the file can ask", shown("takes over on"));
+  await run(`sessionStorage.setItem('filigrane.guest',${JSON.stringify(now)});localStorage.removeItem('filigrane.recovering');location.reload()`);
+  await sleep(1500);
+  await until(`window.Model?.isPostQuantum?.()&&JSON.stringify(Model.ME)===${JSON.stringify(lost)}`, 90);
+  await account();
+  await check("their owner is told", shown("Another key was asked"));
+  await check("and the warning fits", fits());
+  await shot("recovery-threat");
+  await click("[data-a=keep]");
+  await check("and cancels it", shown("Make another recovery key"));
+  await pass(310);
+  await run("Model.play('fund')");
+  await check("the accounts stay with their owner", (await run("Model.deposit(0,10,()=>{})")) === 1);
+  await run(`sessionStorage.setItem('filigrane.guest',${JSON.stringify(kept)});localStorage.clear();location.reload()`);
+  await sleep(1500);
+  await until("window.Model?.isPostQuantum?.()&&Model.account()", 60);
+  await check("and the lost key opens nothing any more", run("Model.play('fund'),Model.deposit(0,10,()=>{}).then(()=>'acted',e=>'refused')").then((x) => x === "refused"));
+};
 const only = process.env.ONLY, sizes = { phone: [390, 780], wide: [1280, 800] };
 if (rpc) await circulate();
 if (!only || only === "passkey") await page(0, passkey, "#lend", DIRECT);
+if (rpc && (!only || only === "rescue")) for (const size of Object.values(sizes)) await page(0, rescue(...size), "#home");
 await Promise.all(Object.entries(sizes).filter(([name]) => !only || name === only).map(([, [w, h]]) => page(0, work(w, h), "#home")));
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);

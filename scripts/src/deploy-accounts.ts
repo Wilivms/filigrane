@@ -30,14 +30,16 @@ async function protocolConfig(): Promise<Address> {
   throw new Error("Zama's ProtocolConfig was not found");
 }
 
+/** How long a new key waits before it replaces a lost one, in seconds. Five minutes, to be seen on a testnet. An owner needs days to notice: a week for real money. */
+const RECOVERY_DELAY = 300n;
 const operator = new Actor("operator", 0);
 if (local && kind === "postquantum") {
-  // A local node has no ML-DSA verifier: a stand-in takes its address. It proves nothing about real signatures.
+  // A local node has no post-quantum verifiers: a stand-in takes their addresses. It proves nothing about real signatures.
   const { deployedBytecode } = JSON.parse(readFileSync(path("contracts/out/StandInVerifier.sol/StandInVerifier.json"), "utf8"));
-  await client.request({ method: "anvil_setCode", params: ["0x0000000000000000000000000000000000000071", deployedBytecode.object] } as never);
+  for (const verifier of ["71", "72"]) await client.request({ method: "anvil_setCode", params: [`0x${verifier.padStart(40, "0")}`, deployedBytecode.object] } as never);
 }
 const { abi, bytecode } = compiled(`${contract}Factory`);
-const hash = await operator.wallet.deployContract({ abi, bytecode: bytecode.object, args: [], ...(local ? {} : { gasPrice: 100_000_000n }) } as never);
+const hash = await operator.wallet.deployContract({ abi, bytecode: bytecode.object, args: kind === "postquantum" ? [RECOVERY_DELAY] : [], ...(local ? {} : { gasPrice: 100_000_000n }) } as never);
 const receipt = await confirm(hash);
 if (receipt.status !== "success") throw new Error(`the deployment failed: ${hash}`);
 const file = path(`deployments/accounts-${chainId}.json`);
