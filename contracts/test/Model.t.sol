@@ -371,7 +371,7 @@ contract ModelTest is VaultTest {
             return;
         }
         Tender memory t = vault.tender(round);
-        if (!t.complete && block.timestamp < t.closesAt) vm.warp(t.closesAt);
+        if (block.timestamp < t.closesAt) vm.warp(t.closesAt);
         _countModel(o, asked, limit);
         uint256 owed;
         uint256 lent;

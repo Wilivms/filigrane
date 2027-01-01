@@ -33,6 +33,10 @@ library Tenders {
     /// @dev Places served in one transaction. Up to this many offers, one transaction serves them all and a second one
     ///      does the interest and the decision.
     uint256 private constant PLACES = 4;
+    /// @dev Seconds between the last possible offer and the count: about 11 blocks. A block of BSC is final after two others.
+    ///      Zama's network reads rights before that: with the last offer and the count dropped together, the fund would know
+    ///      the rates and could still cancel.
+    uint256 private constant SETTLED = 5;
 
     // ---------------------------------------------------------------- opening and offers
 
@@ -100,6 +104,7 @@ library Tenders {
         // Everyone who could answer has answered: there is nothing left to wait for.
         if (t.lenders.length == s.lenders[Rank.Senior].length) {
             t.complete = true;
+            t.closesAt = uint40(Math.min(t.closesAt, block.timestamp + SETTLED));
             emit IVaultEvents.TenderCounted(round, CountStep.Rank);
         }
     }
@@ -117,8 +122,8 @@ library Tenders {
         return current == 0 || current == next || (moveDate && current < next);
     }
 
-    /// @notice The fund gives up before the closing time, even if an early count has begun: nobody can read what the count
-    ///         keeps before its decision, so the fund has learned nothing.
+    /// @notice The fund gives up before the closing time. Never after: if the blocks of a decision were dropped, it would
+    ///         leave with the rates it has read.
     function cancel(VaultState storage s) external {
         require(Book.tenderLive(s), IVaultErrors.NoTender());
         require(block.timestamp < s.tenders[s.tenderRound].closesAt, IVaultErrors.TooLate());

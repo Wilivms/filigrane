@@ -211,7 +211,7 @@ struct Tender {
     CountStep step;
     uint40 due; // of every loan it makes
     uint40 closesAt;
-    bool complete; // every admitted lender has answered: the count can start before the closing time
+    bool complete; // every admitted lender has answered: the closing time comes a few seconds later
     euint16 rate; // highest rate, readable by the fund
     euint64 asked; // readable by the fund
     euint64 most; // the debt it would add if it were filled at its highest rate

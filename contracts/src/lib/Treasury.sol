@@ -28,6 +28,7 @@ library Treasury {
         returns (uint256)
     {
         require(i < ASSETS, IVaultErrors.InvalidAsset());
+        require(!Book.tenderCounting(s), IVaultErrors.TenderInProgress());
         return _withdraw(s, i, FHE.fromExternal(amount, proof));
     }
 
@@ -63,6 +64,7 @@ library Treasury {
         external
         returns (uint256)
     {
+        require(!Book.tenderCounting(s), IVaultErrors.TenderInProgress());
         euint64 asked = FHE.fromExternal(amount, proof);
         euint64 held = s.cureCash;
         euint64 zero = FHE.asEuint64(0);

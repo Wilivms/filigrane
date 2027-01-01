@@ -168,7 +168,8 @@ contract LimitsTest is VaultTest {
             _vote(_senior(i), 90);
         }
         assertTrue(_endVote());
-        vm.warp(due - 90 minutes);
+        // With every lender in, the count starts at once. It must still be open when the second-rank claims fall due.
+        vm.warp(due - (offers == 8 ? 30 minutes : 90 minutes));
         round = _openTender(60 * M, 1500, later + 1);
         for (uint256 i; i < 8; i++) {
             _declare(_senior(i), M, 1000 * M);

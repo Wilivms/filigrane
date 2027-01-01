@@ -277,7 +277,7 @@ abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
     /// @dev Every step up to the decision. Returns the id of the operation of the fund; those of the lenders follow.
     function _countTender() internal returns (uint256 id) {
         Tender memory t = vault.tender(vault.tenderRound());
-        if (!t.complete && block.timestamp < t.closesAt) vm.warp(t.closesAt);
+        if (block.timestamp < t.closesAt) vm.warp(t.closesAt);
         id = vault.operationsCount();
         while (vault.tender(vault.tenderRound()).phase == TenderPhase.Open) {
             string memory name =

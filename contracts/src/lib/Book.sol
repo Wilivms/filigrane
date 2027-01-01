@@ -82,10 +82,10 @@ library Book {
         return t.phase == TenderPhase.Open && block.timestamp < uint256(t.closesAt) + s.delays.proofWindow;
     }
 
-    /// @dev Meanwhile no other debt can be added: the maximums of the lenders have been tested, or will be.
+    /// @dev Meanwhile no other debt can be added: the maximums of the lenders have been tested, or will be. Nothing leaves the
+    ///      vault either: a count that is done again after its blocks were dropped must find the same answer.
     function tenderCounting(VaultState storage s) internal view returns (bool) {
-        Tender storage t = s.tenders[s.tenderRound];
-        return tenderLive(s) && (t.complete || block.timestamp >= t.closesAt);
+        return tenderLive(s) && block.timestamp >= s.tenders[s.tenderRound].closesAt;
     }
 
     function endTender(VaultState storage s) internal {

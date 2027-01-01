@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {euint16} from "encrypted-types/EncryptedTypes.sol";
+import {euint16, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {IVaultErrors} from "../src/interfaces/IVaultErrors.sol";
 import "./utils/VaultTest.sol";
@@ -129,7 +129,8 @@ contract TenderTest is VaultTest {
         assertEq(_claim(Rank.Senior, L1), 0);
     }
 
-    /// The last lender that could answer closes the tender. Until then, nobody can count, and the fund can cancel.
+    /// The last lender that could answer closes the tender, a few seconds later. Until then, nobody can count, and the
+    /// fund can cancel. A later closing time never comes back.
     function test_the_tender_closes_when_every_lender_has_answered() public {
         _openTender(60 * M, 1000, due);
         uint256 closes = vault.tender(1).closesAt;
@@ -140,7 +141,12 @@ contract TenderTest is VaultTest {
         _count(IVaultErrors.NoTender.selector);
         _offerLoan(_seat(3), 30 * M, 100, 0);
         assertTrue(vault.tender(1).complete);
-        // Someone who arrives now is too late, and the count keeps the whole time that was announced.
+        assertEq(vault.tender(1).closesAt, block.timestamp + 5);
+        assertLt(vault.tender(1).closesAt, closes);
+        closes = vault.tender(1).closesAt;
+        _count(IVaultErrors.NoTender.selector);
+        vm.warp(closes);
+        // Someone who arrives now is too late, and the count has one proof window.
         address late = _seat(6);
         _fund(late, 100 * M);
         _admit(late);
@@ -155,23 +161,54 @@ contract TenderTest is VaultTest {
         _refundTender(1);
         vm.revertToState(snapshot);
         uint256 id = _countTender(); // at once
-        assertLt(block.timestamp, closes);
+        assertEq(block.timestamp, closes);
         assertEq(_amount(id), 60 * M);
     }
 
-    /// All the lenders have answered and a price stops: the decision cannot come. The fund still has its way out until
-    /// the closing time, also in the middle of the count, and learns nothing from it.
-    function test_the_fund_can_leave_a_complete_tender_that_cannot_be_decided() public {
+    /// A lender that joins in the last seconds can still answer, and does not move the closing time further.
+    function test_a_lender_that_joins_in_the_last_seconds() public {
+        _openTender(60 * M, 1000, due);
+        for (uint256 i; i < 4; i++) {
+            _offerLoan(_seat(i), 30 * M, 100, 0);
+        }
+        uint256 closes = vault.tender(1).closesAt;
+        vm.warp(closes - 1);
+        address late = _seat(6);
+        _fund(late, 100 * M);
+        _admit(late);
+        _offerLoan(late, 60 * M, 50, 0);
+        assertEq(vault.tender(1).closesAt, closes);
+        uint256 id = _countTender();
+        assertEq(_amount(id), 60 * M);
+        assertEq(_amount(id + 5), 60 * M); // the lowest rate takes everything
+    }
+
+    /// When the last answer comes just before the closing time, that time stays.
+    function test_the_last_answer_never_moves_the_closing_time_further() public {
+        _openTender(60 * M, 1000, due);
+        uint256 closes = vault.tender(1).closesAt;
+        for (uint256 i; i < 3; i++) {
+            _offerLoan(_seat(i), 30 * M, 100, 0);
+        }
+        vm.warp(closes - 2);
+        _offerLoan(_seat(3), 30 * M, 100, 0);
+        assertEq(vault.tender(1).closesAt, closes);
+    }
+
+    /// All the lenders have answered and a price stops: the decision cannot come. The fund cannot leave, as it could have
+    /// read the rates in a block that was dropped. One proof window later, everyone gets its money back.
+    function test_a_complete_tender_that_cannot_be_decided_ends_by_itself() public {
         _openTender(60 * M, 1000, due);
         uint64 before = _cashOf(L1);
         for (uint256 i; i < 4; i++) {
             _offerLoan(_seat(i), 30 * M, 100, 0);
         }
+        vm.warp(vault.tender(1).closesAt);
         feeds[1].setBroken(true);
         vault.countTender();
         _count(IVaultErrors.StalePrice.selector);
-        vm.prank(FUND);
-        vault.cancelTender();
+        _fails(IVaultErrors.TooLate.selector, FUND, abi.encodeCall(vault.cancelTender, ()));
+        vm.warp(block.timestamp + 1 hours);
         _refundTender(1);
         assertEq(_cashOf(L1), before);
         feeds[1].setBroken(false);
@@ -617,15 +654,20 @@ contract TenderTest is VaultTest {
         assertEq(_amount(_countTender()), 0);
     }
 
-    function test_the_fund_can_only_make_it_fail_by_taking_collateral_out() public {
+    /// During the count nothing leaves the vault, so the fund cannot make it fail. Before and after, it can take out what
+    /// is not needed.
+    function test_the_fund_cannot_make_it_fail_by_taking_collateral_out() public {
         _openTender(200 * M, 0, due);
         _offerLoan(L1, 200 * M, 0, 0);
         vm.warp(block.timestamp + 1 hours);
         _send("countTender", OUTSIDER, abi.encodeCall(vault.countTender, ()));
-        _withdraw(0, 100 * M);
-        assertEq(_amount(_countTender()), 0);
+        (externalEuint64 h, bytes memory p) = _enc(FUND, 100 * M);
+        _fails(IVaultErrors.TenderInProgress.selector, FUND, abi.encodeCall(vault.withdraw, (0, h, p)));
+        uint256 id = _countTender();
+        assertEq(_amount(id), 200 * M);
         _refundTender(1);
-        assertEq(_cashOf(L1), 1000 * M);
+        assertEq(_cashOf(L1), 800 * M);
+        assertEq(_outcome(_withdraw(0, 100 * M)), NOT_COVERED);
     }
 
     function test_the_decision_waits_for_a_stopped_feed() public {
