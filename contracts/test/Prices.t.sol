@@ -130,6 +130,8 @@ contract PricesTest is VaultTest {
         a[0].tiers = [200 * M, 100 * M, 800 * M];
         _expectBadConfig(a, _delays());
         // Two steps can be one, and the last one can be as high as the limit.
+        a[0].tiers = [100 * M, 200 * M, 200 * M];
+        new FiligraneFactory(cash, a, _delays()).createVault(false);
         a[0].tiers = [100 * M, 100 * M, 1e15];
         new FiligraneFactory(cash, a, _delays()).createVault(false);
         a[0].tiers[2]++;
