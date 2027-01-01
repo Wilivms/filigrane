@@ -104,34 +104,47 @@ Choices and attacks: [DESIGN.md](DESIGN.md#6-accounts-that-sign-without-sending)
 
 | | Limit | Measured |
 |---|---|---|
-| HCU per transaction | 20,000,000 | 18,286,418 (`tallyBids`, partial sale) |
-| HCU depth | 5,000,000 | 4,380,032 (`register`) |
-| Contract size | 24,576 bytes | 24,290 (`FiligraneFactory`) |
+| HCU per transaction | 20,000,000 | 17,453,418 (`tallyBids`, partial sale) |
+| HCU depth | 5,000,000 | 4,195,032 (`register`) |
+| Gas per transaction ([BEP-652](https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-652.md)) | 16,777,216 | 6,588,621 (`countTender`, 8 offers) |
+| Contract size | 24,576 bytes | 24,361 (`FiligraneFactory`) |
 
-HCU are measured on every call of every test, and three times with every seat taken. The worst case has 8 lenders per rank, an exception in force, 7 late junior claims, 16 declarations and every bid of a partial sale (`test_limits_with_late_claims_declarations_and_a_partial_sale`). The tender has its own, with 8 offers and with 4 (`test_limits_of_a_tender_with_every_seat_taken`, `test_limits_of_a_tender_counted_in_two_calls`).
+HCU and gas are measured on every call of every test, and three times with every seat taken. The worst case has 8 lenders per rank, an exception in force, 7 late junior claims, 16 declarations and every bid of a partial sale (`test_limits_with_late_claims_declarations_and_a_partial_sale`). The tender has its own, with 8 offers and with 4 (`test_limits_of_a_tender_with_every_seat_taken`, `test_limits_of_a_tender_counted_in_two_calls`).
 
-| Call, in the worst case | HCU | Depth |
-|---|---|---|
-| `tallyBids`, partial sale | 18,286,418 | 2,745,032 |
-| `register` | 17,446,448 | 4,380,032 |
-| `countTender`, 4 offers: interest and decision | 17,150,152 | 3,112,032 |
-| `confirmOverdue` | 13,445,352 | 3,317,032 |
-| `countTender`, 8 offers: decision | 13,254,664 | 3,112,032 |
-| `countTender`, 8 offers: interest | 13,080,256 | 1,959,032 |
-| `creditFees` | 12,940,000 | 3,559,000 |
-| `lend` | 10,462,384 | 3,785,032 |
-| `countTender`, 8 offers: order | 10,319,408 | 720,032 |
-| `withdraw` | 10,352,384 | 3,186,032 |
-| `releaseReserve` | 10,264,354 | 2,132,032 |
-| `countTender`, 8 offers: four places, twice | 9,392,160 | 2,847,000 |
-| `countTender`, 4 offers: order and places | 9,178,608 | 3,287,000 |
-| `settlePartialSale` | 8,746,032 | 1,325,000 |
-| `tallyBids`, full sale | 6,470,096 | 1,776,030 |
-| `confirmShortfall` | 4,754,194 | 1,870,034 |
-| `checkCoverage` | 4,729,162 | 1,870,034 |
-| `refundTender` | 4,688,256 | 1,888,000 |
-| `openTender` | 1,773,032 | 1,623,000 |
-| `offerLoan` | 1,140,224 | 611,000 |
-| `declareDebt` | 474,000 | 324,000 |
+| Call, in the worst case | HCU | Depth | Gas |
+|---|---|---|---|
+| `tallyBids`, partial sale | 17,453,418 | 2,442,032 | 4,328,979 |
+| `register` | 16,243,448 | 4,195,032 | 3,337,059 |
+| `countTender`, 4 offers: interest and decision | 15,808,152 | 2,172,032 | 4,657,348 |
+| `creditFees` | 12,940,000 | 3,559,000 | 780,153 |
+| `confirmOverdue` | 12,612,352 | 3,317,032 | 1,477,492 |
+| `countTender`, 8 offers: decision | 12,259,664 | 2,172,032 | 6,588,621 |
+| `countTender`, 8 offers: interest | 12,085,256 | 1,612,032 | 1,345,646 |
+| `countTender`, 8 offers: order | 10,319,408 | 720,032 | 4,134,975 |
+| `releaseReserve` | 9,987,384 | 2,197,032 | 1,942,454 |
+| `lend` | 9,629,384 | 3,785,032 | 2,085,173 |
+| `countTender`, 8 offers: four places | 9,392,160 | 2,847,000 | 3,733,525 |
+| `countTender`, 8 offers: the other four | 9,392,160 | 2,847,000 | 3,621,763 |
+| `withdraw` | 9,334,384 | 3,001,032 | 1,905,913 |
+| `countTender`, 4 offers: order and places | 9,178,608 | 3,287,000 | 3,531,753 |
+| `settlePartialSale` | 8,191,032 | 1,140,000 | 2,042,630 |
+| `withdrawCash` | 7,122,352 | 2,541,032 | 1,635,063 |
+| `tallyBids`, full sale | 6,470,096 | 1,776,030 | 3,265,732 |
+| `repay` | 6,043,320 | 2,175,032 | 1,606,120 |
+| `bid` | 5,079,288 | 2,612,032 | 1,368,715 |
+| `confirmShortfall` | 4,754,194 | 1,870,034 | 840,041 |
+| `checkCoverage` | 4,729,162 | 1,870,034 | 1,036,571 |
+| `refundTender` | 4,688,256 | 1,888,000 | 3,007,766 |
+| `deposit` | 3,501,256 | 1,713,032 | 1,377,927 |
+| `settleBid` | 2,564,256 | 424,032 | 1,700,467 |
+| `buyPosition` | 2,521,192 | 963,000 | 1,844,000 |
+| `collect` | 2,507,032 | 2,290,000 | 479,079 |
+| `openTender` | 1,773,032 | 1,623,000 | 730,319 |
+| `offerLoan` | 1,140,224 | 611,000 | 1,392,310 |
+| `addCash` | 978,160 | 437,000 | 1,040,429 |
+| `tallyVote` | 832,172 | 250,934 | 746,368 |
+| `resolveVerdict` | 636,000 | 144,000 | 886,704 |
+| `declareDebt` | 474,000 | 324,000 | 656,377 |
+| `requestClose` | 407,000 | 407,000 | 200,155 |
 
 Amounts are `euint64`, values `euint128`. One loan is at most 1e14 cash units, one asset at most 2^62 units, one vault at most 4,096 loans.

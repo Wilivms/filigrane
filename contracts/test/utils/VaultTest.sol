@@ -27,6 +27,8 @@ abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
     uint64 internal constant ALL = type(uint64).max;
     uint256 internal constant HCU_TX = 20_000_000;
     uint256 internal constant HCU_DEPTH = 5_000_000;
+    /// @dev What BNB Chain accepts in one transaction (BEP-652).
+    uint256 internal constant GAS_TX = 16_777_216;
     uint8 internal constant DONE = 1;
     uint8 internal constant NOT_COVERED = 2;
     uint8 internal constant UNAVAILABLE = 3;
@@ -55,7 +57,7 @@ abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
     string internal peakTxName;
     string internal peakDepthName;
     string[] internal names;
-    mapping(string => uint256[2]) internal costs;
+    mapping(string => uint256[3]) internal costs;
 
     function setUp() public virtual override {
         super.setUp();
@@ -112,7 +114,8 @@ abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
         resetHCU();
         bool ok;
         (ok, out) = _call(who, data);
-        _sent(name, data, vm.lastCallGas().gasTotalUsed); // without what the test itself spends
+        uint256 gas_ = vm.lastCallGas().gasTotalUsed;
+        _sent(name, data, gas_); // without what the test itself spends
         if (!ok) {
             assembly {
                 revert(add(out, 32), mload(out))
@@ -121,9 +124,11 @@ abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
         (uint256 total, uint256 depth) = (lastHCU().transaction, lastHCU().maxHandle);
         assertLt(total, HCU_TX, name);
         assertLt(depth, HCU_DEPTH, name);
+        assertLt(gas_, GAS_TX, name);
         if (total > 0 && costs[name][0] == 0) names.push(name);
         if (total > costs[name][0]) costs[name][0] = total;
         if (depth > costs[name][1]) costs[name][1] = depth;
+        if (gas_ > costs[name][2]) costs[name][2] = gas_;
         if (total > peakTx) (peakTx, peakTxName) = (total, name);
         if (depth > peakDepth) (peakDepth, peakDepthName) = (depth, name);
     }

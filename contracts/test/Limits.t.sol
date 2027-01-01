@@ -182,7 +182,7 @@ contract LimitsTest is VaultTest {
     /// @dev Highest cost of each function in this test, for the table of docs/SPEC.md.
     function _printCosts() internal view {
         for (uint256 i; i < names.length; i++) {
-            console2.log(names[i], costs[names[i]][0], costs[names[i]][1]);
+            console2.log(names[i], costs[names[i]][0], costs[names[i]][1], costs[names[i]][2]);
         }
     }
 
