@@ -79,7 +79,7 @@ Every connection, with its route and its reason: [docs/ROUTING-REPORT.md](docs/R
 | **Network privacy** | A passkey or a wallet always goes through Nym, and so does the guardian. Every direct connection that remains is listed with its reason | [routing report](docs/ROUTING-REPORT.md), [the guardian](docs/GUARDIAN.md) |
 | **End to end** | Tenders, loans, votes, late payments, sealed sales and payouts, all from the site | [the story onchain](#proof-that-it-runs), [every feature](docs/FEATURES.md) |
 | **Experience** | A first loan without wallet, account or gas. Amounts are typed and read in dollars | [Play the story](https://filigrane-nu.vercel.app/#play) |
-| **Mainnet readiness** | 274 contract tests, each known attack has one, random sequences checked against a plain copy of the rules, measured limits | [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md), [path to mainnet](#path-to-mainnet) |
+| **Mainnet readiness** | 330 contract tests, run again with everyone on a post-quantum account and on an account that only signs, each known attack has one, random sequences checked against a plain copy of the rules, measured limits | [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md), [path to mainnet](#path-to-mainnet) |
 
 ## Proof that it runs
 
