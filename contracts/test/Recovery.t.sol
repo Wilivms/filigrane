@@ -24,6 +24,14 @@ contract YesToAll {
     }
 }
 
+/// @dev Answers only to messages of the right length, as the real one could.
+contract Strict {
+    fallback(bytes calldata input) external returns (bytes memory) {
+        require(input.length == 0 || input.length == 32 + 32 + SLHDSA128s.SIGNATURE);
+        return abi.encode(input.length != 0 && bytes32(input) != 0 ? 1 : 0);
+    }
+}
+
 /// @dev A lost key, a stolen key, a stolen recovery key. The signatures are those of the stand-in: the real verifiers are
 ///      tested on testnet.
 contract RecoveryTest is Test, PostQuantum {
@@ -343,7 +351,54 @@ contract RecoveryTest is Test, PostQuantum {
         assertEq(account.keyHash(), keccak256(newKey));
     }
 
+    /// A key one byte too long, and a signature one byte too short: together they have the length that the verifier expects,
+    /// which then reads other bytes as the key. The account would end up with a key that opens nothing.
+    function test_a_key_and_a_signature_of_odd_lengths_are_refused() public {
+        _choose(RECOVERY);
+        bytes memory long = abi.encodePacked(newKey, uint8(7));
+        for (uint256 deadline = block.timestamp;; deadline++) {
+            bytes32 message = account.hashReplaceKey(keccak256(long), account.recoveryNumber(), deadline);
+            bytes memory whole = _sign(newKey, bytes32((uint256(7) << 248) | (uint256(message) >> 8)));
+            if (whole[0] != message[31]) continue; // the signer tries until the bytes fall into place
+            bytes memory short = new bytes(whole.length - 1);
+            for (uint256 i; i < short.length; i++) {
+                short[i] = whole[i + 1];
+            }
+            bytes memory recovery = _signRecovery(RECOVERY, message);
+            vm.expectRevert(PostQuantumAccount.WrongSignature.selector);
+            account.startRecovery(deadline, long, short, recovery);
+            return;
+        }
+    }
+
+    /// The page follows the life of an account by its events.
+    function test_every_step_is_announced() public {
+        vm.expectEmit(address(account));
+        emit PostQuantumAccount.RecoveryKeySet(RECOVERY);
+        _choose(RECOVERY);
+        bytes memory call = _request(RECOVERY, newKey);
+        vm.expectEmit(address(account));
+        emit PostQuantumAccount.RecoveryStarted(keccak256(newKey), block.timestamp + RECOVERY_DELAY);
+        this.bring(call);
+
+        bytes memory third = _publicKey(address(0xA11CE3));
+        PostQuantumAccount next = PostQuantumAccount(payable(accounts.accountOf(keccak256(third))));
+        vm.etch(address(next), address(account).code); // to ask it for the hash
+        Order memory hello = Order(address(next), 0, 30_000, 0, block.timestamp, "");
+        bytes memory signature = _sign(third, next.hashOrder(hello));
+        vm.etch(address(next), "");
+        vm.expectEmit(address(accounts));
+        emit PostQuantumAccountFactory.AccountCreated(address(next), keccak256(third));
+        accounts.createAndExecute(hello, third, signature);
+    }
+
     // ---------------------------------------------------------------- the choice of the key, and its verifier
+
+    function test_the_verifier_is_asked_with_the_right_length() public {
+        vm.etch(SLHDSA128s.VERIFIER, type(Strict).runtimeCode);
+        _choose(RECOVERY);
+        assertEq(account.recoveryKey(), RECOVERY);
+    }
 
     /// A recovery key that cannot sign would be found out on the day it is needed.
     function test_a_recovery_key_that_does_not_work_is_not_taken() public {

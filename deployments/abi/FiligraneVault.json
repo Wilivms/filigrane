@@ -1218,6 +1218,11 @@
             "internalType": "bool"
           },
           {
+            "name": "releasedAt",
+            "type": "uint40",
+            "internalType": "uint40"
+          },
+          {
             "name": "claim",
             "type": "bytes32",
             "internalType": "euint64"
@@ -2788,6 +2793,11 @@
   {
     "type": "error",
     "name": "AlreadyVoted",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "Blocked",
     "inputs": []
   },
   {

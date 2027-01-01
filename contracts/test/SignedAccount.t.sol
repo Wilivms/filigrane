@@ -386,6 +386,49 @@ contract SignedAccountTest is VaultTest {
         _selfFails(byWallet, _joinData(byWallet, key, agreed), SignedAccount.TooManyKeys.selector);
     }
 
+    /// The page and the guardian follow an account by its events.
+    function test_every_step_is_announced() public {
+        address made = accounts.accountOf(keccak256(_walletKey(WALLET)), 1);
+        Order memory first = Order(address(bell), 0, GAS, 0, block.timestamp, abi.encodeCall(bell.ring, ()));
+        bytes memory signature = _walletSign(WALLET, _digest(made, first));
+        vm.expectEmit(address(accounts));
+        emit SignedAccountFactory.AccountCreated(made, keccak256(_walletKey(WALLET)), 1);
+        vm.expectEmit(made);
+        emit SignedAccount.Executed(0, address(bell), _digest(made, first));
+        accounts.createAndExecute(1, first, _walletKey(WALLET), signature); // in the last second of the order
+
+        bytes memory key = _passkey(PASSKEY);
+        bytes memory join = _joinData(byWallet, key, _passkeySign(PASSKEY, byWallet.hashJoin(keccak256(key))));
+        vm.expectEmit(address(byWallet));
+        emit SignedAccount.KeyAdded(keccak256(key));
+        _self(byWallet, join);
+        vm.expectEmit(address(byWallet));
+        emit SignedAccount.KeyRemoved(keccak256(key));
+        _self(byWallet, abi.encodeCall(byWallet.removeKey, (keccak256(key))));
+
+        address guard = vm.addr(GUARD);
+        uint40 until = uint40(block.timestamp + 365 days); // the longest
+        vm.expectEmit(address(byWallet));
+        emit SignedAccount.GuardSet(guard, address(vault), until, 7);
+        _self(byWallet, abi.encodeCall(byWallet.setGuard, (guard, address(vault), until, 7)));
+        vm.expectEmit(address(byWallet));
+        emit SignedAccount.GuardRemoved(guard);
+        _self(byWallet, abi.encodeCall(byWallet.removeGuard, (guard)));
+    }
+
+    function test_an_order_of_a_guard_lives_until_its_last_second() public {
+        _lendByOrder();
+        address guard = _guard(7);
+        _holds();
+        vm.warp(block.timestamp + 1 days);
+        GuardOrder memory o = _guardOrder(GuardAction.ConfirmShortfall, Rank.Senior);
+        o.deadline = block.timestamp;
+        bytes memory signature = _walletSign(GUARD, byWallet.hashGuardOrder(o));
+        vm.expectEmit(address(byWallet));
+        emit SignedAccount.GuardExecuted(guard, o.nonce, GuardAction.ConfirmShortfall, Rank.Senior);
+        byWallet.executeAsGuard(o, signature);
+    }
+
     // ---------------------------------------------------------------- guard
 
     function _guard(uint8 powers) private returns (address guard) {
