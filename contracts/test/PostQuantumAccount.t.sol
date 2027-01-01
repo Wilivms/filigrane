@@ -100,7 +100,7 @@ contract PostQuantumAccountTest is VaultTest {
     function setUp() public override {
         super.setUp();
         _standIn();
-        accounts = new PostQuantumAccountFactory();
+        accounts = new PostQuantumAccountFactory(RECOVERY_DELAY);
         target = new Target();
         key = _publicKey(address(0xA11CE));
         account = PostQuantumAccount(payable(accounts.accountOf(keccak256(key))));
@@ -228,7 +228,7 @@ contract PostQuantumAccountTest is VaultTest {
 
     /// Two accounts with the same key: an order for one is nothing to the other.
     function test_an_order_for_another_account_is_refused() public {
-        PostQuantumAccount twin = new PostQuantumAccount(account.keyHash());
+        PostQuantumAccount twin = new PostQuantumAccount(account.keyHash(), RECOVERY_DELAY);
         Order memory order = _order(twin, address(target), abi.encodeCall(target.hit, ()));
         order.nonce = account.nonce();
         bytes memory signature = _sign(key, twin.hashOrder(order));
@@ -260,7 +260,7 @@ contract PostQuantumAccountTest is VaultTest {
     /// The last byte of the key moved to the front of the message: the verifier would read the same 5,293 bytes.
     function test_the_lengths_are_checked_before_the_verifier() public {
         bytes memory short = new bytes(1951);
-        PostQuantumAccount odd = new PostQuantumAccount(keccak256(short));
+        PostQuantumAccount odd = new PostQuantumAccount(keccak256(short), RECOVERY_DELAY);
         Order memory order = _order(odd, address(target), abi.encodeCall(target.hit, ()));
         vm.etch(MLDSA65.VERIFIER, type(OddVerifier).runtimeCode);
         OddVerifier(MLDSA65.VERIFIER).set(abi.encode(1), false);
@@ -408,7 +408,7 @@ contract PostQuantumAccountTest is VaultTest {
         vm.expectRevert(PostQuantumAccount.VerifierMissing.selector);
         accounts.createAndExecute(order, other, signature);
         vm.expectRevert(PostQuantumAccount.VerifierMissing.selector);
-        new PostQuantumAccount(hash);
+        new PostQuantumAccount(hash, RECOVERY_DELAY);
         vm.etch(MLDSA65.VERIFIER, type(OddVerifier).runtimeCode);
         OddVerifier(MLDSA65.VERIFIER).set(abi.encode(1), false); // one that says yes to everything
         vm.expectRevert(PostQuantumAccount.VerifierMissing.selector);
@@ -513,7 +513,7 @@ contract PostQuantumAccountTest is VaultTest {
         p.durationSeconds++; // the request is not the one that was signed
         vm.expectRevert();
         this.zamaChecks(p, proof);
-        PostQuantumAccount twin = new PostQuantumAccount(account.keyHash());
+        PostQuantumAccount twin = new PostQuantumAccount(account.keyHash(), RECOVERY_DELAY);
         assertEq(twin.isValidSignature(request, proof), NO);
         bytes memory other = _publicKey(OUTSIDER);
         proof = abi.encodePacked(struct_, other, _sign(other, account.hashReadPermission(request)));
