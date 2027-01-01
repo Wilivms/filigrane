@@ -6,7 +6,7 @@
  *   npm run test:quantum -- http://localhost:8123       ONLY=phone, ONLY=wide or ONLY=passkey runs one part. SHOTS=folder keeps pictures.
  */
 import { writeFileSync } from "node:fs";
-import { DIRECT, circulate, failed, page, rpc } from "./browser.mjs";
+import { DIRECT, ask, circulate, failed, page, rpc } from "./browser.mjs";
 
 const text = "document.querySelector('main').innerText";
 const work = (width, height) => async ({ run, until, check, cdp, sleep }) => {
@@ -41,7 +41,14 @@ const work = (width, height) => async ({ run, until, check, cdp, sleep }) => {
   await step("it sends an offer to its lender", offer);
   await run("Model.play('lender')");
   await check("the lender sees the offer", until("Model.db.offers.some(o=>o.to===Model.ME.lender&&o.rate===2)", 60));
+  // Its test dollars and its permission leave at the same time, from the same carrier. On a real network neither is in a block when the other one is numbered.
+  if (rpc) {
+    await run("{const f=window.fetch;window.fetch=async(u,i)=>{if(/eth_sendRaw/.test(i?.body??''))await new Promise(r=>setTimeout(r,2500));return f(u,i)};window.fast=()=>{window.fetch=f}}");
+    await ask("evm_setAutomine", [false]);
+    await ask("evm_setIntervalMining", [3]);
+  }
   await step("the lender lends $50K", take(50));
+  if (rpc) { await run("fast()"); await ask("evm_setIntervalMining", [0]); await ask("evm_setAutomine", [true]); }
   await run("Model.play('fund')");
   await until("Model.account()===Model.ME.fund", 5);
   await step("the fund sends a second offer", offer);
@@ -53,6 +60,31 @@ const work = (width, height) => async ({ run, until, check, cdp, sleep }) => {
   await check("the lender reads its loan with its interest", until(mine, 60));
   await sleep(1500);
   await shot("positions");
+  // The lender lets the other account read, which only signs too: refused before, open after, and it can still not act.
+  const look = "Model.viewAs(Model.ME.lender).then(()=>1,e=>e.message)";
+  const owner = await run("Model.ME.lender");
+  await run("Model.play('fund')");
+  await until("Model.account()===Model.ME.fund", 5);
+  await check("without the access, the other account reads nothing", /did not give you access/.test(await run(look)));
+  await run("Model.play('lender')");
+  await until("Model.account()===Model.ME.lender", 5);
+  await step("the lender gives its right to read for two hours", "Model.shareAccess(Model.ME.fund,Date.now()+72e5,()=>{}).then(()=>1)");
+  await run("Model.play('fund')");
+  await until("Model.account()===Model.ME.fund", 5);
+  await check("a post-quantum account opens what another one shares with it", (await run(look)) === 1);
+  await check("and reads its loan with its interest", until(`Model.viewing()?.address===${JSON.stringify(owner)}&&Model.db.loans.some(l=>Math.abs(l.claim-51)<.01)`, 60));
+  await shot("shared");
+  const acted = await run("Model.shareAccess('0x1111111111111111111111111111111111111111',Date.now()+72e5,()=>{}).then(()=>'acted',e=>e.message)");
+  await check(`but cannot act for it: ${acted}`, /only looking/.test(acted));
+  await run("Model.viewAs(null)");
+  await run("Model.play('lender')");
+  await until("Model.account()===Model.ME.lender", 5);
+  await step("the lender ends the access", "Model.endAccess(Model.ME.fund,()=>{}).then(()=>1)");
+  await run("Model.play('fund')");
+  await until("Model.account()===Model.ME.fund", 5);
+  await check("and the other account reads nothing again", /did not give you access/.test(await run(look)));
+  await run("Model.play('lender')");
+  await until("Model.account()===Model.ME.lender", 5);
   await run("location.reload()");
   await sleep(1500);
   await check("after a reload, the same accounts come back", until(`window.Model?.isPostQuantum?.()&&JSON.stringify(Model.ME)===${JSON.stringify(before)}`, 90));

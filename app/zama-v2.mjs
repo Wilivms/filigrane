@@ -1,6 +1,6 @@
 /**
  * Zama's library writes the first version of its decryption permits, which only an ordinary key can sign. The network
- * already takes the second version, which a contract account can sign through ERC-1271. These five small changes let the
+ * already takes the second version, which a contract account can sign through ERC-1271. These six small changes let the
  * second version through. They are made when the site is built or a script starts, never in node_modules, and they stop
  * everything if the library no longer has the expected text. Permits of ordinary accounts take the same path as before.
  */
@@ -22,6 +22,11 @@ const changes = {
   "utils-p/decrypt/verifyKmsUserDecryptEip712V2.js": [
     "    const domain = createKmsEip712Domain({",
     "    if (parameters.signature.length !== 132) return;\n    const domain = createKmsEip712Domain({",
+  ],
+  // It reads for the one who signs, or for one owner named when it signs itself. The network takes an owner with each value.
+  "actions/decrypt/decryptValuesFromPairs.js": [
+    "            ownerAddress,\n",
+    "            ownerAddress: pair.ownerAddress ? addressToChecksummedAddress(pair.ownerAddress) : ownerAddress,\n",
   ],
   // Its decryption module wants 65 bytes too, and does not use them: Zama says so in this file. What it does check is the
   // signatures of the nodes on their answer, and that the answer is for this key, these values and this reader.

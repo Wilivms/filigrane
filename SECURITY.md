@@ -204,9 +204,9 @@ An optional contract account ([source](contracts/src/account/PostQuantumAccount.
 - A lost key is a lost account.
 - An order that failed can be brought back by whoever kept it, at a moment they choose, until its deadline (10 minutes on the site). Another order with the same number ends it (`test_a_failed_order_can_come_back_until_another_takes_its_number`).
 - Reading depends on a limit chosen by Zama: a contract gets 250,000 gas to answer for a signature. A plain call with so many bytes needs 234,052 of them on BSC testnet, almost all for the bytes. A lower limit, or a dearer price for call data, would stop the readings of these accounts. Their orders would still work.
-- Zama's library does not support contract accounts yet. Five small changes are made in it when the site is built ([zama-v2.mjs](app/zama-v2.mjs)), and the build stops if the library no longer has the expected text. One of them skips a check of the library that can only recognise ordinary keys: the account is asked instead, before, and Zama's nodes ask it again.
+- Zama's library does not support contract accounts yet. Six small changes are made in it when the site is built ([zama-v2.mjs](app/zama-v2.mjs)), and the build stops if the library no longer has the expected text. One of them skips a check of the library that can only recognise ordinary keys: the account is asked instead, before, and Zama's nodes ask it again.
 - The fund and the lender of one visitor have different keys and different carriers. Both carriers still receive their gas from the same address, close in time.
-- A post-quantum account cannot open a read-only access received from someone else yet. It can give one.
+- A post-quantum account opens a read-only access received from someone else, with a permit of its own. Zama's library expected the value to belong to whoever asks: one of the six changes lets it name the owner, and Zama's nodes check the access onchain. [quantum.mjs](app/test/quantum.mjs) gives it, reads, is refused when it acts, and ends it. Tried on BSC testnet on 1 January 2027.
 
 **Read-only access**
 

@@ -158,6 +158,7 @@ export class Account {
 const epochAbi = [{ type: "function", name: "getCurrentKmsContextAndEpoch", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }, { type: "uint256" }] }] as const;
 const localAbi = [
   { type: "function", name: "persistAllowed", stateMutability: "view", inputs: [{ type: "bytes32" }, { type: "address" }], outputs: [{ type: "bool" }] },
+  { type: "function", name: "isHandleDelegatedForUserDecryption", stateMutability: "view", inputs: [{ type: "address" }, { type: "address" }, { type: "address" }, { type: "bytes32" }], outputs: [{ type: "bool" }] },
   { type: "function", name: "getFHEVMExecutorAddress", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "plaintexts", stateMutability: "view", inputs: [{ type: "bytes32" }], outputs: [{ type: "uint256" }] },
 ] as const;
@@ -182,17 +183,17 @@ export class Reader {
     this.zama = create({ publicClient: network.client, chain: { id: z.id, fhevm: { contracts, relayerUrl: z.relayerUrl, gateway } } as never });
   }
 
-  /** The clear values, in the order asked. */
-  async read(items: { contract: Address; handle: Hex }[]): Promise<bigint[]> {
+  /** The clear values, in the order asked. `owner` is the account that gave its right to read to this one, if it is not its own value. */
+  async read(items: { contract: Address; handle: Hex }[], owner?: Address): Promise<bigint[]> {
     const contracts = [...new Set(items.map((i) => i.contract))];
     if (contracts.length > MOST) { // the values of the first ten, then the others
       const first = new Set(contracts.slice(0, MOST)), values = new Map<Hex, bigint>();
-      for (const some of [items.filter((i) => first.has(i.contract)), items.filter((i) => !first.has(i.contract))]) (await this.read(some)).forEach((v, n) => values.set(some[n]!.handle, v));
+      for (const some of [items.filter((i) => first.has(i.contract)), items.filter((i) => !first.has(i.contract))]) (await this.read(some, owner)).forEach((v, n) => values.set(some[n]!.handle, v));
       return items.map((i) => values.get(i.handle)!);
     }
     const { transportKeyPair, signedPermit } = await this.permit(contracts);
-    if (this.network.zama.id === 31337) return Promise.all(items.map((i) => this.readLocally(i.contract, i.handle)));
-    const pairs = items.map((i) => ({ encryptedValue: i.handle, contractAddress: i.contract }));
+    if (this.network.zama.id === 31337) return Promise.all(items.map((i) => this.readLocally(i.contract, i.handle, owner)));
+    const pairs = items.map((i) => ({ encryptedValue: i.handle, contractAddress: i.contract, ...(owner && { ownerAddress: owner }) }));
     const clear = await decryptValuesFromPairs(this.zama, { pairs, transportKeyPair, signedPermit }).catch((error) => {
       // Zama may have changed its keys since. A person is not asked to sign again for a server that does not answer once.
       if (!isRefusal(error) && ++this.failures >= (this.key.asks ? 3 : 1)) { this.last = null; this.failures = 0; }
@@ -203,11 +204,12 @@ export class Reader {
   }
 
   /** Zama's library cannot use this kind of permit on a local node yet, so the same access rule is asked to the chain here. */
-  private async readLocally(contract: Address, handle: Hex): Promise<bigint> {
+  private async readLocally(contract: Address, handle: Hex, owner = this.account): Promise<bigint> {
     const { client, zama } = this.network;
     const acl = { address: zama.aclContractAddress as Address, abi: localAbi } as const;
     const allowed = (who: Address) => client.readContract({ ...acl, functionName: "persistAllowed", args: [handle, who] });
-    if (!(await allowed(this.account)) || !(await allowed(contract))) throw Object.assign(new Error("this account may not read this value"), { name: "AclUserDecryptionError" }); // as the library says it
+    const given = owner === this.account || (await client.readContract({ ...acl, functionName: "isHandleDelegatedForUserDecryption", args: [owner, this.account, contract, handle] }));
+    if (!given || !(await allowed(owner)) || !(await allowed(contract))) throw Object.assign(new Error("this account may not read this value"), { name: "AclUserDecryptionError" }); // as the library says it
     const executor = await client.readContract({ ...acl, functionName: "getFHEVMExecutorAddress" });
     return client.readContract({ address: executor, abi: localAbi, functionName: "plaintexts", args: [handle] });
   }

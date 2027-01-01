@@ -172,9 +172,6 @@ interface Session {
   wants?: boolean;
   /** The other keys of the account can be asked for here. Null for a wallet. */
   passkey?: boolean;
-  /** Transactions leave one after the other, without waiting until the one before is mined. */
-  line?: Promise<unknown>;
-  sent?: { nonce: number; at: number };
 }
 /** The account that pays the gas of a session. */
 const payer = (s: Session) => s.wallet.account!.address;
@@ -243,8 +240,8 @@ async function viewAs(who: Role | Address | null) {
   } else if (who.startsWith("0x")) {
     if (!/^0x[0-9a-fA-F]{40}$/.test(who)) throw new Error("Enter an address.");
     if (!before) throw new Error("Sign in first, with the account that received the access.");
-    if (before.orders) throw new Error("An account that only signs cannot open a shared account yet. Use an account of this tab for this.");
-    const next = open(before.signer, getAddress(who));
+    // An account that only signs reads with its own permits. The network takes them for a value that was shared with it too.
+    const next = { ...open(before.signer, getAddress(who)), ...(before.orders && { orders: before.orders, reader: before.address, hello: before.hello }) };
     const may = await mayRead(next, factory.cash).catch(() => { throw new Error("The access could not be checked. Try again in a minute."); });
     if (!may) throw new Error("This account did not give you access, or the access has ended.");
     viewing = { role: null, address: next.address };
@@ -421,7 +418,7 @@ function create(s: Session) {
 async function readByOrder(s: Session, list: { handle: string; contract: Address }[]) {
   // An offer can be waiting for a lender that has never acted: its account is created first, or nothing could be read.
   if (!(await s.orders!.exists())) await (s.hello ??= create(s));
-  const values = await s.orders!.reader.read(list.map((i) => ({ contract: i.contract, handle: i.handle as Hex })));
+  const values = await s.orders!.reader.read(list.map((i) => ({ contract: i.contract, handle: i.handle as Hex })), s.reader && s.address);
   list.forEach((i, n) => s.clear.set(i.handle, values[n]!));
 }
 const tries = new Map<string, number>();
@@ -796,9 +793,12 @@ function books(id: string | null) {
 
 // ---------------------------------------------------------------- writing
 
+/** Transactions leave one after the other. One line for each address that sends: an account that only signs and its purse are two sessions with one carrier: with a line each, they took the same number. */
+const lines = new Map<string, { last?: Promise<unknown>; sent?: { nonce: number; at: number } }>();
+const lineOf = (s: Session) => { const who = payer(s).toLowerCase(); return lines.get(who) ?? lines.set(who, {}).get(who)!; };
 function inLine<T>(s: Session, send: () => Promise<T>): Promise<T> {
-  const turn = (s.line ?? Promise.resolve()).then(send, send);
-  s.line = turn.catch(() => {});
+  const line = lineOf(s), turn = (line.last ?? Promise.resolve()).then(send, send);
+  line.last = turn.catch(() => {});
   return turn;
 }
 /** Sends with the next number of the account. Just after a transaction, a machine may not count it yet. A wallet counts by itself. */
@@ -807,10 +807,10 @@ async function submit(s: Session, send: (nonce: { nonce?: number; chainId?: numb
   return steady(async () => {
     const known = count ?? (await client.getTransactionCount({ address: payer(s), blockTag: "pending" }));
     count = undefined; // asked again if this one is refused
-    const nonce = s.sent && Date.now() - s.sent.at < 20_000 ? Math.max(known, s.sent.nonce + 1) : known;
+    const line = lineOf(s), nonce = line.sent && Date.now() - line.sent.at < 20_000 ? Math.max(known, line.sent.nonce + 1) : known;
     const at = await gasPrice(); // with the number and the price, viem has nothing left to ask
     const hash = await send({ nonce, chainId: chain.id, type: "eip1559", maxFeePerGas: (at * 12n) / 10n, maxPriorityFeePerGas: at });
-    s.sent = { nonce, at: Date.now() };
+    line.sent = { nonce, at: Date.now() };
     return hash;
   }, /insufficient funds|exceeds the balance|nonce too low|lower than the current nonce/i);
 }
@@ -1129,7 +1129,7 @@ async function certain() {
   await Promise.allSettled(parts.values());
   const all = Object.values(cast()), count = (address: Address, blockTag: "latest" | "pending") => client.getTransactionCount({ address, blockTag });
   for (let n = 0; n < 20 && (await Promise.all(all.map(async (s) => (await count(payer(s), "latest")) < (await count(payer(s), "pending"))))).some(Boolean); n++) await new Promise((r) => setTimeout(r, 1_000));
-  for (const s of all) s.sent = undefined;
+  for (const s of all) lineOf(s).sent = undefined;
   const vault = await read<Address>(factory.address, factoryAbi, "vaultOf", [cast().fund.address]);
   found = BigInt(vault) ? (await readVault(vault)).raw : null;
   if (found) { made.set(cast().fund.address, vault); if (!parts.has(`${cast().fund.address}vault`)) void part("vault", async () => vault); }
@@ -1508,7 +1508,7 @@ const api: any = {
    */
   /** What the guardian did alone on this chain, when prices fell. */
   watched: () => config.guardian ?? null,
-  canGuard: () => !!session?.orders && !api.isPostQuantum(),
+  canGuard: () => !!session?.orders && !session.reader && !api.isPostQuantum(),
   /** What this browser wrote about the guardian of a vault, if the chain still agrees. */
   async guardian(vault: string, sure = false) {
     const kept = readGuards()[`${account}/${vault}`.toLowerCase()] as { reader: Address; guard?: Address; until?: number } | undefined;
