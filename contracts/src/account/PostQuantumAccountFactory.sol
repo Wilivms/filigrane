@@ -16,17 +16,19 @@ contract PostQuantumAccountFactory {
     uint256 public immutable recoveryDelay;
     /// @notice The accounts that this factory created.
     mapping(address account => bool) public created;
-    /// @notice The account that a key took over by a recovery.
-    mapping(bytes32 keyHash => address) public recovered;
+    /// @dev The account that a key took over by a recovery. It may have gone to another key since.
+    mapping(bytes32 keyHash => address) private _recovered;
 
     constructor(uint256 recoveryDelay_) {
         recoveryDelay = recoveryDelay_;
     }
 
-    /// @notice The account of the key with this hash: the one it took over, or the one whose address follows from it.
-    function accountOf(bytes32 keyHash) public view returns (address account) {
-        account = recovered[keyHash];
-        if (account == address(0)) account = _own(keyHash);
+    /// @notice The account of the key with this hash: the one it took over, while it obeys this key, or the one whose
+    ///         address follows from it.
+    function accountOf(bytes32 keyHash) public view returns (address) {
+        address taken = _recovered[keyHash];
+        bool still = taken != address(0) && PostQuantumAccount(payable(taken)).keyHash() == keyHash;
+        return still ? taken : _own(keyHash);
     }
 
     /// @notice Creates the account if needed, then carries out one signed order. Anyone may call it.
@@ -62,13 +64,16 @@ contract PostQuantumAccountFactory {
 
     /// @notice Finishes a recovery that waited long enough, and lets `accountOf` find the account from its new key. Anyone
     ///         may call it, also after someone finished the recovery directly.
-    /// @dev Only accounts of this factory, whose code is known: the new key signed for this one.
+    /// @dev Only accounts of this factory, whose code is known: the new key signed for this one. Anyone calls this, for any
+    ///      account, so it must not choose between two: the address of a key itself is never written down, and a key that
+    ///      took over several accounts finds the first one for as long as it holds it.
     function finishRecovery(address account) external {
         require(created[account], UnknownAccount());
         PostQuantumAccount its = PostQuantumAccount(payable(account));
         (, uint256 readyAt) = its.pending();
         if (readyAt != 0) its.finishRecovery();
-        recovered[its.keyHash()] = account;
+        bytes32 keyHash = its.keyHash();
+        if (accountOf(keyHash) == _own(keyHash) && account != _own(keyHash)) _recovered[keyHash] = account;
     }
 
     function _own(bytes32 keyHash) private view returns (address) {

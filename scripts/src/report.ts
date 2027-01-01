@@ -234,7 +234,7 @@ It opened connections to ${Object.keys(guardian.sockets).map((h) => `\`${h}\` ($
 
 ## Wallets
 
-A page cannot route what a wallet extension does. We watched MetaMask 13.61.1 on 31 December 2026, in a new Chrome with a public test phrase:
+A page cannot route what a wallet extension does. We watched MetaMask 13.61.1 on 31 December 2026, in a new Chrome with a public test phrase. It connected to a copy of the site on this computer and showed one of our orders, with test values. Nobody signed it, and no loan was made with MetaMask:
 
 - After the creation of a wallet, it contacts about 38 servers by itself, among them its own (\`cx.metamask.io\`), Infura, Segment and Sentry.
 - When a site connects, it sends the name of that site to \`dapp-scanning.api.cx.metamask.io\`.

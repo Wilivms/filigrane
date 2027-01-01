@@ -108,6 +108,8 @@ Attacks on the recovery of a post-quantum account, in [Recovery.t.sol](contracts
 | It acts for the account | It can sign one thing: the name of a new key | `test_a_recovery_key_can_only_ask` |
 | A request is sent again, kept for later, or used on another account or chain | Number, deadline, chain and account are signed | `test_a_replay_is_refused`, `test_a_request_kept_for_later_dies_with_the_choice`, `test_an_expired_request_is_refused`, `test_a_request_for_another_account_or_chain_is_refused` |
 | Someone puts the key of a victim in charge of an account | The new key signs too | `test_the_new_key_must_agree` |
+| A stranger names the other account of a key, so that the page no longer finds the one it took over | That account comes first for as long as the key holds it, whoever asks | `test_attack_a_stranger_cannot_hide_a_recovered_account` |
+| A key that took over two accounts, or was itself replaced, finds the wrong one | The first one it took over and still holds, else its own address | `test_a_key_that_took_over_two_accounts_always_finds_the_same`, `test_a_key_that_was_replaced_finds_its_own_address_again` |
 | A recovery key that does not work is found out on the day it is needed | It signs its own name when it is chosen | `test_a_recovery_key_that_does_not_work_is_not_taken` |
 | A carrier makes an order of the owner fail to keep the request alive | A failed order cancels nothing, and the owner sends another | `test_an_order_that_fails_cancels_nothing` |
 | The new key had an address of its own, with money in it | That address can still be opened | `test_the_own_account_of_a_new_key_can_still_be_opened` |
@@ -205,7 +207,7 @@ What stays visible:
 
 - They are made for the test network. Both keys are derived from a secret of the passkey (WebAuthn PRF), kept in the memory of the page while it is open, and never stored or sent. A malicious script in the page could read them.
 - **Accounts without a passkey** (Play the story, Start now) come from a random secret that the browser keeps for that tab only, so that a reload does not lose the vault. Signing out deletes it, and so does closing the tab ([story.mjs](app/test/story.mjs)). Whoever can read the storage of the tab can use these accounts.
-- A passkey belongs to one site address. On another domain, the same passkey gives nothing, and losing it loses the accounts.
+- A passkey belongs to one site address. On another domain, the same passkey gives nothing. Losing it loses its accounts, except a post-quantum account whose recovery key was saved.
 - Anyone, a robot too, can wake the demo. It holds no right, and the server opens no new vote or sale once the demo has spent its limit of the day ([test](scripts/src/test-sleep.ts)). A robot can therefore make the demo rest until midnight UTC, no more.
 - The route that gives test gas holds its own test key. The proof of work slows down someone who wants to empty it, and does not stop them. The server refills it, with a daily limit. Beyond it, passkey accounts wait for the next day, and the rest of the demo goes on.
 - The three test lenders of a practice vote are played by the page, with keys from the same passkey. They only show how a vote works: a real vote needs independent lenders.
@@ -221,6 +223,7 @@ What stays visible:
 - Everyone sees which ordinary account carried an order and paid its gas. Each account has its own, made from a random secret of the browser, so two accounts opened in one browser do not show that they belong together ([test](app/test/device.test.ts)). Until 1 January 2027 they shared one: accounts used before that date in the same browser are linked for good.
 - After signing out, the browser forgets the addresses and the amounts of the account. It keeps the secret of these carriers, because they still play the test lenders of a demo, and the public addresses of the guardians, without which an access could no longer be ended from the page. Whoever can read the files of the browser can then tell which accounts were used in it.
 - A wallet can contact its own servers when it opens or shows a signature. Observed with MetaMask 13.61.1 on 31 December 2026: when a site connects, it sends the name of the site to `dapp-scanning.api.cx.metamask.io`, and when a signature is asked, it sends the address of the contract in the message, here **the address of the account**, to `security-alerts.api.cx.metamask.io`. So the maker of the wallet can link an internet address to that account. A passkey has no such third party.
+- **What was done with the real MetaMask, and what was not.** Done: the extension 13.61.1 in a new Chrome without a window, with a public test phrase, on a copy of the site served by this computer. A script asked for a connection and it was accepted. Then it asked for the signature of one of our orders, with test values: MetaMask showed it, and nobody signed. Not done: signing in with the button of the page, signing an order, creating an account, lending, or reading an amount with MetaMask. In the tests of the page, the wallet is a small program that plays its part ([accounts.mjs](app/test/accounts.mjs)).
 
 ### Post-quantum accounts
 
@@ -238,7 +241,7 @@ An optional contract account ([source](contracts/src/account/PostQuantumAccount.
 
 **Limits:**
 
-- Without a recovery key, a lost key is a lost account. The page makes one in a file, and says so until it is saved.
+- A lost key can be replaced with the recovery key, which the page saves in a file. Without that file, a lost key is a lost account, and the page says so until it is saved.
 - **What the recovery key is for: a loss.** It can only ask that a new key take the account, and it waits seven days (five minutes on the demo). Any order of the present key cancels the request.
 - **It does not save a stolen account.** A thief of the main key has every power at once, and can also cancel a recovery. A thief of the recovery key gets the account only if its owner does nothing for the whole delay: a request is public, and the page shows it to an owner who opens it.
 - That an account chose a recovery key, and that a recovery is waiting, are public.

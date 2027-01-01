@@ -143,6 +143,8 @@ const rescue = (width, height) => async ({ run, until, check, cdp, sleep }) => {
   await click("[data-a=leave]");
   const after = await fresh();
   await check("the new accounts are others", after !== lost);
+  await run("Model.play('fund')");
+  await check("and one is used before the recovery", (await run("Model.open(true,()=>{})")) === 1);
   await account();
   await shown("Recover lost accounts");
   await give("{}");
@@ -165,6 +167,12 @@ const rescue = (width, height) => async ({ run, until, check, cdp, sleep }) => {
   await run("location.reload()");
   await sleep(1500);
   await check("after a reload too", until(`window.Model?.isPostQuantum?.()&&JSON.stringify(Model.ME)===${JSON.stringify(lost)}`, 90));
+  // A stranger names the address that the new key had before. Then a browser that remembers nothing signs in.
+  await ask("eth_sendTransaction", [{ from: (await ask("eth_accounts"))[9], to: (await run("fetch('deployment.json').then(r=>r.json())")).accounts.factory, data: "0xc53d8124" + JSON.parse(after).fund.slice(2).toLowerCase().padStart(64, "0"), gas: "0x7a120" }]);
+  await sleep(1000);
+  await run("localStorage.clear();location.reload()");
+  await sleep(1500);
+  await check("and whatever a stranger asks of the factory", until(`window.Model?.isPostQuantum?.()&&JSON.stringify(Model.ME)===${JSON.stringify(lost)}`, 90));
   // A thief who found the file asks for the accounts. Their owner opens the window.
   await run("Model.leave()");
   await fresh();

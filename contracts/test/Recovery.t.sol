@@ -200,6 +200,115 @@ contract RecoveryTest is Test, PostQuantum {
         assertEq(accounts.accountOf(hash), address(account)); // the key still opens the account it took over
     }
 
+    /// @dev The first order of the account whose address follows from `by`, even if `by` took over another one.
+    function _openOwn(bytes memory by) private returns (PostQuantumAccount own) {
+        bytes32 hash = keccak256(by);
+        own = PostQuantumAccount(payable(_own(by)));
+        vm.etch(address(own), address(new PostQuantumAccount(hash, RECOVERY_DELAY)).code); // to ask it for the hash
+        Order memory hello = Order(address(own), 0, 30_000, 0, block.timestamp, "");
+        bytes memory signature = _sign(by, own.hashOrder(hello));
+        vm.etch(address(own), "");
+        assertEq(accounts.createOwnAndExecute(hello, by, signature), address(own));
+    }
+
+    function _code(bytes32 hash) private pure returns (bytes memory) {
+        return abi.encodePacked(type(PostQuantumAccount).creationCode, abi.encode(hash, RECOVERY_DELAY));
+    }
+
+    function _takeOver(bytes memory by) private {
+        _start(RECOVERY, by);
+        skip(RECOVERY_DELAY);
+        accounts.finishRecovery(address(account));
+    }
+
+    /// A key that took over an account, and opened its own address too. Nobody else decides which one it finds.
+    function test_attack_a_stranger_cannot_hide_a_recovered_account() public {
+        bytes32 hash = keccak256(newKey);
+        _choose(RECOVERY);
+        _takeOver(newKey);
+        PostQuantumAccount own = _openOwn(newKey);
+        vm.prank(CARRIER);
+        accounts.finishRecovery(address(own));
+        assertEq(accounts.accountOf(hash), address(account));
+        Order memory order = _order(account, address(counter), abi.encodeCall(counter.hit, ()));
+        assertEq(accounts.createAndExecute(order, newKey, _sign(newKey, account.hashOrder(order))), address(account));
+    }
+
+    /// The same, when the address of the new key was opened before the recovery.
+    function test_a_key_that_had_an_account_finds_the_one_it_took_over() public {
+        PostQuantumAccount own = _openOwn(newKey);
+        _choose(RECOVERY);
+        _takeOver(newKey);
+        for (uint256 i; i < 2; i++) {
+            accounts.finishRecovery(i == 0 ? address(own) : address(account));
+            assertEq(accounts.accountOf(keccak256(newKey)), address(account));
+        }
+    }
+
+    /// One key takes over two accounts: it finds the first one, whatever a stranger calls. The other one still obeys it.
+    function test_a_key_that_took_over_two_accounts_always_finds_the_same() public {
+        bytes32 hash = keccak256(newKey);
+        bytes memory other = _publicKey(address(0xB0B));
+        PostQuantumAccount first_ = account;
+        _choose(RECOVERY);
+        _takeOver(newKey);
+        PostQuantumAccount second = _openOwn(other);
+        (account, key) = (second, other);
+        _choose(RECOVERY);
+        _takeOver(newKey);
+        assertEq(second.keyHash(), hash);
+        for (uint256 i; i < 4; i++) {
+            vm.prank(CARRIER);
+            accounts.finishRecovery(i % 2 == 0 ? address(second) : address(first_));
+            assertEq(accounts.accountOf(hash), address(first_));
+        }
+        _hit(newKey); // `account` is the second one
+        assertEq(counter.calls(), 1);
+        // The first one goes to another key: now the key finds the second one.
+        account = first_;
+        _takeOver(_publicKey(address(0xA11CE3)));
+        accounts.finishRecovery(address(second));
+        assertEq(accounts.accountOf(hash), address(second));
+    }
+
+    /// Two recoveries in a row: the key in the middle obeys nobody any more, and no longer finds the account.
+    function test_a_key_that_was_replaced_finds_its_own_address_again() public {
+        _choose(RECOVERY);
+        _takeOver(newKey);
+        bytes memory third = _publicKey(address(0xA11CE3));
+        _takeOver(third);
+        assertEq(accounts.accountOf(keccak256(third)), address(account));
+        PostQuantumAccount own = _openOwn(newKey);
+        assertEq(accounts.accountOf(keccak256(newKey)), address(own));
+        // Back to the key in the middle: it finds the account again, and not its own address.
+        _takeOver(newKey);
+        accounts.finishRecovery(address(own));
+        assertEq(accounts.accountOf(keccak256(newKey)), address(account));
+        assertEq(accounts.accountOf(keccak256(third)), _own(third));
+    }
+
+    /// The first key of an account took over another one, then comes back to the first.
+    function test_back_to_the_first_key_with_another_account() public {
+        bytes memory other = _publicKey(address(0xB0B));
+        PostQuantumAccount mine = account;
+        _choose(RECOVERY);
+        PostQuantumAccount taken = _openOwn(other);
+        bytes memory firstKey = key;
+        (account, key) = (taken, other);
+        _choose(RECOVERY);
+        _takeOver(firstKey);
+        account = mine;
+        _takeOver(newKey);
+        _takeOver(firstKey);
+        assertEq(mine.keyHash(), first);
+        assertEq(accounts.accountOf(first), address(taken));
+        assertEq(accounts.accountOf(keccak256(newKey)), _own(newKey));
+    }
+
+    function _own(bytes memory by) private view returns (address) {
+        return vm.computeCreate2Address(0, keccak256(_code(keccak256(by))), address(accounts));
+    }
+
     function test_the_factory_learns_it_later() public {
         _choose(RECOVERY);
         _start(RECOVERY, newKey);

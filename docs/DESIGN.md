@@ -162,7 +162,7 @@ The public sees who took part and when, the due date, and that a decision was ma
 | A passkey used without a finger or a code | the flag of the user check is required |
 | A second valid form of the same signature | the number is used, nothing to replay |
 | A chain without the verifier | the library then checks in Solidity: same answer for an order, perhaps too slow for the gas that Zama gives to a reading |
-| The wallet company sees the order | **Limit:** a wallet can contact its own servers when it opens or shows a signature. What MetaMask does will be measured and written in PRIVATE-CONNECTION.md |
+| The wallet company sees the order | **Limit:** a wallet can contact its own servers when it opens or shows a signature. What MetaMask sends: [ROUTING-REPORT.md](ROUTING-REPORT.md#wallets) |
 
 ## 7. Guardian
 
@@ -198,7 +198,7 @@ The public sees who took part and when, the due date, and that a decision was ma
 - **Why a power so small.** A second key with full power is a second door. This one opens only if nobody is home for a week.
 - **Why any order cancels.** An owner who still has the key does not need to learn a special gesture: using the account is enough.
 - **The new key keeps the address**, so the loans, the seats and the rights to read stay where they are. Amounts already readable by the account are read with the new key.
-- **The factory remembers** which account a key took over, so that the page finds it from the key alone. The address that this key would have had by itself can still be opened (`createOwnAndExecute`).
+- **The factory remembers** which account a key took over, so that the page finds it from the key alone, for as long as the key still holds that account. The address that this key would have had by itself can still be opened (`createOwnAndExecute`), and naming it changes nothing: the account that was taken over comes first. A key that took over two accounts finds the first one.
 
 Measured with the verifiers of BSC testnet, by calls that change nothing: 168,581 gas to choose the key, 91,754 to ask, 28,419 to finish, without the price of the bytes.
 
