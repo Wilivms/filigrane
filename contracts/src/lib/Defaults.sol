@@ -82,6 +82,7 @@ library Defaults {
         Position storage p = s.positions[rank][msg.sender];
         require(p.admitted, IVaultErrors.NotLender());
         require(Book.pastDue(p), IVaultErrors.NotDue());
+        require(!_blocked(s, msg.sender), IVaultErrors.Blocked());
         uint256 from = overdueFrom(s, rank, msg.sender);
         require(block.timestamp >= from, IVaultErrors.TooEarly(from));
         // Without its price, collateral counts for nothing and everything would be sold. So wait for the feed, for a time.
@@ -91,6 +92,14 @@ library Defaults {
         s.confirmingRank = rank;
         ebool unpaid = FHE.gt(p.claim, 0);
         _freeze(s, unpaid, FHE.and(unpaid, Lots.assess(s, p)));
+    }
+
+    /// @dev Zama's wrapper can refuse an address. The borrower can then not repay it, however much it wants to. Called by hand:
+    ///      a token without this function blocks nobody.
+    function _blocked(VaultState storage s, address lender) private view returns (bool) {
+        (bool ok, bytes memory out) =
+            address(s.cash).staticcall(abi.encodeWithSignature("isBlocked(address)", lender));
+        return ok && out.length == 32 && uint256(bytes32(out)) == 1;
     }
 
     /// @notice Earliest date at which this lender can ask for the verdict on its late claim. 0 if it has no loan.

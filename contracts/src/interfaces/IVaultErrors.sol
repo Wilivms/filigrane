@@ -41,4 +41,6 @@ interface IVaultErrors {
     error NoOffer();
     error TenderInProgress();
     error NoTender();
+    /// @dev The cash token refuses every payment to this lender.
+    error Blocked();
 }
