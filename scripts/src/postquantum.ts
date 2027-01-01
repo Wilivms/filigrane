@@ -1,6 +1,7 @@
 /**
  * One vault whose fund and first lender are post-quantum accounts, with an ordinary lender beside them. Every order is
- * signed with ML-DSA-65 and checked by the chain, and every amount is decrypted with a permit signed with ML-DSA-65.
+ * signed with ML-DSA-65 and checked by the chain, and every amount is decrypted with a permit signed with ML-DSA-65. Then the
+ * recovery key of the lender is stolen, then its main key is lost.
  *
  *   npm run postquantum               on BSC testnet, with the real verifier
  *   CHAIN_ID=31337 npm run postquantum   on a local node, with a stand-in that proves nothing about signatures
@@ -15,6 +16,8 @@ import { path } from "./paths.js";
 import { accounts, PostQuantumActor, pq, signing } from "./pq-actor.js";
 import { seedOf } from "./pq-seed.js";
 import * as supply from "./supply.js";
+
+const recovery = await import("../../app/src/recovery.js");
 
 const factory = deployment.factories.demo;
 const factoryAbi = abi("FiligraneFactory");
@@ -40,19 +43,22 @@ async function note(step: string, by: string, hash: Hex, result?: string) {
 const secretOf = (index: number) => seedOf(process.env.TESTNET_MNEMONIC!, index);
 
 // A recording only proves something about the code that is really there.
+// The places of the values fixed at deployment are empty in the source.
 const { deployedBytecode } = JSON.parse(readFileSync(path("contracts/out/PostQuantumAccountFactory.sol/PostQuantumAccountFactory.json"), "utf8"));
-assert.equal(await client.getCode({ address: accounts.factory }), deployedBytecode.object, "the factory on this chain is not the one of this source: run npm run accounts");
+const there = hexToBytes((await client.getCode({ address: accounts.factory })) ?? "0x");
+for (const { start, length } of (Object.values(deployedBytecode.immutableReferences ?? {}) as { start: number; length: number }[][]).flat()) there.fill(0, start, start + length);
+assert.equal(toHex(there), deployedBytecode.object, "the factory on this chain is not the one of this source: run npm run accounts");
 
 /** Two unused seats in a row. A fund has one vault for life, so each run takes new accounts. */
 async function seats() {
   for (let i = 5_000; ; i += 2) {
     const fund = await PostQuantumActor.open("post-quantum fund", new Actor("carrier of the fund", i), secretOf(i));
     if (await client.getCode({ address: fund.address })) continue;
-    return { fund, lender: await PostQuantumActor.open("post-quantum lender", new Actor("carrier of the lender", i + 1), secretOf(i + 1)) };
+    return { fund, seat: i + 1, lender: await PostQuantumActor.open("post-quantum lender", new Actor("carrier of the lender", i + 1), secretOf(i + 1)) };
   }
 }
 
-const { fund, lender } = await seats();
+const { fund, lender, seat } = await seats();
 const ordinary = new Actor("ordinary lender", 2);
 console.log("fund", fund.address, "lender", lender.address);
 Object.assign(record, { fund: fund.address, lender: lender.address, ordinaryLender: ordinary.address });
@@ -153,6 +159,45 @@ assert.equal((await fund.bring("setOperator", early)).transactionHash, stranger.
 assert.equal(await client.readContract({ address: fund.address, abi: pq.KIND.abi, functionName: "nonce" }), before + 1n, "carried out once");
 await note("let the vault move the cash, brought by a stranger", fund.name, stranger.transactionHash);
 await operate(fund, "repay the ordinary lender", "repay", [0, ordinary.address], interest(small), DONE);
+
+// ---------------------------------------------------------------- the lender loses its key, or has it stolen
+
+/** The recovery key is of another family, SLH-DSA-SHA2-128s, checked by another verifier of the chain. */
+const kindAbi = pq.KIND.abi, home = lender.address, stolen = lender.account.key;
+const spare = recovery.recoveryKey(keccak256(stringToHex(`filigrane recovery ${secretOf(seat)}`)), home, local);
+await note("choose a recovery key", lender.name, (await lender.send(home, kindAbi, "setRecoveryKey", [spare.publicKey, spare.sign(recovery.choiceOf(pq.KIND, chainId, home, spare.publicKey))])).transactionHash);
+const ofAccount = <T>(functionName: string) => client.readContract({ address: home, abi: kindAbi, functionName }) as Promise<T>;
+/** Asks that the key of `to` take the account. The one who brings it has no power over it. */
+async function request(step: string, to: typeof stolen, by = spare) {
+  const message = recovery.replacementOf(pq.KIND, chainId, home, to.keyHash, await ofAccount<bigint>("recoveryNumber"), BigInt((await now()) + 600));
+  const args = [(message as unknown as { message: { deadline: bigint } }).message.deadline, to.publicKey, await to.sign(message), by.sign(message)];
+  if (by !== spare) return reason(home, kindAbi, "startRecovery", args);
+  await note(step, operator.name, (await operator.send(home, kindAbi, "startRecovery", args)).transactionHash);
+  return "sent";
+}
+const pending = async () => (await ofAccount<[Hex, bigint]>("pending"))[1];
+
+const thief = pq.keyFrom(secretOf(seat + 50_000), local), fresh = pq.keyFrom(secretOf(seat + 60_000), local);
+assert.equal(await request("", fresh, recovery.recoveryKey(keccak256("0x01"), home, local)), wrongSignature, "another recovery key is refused");
+await request("a thief of the recovery key asks for the account", thief);
+assert(await pending());
+await note("any order of the owner cancels it", lender.name, (await lender.send(cash, supply.assetAbi, "setOperator", [vault, due])).transactionHash);
+assert.equal(await pending(), 0n, "the request of the thief is dead");
+
+await request("the owner has lost its key, and asks for a new one", fresh);
+const readyAt = Number(await pending());
+assert.notEqual(await reason(accounts.factory, pq.KIND.factoryAbi, "finishRecovery", [home]), "accepted", "not before the delay");
+if (local) await client.request({ method: "evm_setNextBlockTimestamp", params: [`0x${readyAt.toString(16)}`] } as never).then(() => client.request({ method: "evm_mine" } as never));
+while ((await now()) < readyAt) await new Promise((r) => setTimeout(r, 2_000));
+await note("the new key takes its place", operator.name, (await operator.send(accounts.factory, pq.KIND.factoryAbi, "finishRecovery", [home])).transactionHash);
+
+const old = await lender.order(cash, supply.assetAbi, "setOperator", [vault, 0]);
+assert.equal(await ask(old, stolen.publicKey, await stolen.sign(signing.orderOf(pq.KIND, chainId, home, old))), wrongSignature, "the lost key gives no order any more");
+const back = await PostQuantumActor.open("the same lender, with its new key", lender.carrier, secretOf(seat + 60_000));
+assert.equal(back.address, home, "the new key finds the account, with its loan");
+assert.equal((await back.read(vault, await claimOf(home)))[0], interest(loan), "and reads it");
+await assert.rejects(lender.read(vault, await claimOf(home)), "the lost key reads nothing any more");
+await note("an order of the new key", back.name, (await back.send(cash, supply.assetAbi, "setOperator", [vault, due])).transactionHash);
 save();
 console.log(`\nEvery check passed: ${log.length} transactions.`);
 process.exit(0);

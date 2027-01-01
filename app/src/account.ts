@@ -195,8 +195,12 @@ export class Reader {
       for (const some of [items.filter((i) => first.has(i.contract)), items.filter((i) => !first.has(i.contract))]) (await this.read(some, owner)).forEach((v, n) => values.set(some[n]!.handle, v));
       return items.map((i) => values.get(i.handle)!);
     }
-    const { transportKeyPair, signedPermit } = await this.permit(contracts);
-    if (this.network.zama.id === 31337) return Promise.all(items.map((i) => this.readLocally(i.contract, i.handle, owner)));
+    const { transportKeyPair, signedPermit, request, signature } = await this.permit(contracts);
+    // Zama's nodes ask the account again at each reading, so that a key that was replaced reads nothing more. So does a local node.
+    if (this.network.zama.id === 31337) {
+      await this.accepted(request, signature);
+      return Promise.all(items.map((i) => this.readLocally(i.contract, i.handle, owner)));
+    }
     const pairs = items.map((i) => ({ encryptedValue: i.handle, contractAddress: i.contract, ...(owner && { ownerAddress: owner }) }));
     const clear = await decryptValuesFromPairs(this.zama, { pairs, transportKeyPair, signedPermit }).catch((error) => {
       // Zama may have changed its keys since. A person is not asked to sign again for a server that does not answer once.
@@ -245,10 +249,14 @@ export class Reader {
     const request = hashTypedData(typed);
     const struct = hashStruct({ data: typed.message, types: requestTypes, primaryType: "UserDecryptRequestVerification" });
     const signature = concat([struct, this.key.publicKey, await this.key.sign(this.key.readable ? (typed as Typed) : permissionOf(this.kind, zama.id, this.account, request))]);
-    const { data: answer } = await client.call({ to: this.account, data: encodeFunctionData({ abi: this.kind.abi, functionName: "isValidSignature", args: [request, signature] }), gas: CHECK_GAS });
-    if (!answer?.startsWith("0x1626ba7e")) throw new Error("the account refuses its own read permission");
+    await this.accepted(request, signature);
     const signedPermit = await parseSignedDecryptionPermit(this.zama, { serializedPermit: { version: 2, eip712, signature, signerAddress: this.account }, transportKeyPair });
-    return { transportKeyPair, signedPermit };
+    return { transportKeyPair, signedPermit, request, signature };
+  }
+
+  private async accepted(request: Hex, signature: Hex) {
+    const { data: answer } = await this.network.client.call({ to: this.account, data: encodeFunctionData({ abi: this.kind.abi, functionName: "isValidSignature", args: [request, signature] }), gas: CHECK_GAS });
+    if (!answer?.startsWith("0x1626ba7e")) throw new Error("the account refuses its own read permission");
   }
 }
 type Permit = Awaited<ReturnType<Reader["sign"]>>;
