@@ -903,14 +903,16 @@ async function mintCash(units: bigint, step: Step) {
   step("Getting test dollars");
   const by = purse(session!), to = account!;
   if (local) return void (await transact(factory.cash, assetAbi, "mint", [to, units], by));
-  const underlying = await read<Address>(factory.cash, wrapperAbi, "underlying");
-  if (units <= MINT_MAX) await transact(underlying, erc20Abi, "mint", [by.address, units], by, { quick: true });
-  else { // several mints in one transaction
-    const callData = encodeFunctionData({ abi: erc20Abi, functionName: "mint", args: [by.address, MINT_MAX] });
-    await transact(chain.contracts!.multicall3!.address, multicall3Abi, "aggregate3", [Array.from({ length: Number(units / MINT_MAX) }, () => ({ target: underlying, allowFailure: false, callData }))], by, { quick: true });
-  }
-  await transact(underlying, erc20Abi, "approve", [factory.cash, units], by, { quick: true });
-  await transact(factory.cash, wrapperAbi, "wrap", [to, units], by);
+  await wrapFor([to], units, by);
+}
+/** Creates test dollars and wraps the same round sum for each address, in one transaction instead of three. They pass through Multicall3 and leave it in the same call. */
+async function wrapFor(people: Address[], each: bigint, by = session!) {
+  const underlying = await read<Address>(factory.cash, wrapperAbi, "underlying"), through = chain.contracts!.multicall3!.address, total = each * BigInt(people.length);
+  const calls: { target: Address; allowFailure: boolean; callData: Hex }[] = [], call = (target: Address, abi: Abi, functionName: string, args: unknown[]) => void calls.push({ target, allowFailure: false, callData: encodeFunctionData({ abi, functionName, args } as never) });
+  for (let left = total; left > 0n; left -= MINT_MAX) call(underlying, erc20Abi as unknown as Abi, "mint", [through, left < MINT_MAX ? left : MINT_MAX]);
+  call(underlying, erc20Abi as unknown as Abi, "approve", [factory.cash, total]);
+  for (const to of people) call(factory.cash, wrapperAbi, "wrap", [to, each]);
+  await transact(through, multicall3Abi as unknown as Abi, "aggregate3", [calls], by);
 }
 
 const cashUnits = (thousands: number) => BigInt(Math.round(thousands * K * CASH));
@@ -1028,10 +1030,7 @@ async function supply(list: Session[]) {
     return;
   }
   if (poor.length) {
-    const underlying = await read<Address>(factory.cash, wrapperAbi, "underlying"), total = HELPER_CASH * BigInt(poor.length);
-    await transact(underlying, erc20Abi, "mint", [session!.address, total], undefined, { quick: true });
-    await transact(underlying, erc20Abi, "approve", [factory.cash, total], undefined, { quick: true });
-    await Promise.all([...poor.map((h) => transact(factory.cash, wrapperAbi, "wrap", [h.address, HELPER_CASH])), ...list.map((h) => share(h, LEND_GAS))]);
+    await Promise.all([wrapFor(poor.map((h) => h.address), HELPER_CASH), ...list.map((h) => share(h, LEND_GAS))]);
   } else await Promise.all(list.map((h) => share(h, LEND_GAS)));
 }
 /** The fund in use sends an offer at 2% to a lender played by the page, which answers with this amount. An offer still open is used again. */
