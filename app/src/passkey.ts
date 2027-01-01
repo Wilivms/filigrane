@@ -41,17 +41,21 @@ export async function newAccounts() { supported(); return derive(new Uint8Array(
 /** Asks for a passkey, of any kind. Only `accountsOf` knows if it holds the accounts of this file. */
 export async function signIn() { supported(); return sign().catch(closed) as Promise<PublicKeyCredential>; }
 export const accountsOf = (got: PublicKeyCredential) => derive(new Uint8Array(secretIn(got)));
-/** The ordinary accounts of this device: they carry the orders of an account that only signs, pay its gas, and play test lenders. They hold nothing else. */
+/**
+ * The ordinary accounts of this browser: they carry the orders of an account that only signs, pay its gas, and play test lenders. They
+ * hold nothing else. Everyone sees who carries an order: each account has carriers of its own (`account` is the hash of its first key), or
+ * two accounts opened in one browser would show that they belong together.
+ */
 const DEVICE = "filigrane.device";
 let device: Uint8Array | null = null;
-export function deviceAccounts() {
+export function deviceAccounts(account: Hex) {
   if (!device) {
     let kept: string | null = null;
     try { kept = localStorage.getItem(DEVICE); } catch { /* storage is off: they last until the page closes */ }
     device = /^0x[0-9a-f]{64}$/.test(kept ?? "") ? hexToBytes(kept as Hex) : bytes(32);
     try { localStorage.setItem(DEVICE, toHex(device)); } catch { /* same */ }
   }
-  return derive(device);
+  return derive(hexToBytes(keccak256(concat([toHex(device), account]))));
 }
 const GUEST = "filigrane.guest";
 export function guestAccounts() {

@@ -33,8 +33,11 @@ const MOST = 20;
 /** Blocks of history asked at most: public nodes of BSC keep and serve about 10,000, a little more than an hour. */
 const LOGS = 9_000, ROUND = 500;
 
-/** The price a guardian offers: what the node advises, but never under what every validator takes. Its orders leave when time counts. */
-export const fair = (advised: bigint, lowest: bigint) => (advised > lowest ? advised : lowest);
+/**
+ * The price a guardian offers: what the node advises, but never under what every validator takes, because its orders leave when time
+ * counts, and never over fifty times that, because a node can lie and the gas comes from the account of the guardian.
+ */
+export const fair = (advised: bigint, lowest: bigint) => (advised < lowest ? lowest : lowest && advised > 50n * lowest ? 50n * lowest : advised);
 export interface Place {
   /** The lowest price of gas that every validator takes. On BSC testnet 2 of 10 take less than 0.1 gwei (1 January 2027), and the public node advises 0.06. */
   lowest: bigint;

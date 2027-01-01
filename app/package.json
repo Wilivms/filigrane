@@ -19,6 +19,7 @@
     "test:uses": "node test/routes.mjs http://localhost:8123 direct uses /dev/null 4",
     "test:accounts": "node test/accounts.mjs",
     "test:tender": "node test/tender.mjs",
+    "test:apart": "node test/apart.mjs",
     "test:leaks": "node test/leaks.mjs",
     "test:cut": "node test/cut.mjs",
     "test:blocked": "node test/blocked.mjs",

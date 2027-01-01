@@ -18,7 +18,8 @@ const store = (area: "localStorage" | "sessionStorage", key: string, value: stri
 export interface Flow { host: string; route: "nym" | "direct" | "here"; count: number; failed: number; ms: number[] }
 type State = "off" | "connecting" | "ready" | "failed";
 export const net = {
-  on: stored("localStorage", PRIVATE_KEY) === "1",
+  /** The choice of this tab, or the last one made for the whole browser. */
+  on: (stored("sessionStorage", PRIVATE_KEY) ?? stored("localStorage", PRIVATE_KEY)) === "1",
   state: "off" as State,
   error: "",
   flows: new Map<string, Flow>(),
@@ -27,9 +28,13 @@ export const net = {
   onchange: null as (() => void) | null,
   /** Tunnels this page tried to open. */
   get tried() { return tunnels.tried; },
-  /** The choice applies to the whole life of a page, so that no request can slip out in between. */
-  toggle(on: boolean) { store("localStorage", PRIVATE_KEY, on ? "1" : null); location.reload(); },
+  /**
+   * The choice applies to the whole life of a page, so that no request can slip out in between. `here`: for this tab only. The
+   * other tabs keep what they have in any case: one that is private stays private when it is loaded again.
+   */
+  toggle(on: boolean, here = false) { if (!here) store("localStorage", PRIVATE_KEY, on ? "1" : null); store("sessionStorage", PRIVATE_KEY, on ? "1" : "0"); location.reload(); },
 };
+if (net.on) store("sessionStorage", PRIVATE_KEY, "1");
 const say = (state: State, error = "") => { net.state = state; net.error = error; net.onchange?.(); };
 
 /** The servers of this page, the most needed first. chain.ts names them before the first request, with a question that says nothing about the visitor. */
@@ -101,8 +106,9 @@ async function dig(late: () => boolean): Promise<Tunnel> {
 void tidy().catch(() => {});
 const tunnels = new Tunnels(dig, (state, why) => say(state, why));
 export const open = () => tunnels.get();
-/** Another account: its requests leave by another exit, so that a server cannot link the two by the address they come from. */
-export const renew = () => { if (net.on && servers.length) tunnels.leave(); };
+/** The account signs out: nothing leaves any more, until the page is loaded again and opens another tunnel. So a server cannot link two accounts by the address they come from. */
+let closed = false;
+export const close = () => { closed = true; };
 /** What tells that the tunnel in use died without a word, for example while the computer slept. */
 const beats = new WeakMap<Tunnel, ReturnType<typeof pulse>>();
 function heard(tunnel: Tunnel, answered: boolean) {
@@ -152,7 +158,11 @@ async function through(input: RequestInfo | URL, init?: RequestInit): Promise<Re
   const url = new URL(input instanceof Request ? input.url : String(input), location.href);
   if (!/^https?:$/.test(url.protocol)) return native(input, init);
   const ours = url.origin === location.origin;
-  if (ours && !url.pathname.startsWith("/api/")) return native(input, init);
+  if (closed) throw new Error("This account signed out.");
+  if (ours && !url.pathname.startsWith("/api/")) {
+    if (net.on && ((init?.method ?? "GET") !== "GET" || url.search)) throw new Error("With the private connection, the host of this site only gives its files.");
+    return native(input, init);
+  }
   // The page and the node are on this very computer: there is no server to hide from, and the mixnet could not reach them.
   const local = [url, location].every((x) => /^(localhost|127\.0\.0\.1)$/.test(x.hostname)) && !ours;
   if (!net.on || local) return count(url.host, net.on ? "here" : "direct", () => native(input, init), init);
@@ -199,6 +209,7 @@ export function encryptWorker(): Worker {
 async function keepSite() {
   if (!("serviceWorker" in navigator)) return;
   if (net.on) return void (await navigator.serviceWorker.register("sw.js", { updateViaCache: "all" }));
+  if (stored("localStorage", PRIVATE_KEY) === "1") return; // another tab may still need it
   for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
   for (const name of await caches.keys()) if (name.startsWith("filigrane-")) await caches.delete(name);
 }

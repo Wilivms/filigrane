@@ -123,7 +123,7 @@ function write() {
 
   writeFileSync(path("docs/ROUTING-REPORT.md"), `# Routing report
 
-Encryption hides how much. The servers still see which lender looks at its position when prices fall, and that question alone says it is worried. **Zama hides how much, Nym hides who asks.** This report shows what goes through the Nym mixnet, what does not and why, and what it costs in time.
+Encryption hides how much. It does not hide where a question comes from: a node that receives a request about a loan also receives the internet address of the lender. **Zama hides how much, Nym hides from where.** Which account acts stays public onchain, and that an account looks at its position takes more than a mixnet to hide: [the page asks without naming anyone](../SECURITY.md#who-worries). This report shows what goes through the Nym mixnet, what does not and why, and what it costs in time.
 
 Made by \`npm run report\` in \`scripts\`, on ${day}, against ${SITE}, from one computer at home. Raw data: [docs/routing](routing). The real address of that computer is replaced by \`${EXAMPLE}\`, an address kept for examples.
 
@@ -240,7 +240,7 @@ A page cannot route what a wallet extension does. We watched MetaMask 13.61.1 on
 - When a site connects, it sends the name of that site to \`dapp-scanning.api.cx.metamask.io\`.
 - When a signature is asked, it sends the address of the contract in the message to \`security-alerts.api.cx.metamask.io\`. For our accounts, that is **the address of the account**.
 
-So with a wallet that only signs, the nodes and the relayer do not see who asks, but MetaMask can link an internet address to that account. A passkey or a post-quantum account has no such third party.
+So with a wallet that only signs, the nodes and the relayer do not see the internet address, but MetaMask can link an internet address to that account. A passkey or a post-quantum account has no such third party.
 
 ## Limits
 

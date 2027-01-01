@@ -38,4 +38,6 @@ test("an order is never offered at a price that most validators refuse", async (
   const { lowest } = await place(97, "http://node.example", 300);
   assert.equal(fair(60_000_000n, lowest), 100_000_000n);
   assert.equal(fair(3_000_000_000n, lowest), 3_000_000_000n);
+  assert.equal(fair(900_000_000_000n, lowest), 5_000_000_000n, "a node that lies cannot empty the account of the guardian in one order");
+  assert.equal(fair(900_000_000_000n, 0n), 900_000_000_000n, "a local node has its own prices");
 });

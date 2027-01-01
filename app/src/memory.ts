@@ -6,6 +6,8 @@
  * someone who copies the files of the browser less than a password would: whoever can use this browser can open them. Signing
  * out deletes them. Only the private connection uses this: without it, the servers see the visitor anyway.
  */
+import { keccak256, type Hex } from "viem";
+
 const NAME = "filigrane.memory", KNOWN = "filigrane.known";
 
 /** Public facts: the address of an account, by its key, and the public key of a passkey. */
@@ -13,6 +15,8 @@ export const known = {
   all: (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(KNOWN) ?? "{}"); } catch { return {}; } },
   get: (key: string) => known.all()[key] ?? null,
   set(key: string, value: string) { try { localStorage.setItem(KNOWN, JSON.stringify({ ...known.all(), [key]: value })); } catch { /* private window: it is asked again */ } },
+  /** Forgets the accounts with these addresses, and the public keys with these hashes. */
+  drop(gone: string[]) { try { const kept = Object.entries(known.all()).filter(([, v]) => !gone.includes(v) && !(v.length === 130 && gone.includes(keccak256(v as Hex)))); localStorage.setItem(KNOWN, JSON.stringify(Object.fromEntries(kept))); } catch { /* nothing was kept */ } },
 };
 
 const done = <T>(r: IDBRequest<T>) => new Promise<T>((yes, no) => { r.onsuccess = () => yes(r.result); r.onerror = () => no(r.error); });

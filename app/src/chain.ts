@@ -4,7 +4,7 @@
  * Amounts given to the pages are in thousands of dollars; `null` means "this account cannot read it".
  */
 import { packedCall } from "./pack";
-import { encryptWorker, net, open as openPrivate, record, renew, rules as gathering, servers } from "./net"; // first: it replaces the fetch of the page
+import { encryptWorker, net, close, open as openPrivate, record, rules as gathering, servers } from "./net"; // first: it replaces the fetch of the page
 import { follow, realNow } from "./clock"; // then this: it gives the page the time of the chain
 import { isRefusal, relayerSaid, tryRival } from "./refusal";
 import { insist, toBoth } from "./send";
@@ -112,10 +112,13 @@ const smaller = (through: Transport): Transport => (options) => {
 };
 /** The large reading of the page leaves alone: a small question in the same request would wait for its answer. */
 const alone = http(rpcUrl, { retryCount: 4, timeout: WAIT })({ chain });
-const client = createPublicClient({ chain, pollingInterval, transport: smaller(http(rpcUrl, { batch: { batchSize: 40 }, retryCount: 4, timeout: WAIT })), batch: { multicall: local ? false : { batchSize: net.on ? 16_384 : 1_024 } } });
+/** `ccipRead: false`: a contract, or a node that lies, can answer "ask this address instead" (ERC-3668), and viem would obey. The page chooses who it contacts. */
+const client = createPublicClient({ ccipRead: false, chain, pollingInterval, transport: smaller(http(rpcUrl, { batch: { batchSize: 40 }, retryCount: 4, timeout: WAIT })), batch: { multicall: local ? false : { batchSize: net.on ? 16_384 : 1_024 } } });
 /** The node above forgets receipts after a few hours. BNB Chain's own node keeps the two recorded loans. */
 const ARCHIVE = "https://bsc-testnet.bnbchain.org";
-const archive = local ? client : createPublicClient({ chain, transport: http(ARCHIVE, { retryCount: 4, timeout: WAIT }) });
+/** For a wallet that does not know the chain. It asks its node from the address of the visitor, so it gets another one than the page, which could compare the two. */
+const WALLET_NODE = local ? rpcUrl : "https://bsc-testnet.drpc.org";
+const archive = local ? client : createPublicClient({ ccipRead: false, chain, transport: http(ARCHIVE, { retryCount: 4, timeout: WAIT }) });
 /** The transactions of the accounts of the page go to both nodes. */
 const nodes = toBoth(http(rpcUrl, { retryCount: 4, timeout: WAIT })({ chain }), http(ARCHIVE, { retryCount: 0, timeout: WAIT })({ chain }), (raw) => net.on && weighs(parseTransaction(raw).to));
 /** An operation of a vault writes dozens of encrypted values: its receipt weighs up to 76 KB, ten seconds of the mixnet. */
@@ -191,7 +194,7 @@ function memory() {
 
 function open(signer: LocalAccount | Address, as?: Address): Session {
   const own = typeof signer !== "string", address = getAddress(own ? signer.address : signer);
-  const wallet = createWalletClient({ account: signer, chain, transport: own ? sending : custom(ethereum()) });
+  const wallet = createWalletClient({ ccipRead: false, account: signer, chain, transport: own ? sending : custom(ethereum()) });
   const zamaChain = { ...(local ? zamaLocalStack : zamaBscTestnet), network: rpcUrl };
   const sdk = new ZamaSDK(createConfig({ chains: [zamaChain], publicClient: client, walletClient: wallet, storage: memory(), relayers: { [zamaChain.id]: local ? cleartext() : web({ offloadWorker: encryptWorker, batchRpcCalls: true }) } } as never));
   return { address: as ?? address, reader: as && address, may: new Map(), signer: own ? signer : address, wallet, sdk, clear: new Map(), refused: new Set() };
@@ -271,7 +274,7 @@ async function connect(seat: "lender" | "fund" = "lender", sends = !config.accou
       await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hexId }] });
     } catch (error) {
       if ((error as { code?: number }).code !== 4902) throw error;
-      await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: hexId, chainName: chain.name, nativeCurrency: chain.nativeCurrency, rpcUrls: [rpcUrl], blockExplorerUrls: explorer ? [explorer] : [] }] });
+      await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: hexId, chainName: chain.name, nativeCurrency: chain.nativeCurrency, rpcUrls: [WALLET_NODE], blockExplorerUrls: explorer ? [explorer] : [] }] });
     }
   }
   if (!sends && address) { const { walletKey } = await import("./signed"); return signing(walletKey(provider, address), seat, false); }
@@ -314,7 +317,7 @@ async function searchKey(found: import("./signed").Found): Promise<Hex> {
 }
 /** Two accounts for one key that only signs, a lender and a fund. The page carries the orders, so they follow the private connection. */
 async function signing(key: Key, seat: "lender" | "fund", isPasskey: boolean, firstKeyHash = key.keyHash) {
-  const [{ Account }, { kind }] = await Promise.all([import("./account"), import("./signed")]), made = deviceAccounts();
+  const [{ Account }, { kind }] = await Promise.all([import("./account"), import("./signed")]), made = deviceAccounts(firstKeyHash);
   const network = { client: client as any, zama: local ? zamaLocalStack : zamaBscTestnet, factory: config.accounts!.signed!.factory, protocolConfig: config.accounts!.protocolConfig, known, now: () => Math.floor((globalThis as any).chainNow() / 1000) };
   const [lender, fund] = await Promise.all((["lender", "fund"] as const).map(async (name, n): Promise<Session> => {
     const orders = await Account.open(network, kind(BigInt(n)), key, firstKeyHash);
@@ -402,9 +405,9 @@ let price: { at: number; value: Promise<bigint> } | null = null;
  * The price of gas, asked at most every 30 seconds. The public node advises 0.05 or 0.06 gwei, which 2 of the 10 validators of BSC
  * testnet take (1,200 blocks read on 1 January 2027): a transaction could wait 17 seconds for its turn. All of them take 0.1.
  */
-const LOWEST = 100_000_000n;
+const LOWEST = 100_000_000n, HIGHEST = 50n * LOWEST; // and a node that lies cannot make an account burn its gas
 function gasPrice() {
-  if (!price || Date.now() - price.at > 30_000) price = { at: Date.now(), value: client.getGasPrice().then((p) => (!local && p < LOWEST ? LOWEST : p)).catch((e) => { price = null; throw e; }) };
+  if (!price || Date.now() - price.at > 30_000) price = { at: Date.now(), value: client.getGasPrice().then((p) => (local ? p : p < LOWEST ? LOWEST : p > HIGHEST ? HIGHEST : p)).catch((e) => { price = null; throw e; }) };
   return price.value;
 }
 
@@ -1322,7 +1325,16 @@ const api: any = {
   passkey,
   /** Changes the account in use. With a wallet, both seats are the same account. */
   play(seat: Seat) { if (viewing) return; if (!keys || seat === "public" || same(account, keys[seat].address)) return; use(keys[seat]); if (!discreetly(session!)) void fuel(1n).catch(() => {}); void reread().catch(() => {}); },
-  leave() { if (guest) forgetGuest(); void forget([session, keys?.lender, keys?.fund].flatMap((s) => (s ? [s.address] : []))); guest = false; keys = null; viewing = before = null; use(null); renew(); void reread().catch(() => {}); },
+  leave() {
+    if (guest) forgetGuest();
+    const gone = [session, keys?.lender, keys?.fund].flatMap((s) => (s ? [s] : [])), clean = forget(gone.map((s) => s.address));
+    known.drop(gone.flatMap((s) => [s.address, ...(s.orders ? [s.orders.key.keyHash] : [])]));
+    guest = false; keys = null; viewing = before = null; use(null);
+    if (!net.on) return void reread().catch(() => {});
+    // A question about this account that is still waiting, or asked again after a failure, would leave by the exit of the next one. A new page has none.
+    close();
+    void clean.finally(() => location.reload());
+  },
   name: (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`,
   error: (e: unknown) => {
     if (e instanceof BaseError) {
