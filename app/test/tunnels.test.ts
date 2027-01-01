@@ -15,13 +15,13 @@ const idOf = (t: Tunnel) => (t.fetch as never as () => number)();
 beforeEach(() => { mock.timers.reset(); mock.timers.enable({ apis: ["setTimeout"] }); said = []; closed = []; ends = []; n = 0; });
 
 test("the first tunnel that brings an answer wins, and a later one is closed", async () => {
-  const t = world({ after: 12_000 }, { after: 5_000 }), got = t.get(), same = t.get();
-  await pass(8_250);
+  const t = world({ after: 12_000 }, { after: 5_000 }, null), got = t.get(), same = t.get();
+  await pass(7_250);
   assert.equal(idOf(await got), 1); assert.equal(idOf(await same), 1);
   assert.deepEqual(said.map(([s]) => s), ["connecting", "ready"]);
   await pass(10_000);
   assert.deepEqual(closed, [0]);
-  assert.equal(n, 2, "no more tries after that");
+  assert.equal(n, 3, "no more tries after that");
 });
 test("two dead exits cost some seconds, not the page", async () => {
   const t = world(null, null, { after: 9_000 }), got = t.get();
