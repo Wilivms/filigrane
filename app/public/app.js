@@ -298,3 +298,5 @@ Promise.all([Scene.ready, soon(document.fonts.load('600 80px "Bodoni Moda"')), s
     const q = Scene.pointer; if (q.seen && !still) { px += ((q.x / Scene.W() - .5) * .26 - px) * e; py += ((q.y / Scene.H() - .5) * .16 - py) * e; } return run || Math.abs(K.l - K.cl) + Math.abs(K.r - K.cr) > .004; };
   const step = n.step.bind(n); n.step = (dt, T) => { n.p.rx += py; n.p.ry += px; n.t.rx += py; n.t.ry += px; step(dt, T); n.p.rx -= py; n.p.ry -= px; n.t.rx -= py; n.t.ry -= px; }; try { window.claude?.hot?.snapshot?.(() => ({ seat })); } catch (e) { } });
 }
+/* a button pressed before this file was here */
+if (window.early) { removeEventListener('click', early); const b = early.on; if (b && b.isConnected && !b.disabled) b.click(); }
