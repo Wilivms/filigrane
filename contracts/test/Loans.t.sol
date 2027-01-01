@@ -322,7 +322,11 @@ contract LoansTest is VaultTest {
 
     function test_borrower_only_functions() public {
         (externalEuint64 h, bytes memory p) = _enc(L1, M);
-        bytes[7] memory calls = [
+        bytes[11] memory calls = [
+            abi.encodeCall(vault.admitLender, (Rank.Senior, L2)),
+            abi.encodeCall(vault.cancelTerms, (0)),
+            abi.encodeCall(vault.cancelTender, ()),
+            abi.encodeCall(vault.collectSurplus, ()),
             abi.encodeCall(vault.deposit, (0, h, p)),
             abi.encodeCall(vault.withdraw, (0, h, p)),
             abi.encodeCall(vault.addCash, (h, p)),
@@ -334,5 +338,17 @@ contract LoansTest is VaultTest {
         for (uint256 i; i < calls.length; i++) {
             _fails(IVaultErrors.NotBorrower.selector, L1, calls[i]);
         }
+    }
+
+    function test_a_new_vault_is_announced_and_has_invited_nobody() public {
+        uint256 before = vm.snapshotState();
+        vm.prank(OUTSIDER);
+        address next = factory.createVault(true);
+        vm.revertToState(before);
+        vm.expectEmit(address(factory));
+        emit FiligraneFactory.VaultCreated(OUTSIDER, next);
+        vm.prank(OUTSIDER);
+        factory.createVault(true);
+        assertFalse(FiligraneVault(next).isInvited(B1));
     }
 }
