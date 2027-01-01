@@ -152,6 +152,17 @@ contract LimitsTest is VaultTest {
         _printCosts();
     }
 
+    /// One offer more than the places of one transaction: the count is cut again in small steps.
+    function test_limits_of_a_tender_with_five_offers() public {
+        uint32 round = _fullTender(5);
+        _send("countTender, five offers", OUTSIDER, abi.encodeCall(vault.countTender, ()));
+        assertEq(uint256(vault.tender(round).step), uint256(CountStep.Serve));
+        vm.warp(due);
+        uint256 id = _countTender();
+        assertEq(_amount(id), 50 * M);
+        _refundTender(round);
+    }
+
     /// @dev Every seat and every declaration taken, and `offers` offers whose closing time has come.
     function _fullTender(uint256 offers) internal returns (uint32 round) {
         uint40 later = due + 60 days;

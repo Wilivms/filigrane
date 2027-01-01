@@ -29,6 +29,7 @@ contract SaleTest is VaultTest {
             assertEq(_clear(tokens[i].confidentialBalanceOf(B2)), 100 * M);
         }
         assertLe(_cashOf(address(vault)), 5);
+        _fails(IVaultErrors.NothingToCollect.selector, FUND, abi.encodeCall(vault.collectSurplus, ()));
     }
 
     function test_surplus_goes_to_juniors_then_to_the_borrower() public {

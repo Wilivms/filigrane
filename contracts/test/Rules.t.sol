@@ -40,6 +40,8 @@ contract RulesTest is VaultTest {
         (externalEuint64 h, bytes memory p) = _enc(FUND, 0);
         bytes memory terms = abi.encodeCall(vault.proposeTerms, (Rank.Junior, X1, 3, due, h, p));
         _fails(IVaultErrors.InvalidAsset.selector, FUND, terms);
+        _fails(IVaultErrors.InvalidAsset.selector, FUND, abi.encodeCall(vault.deposit, (3, h, p)));
+        _fails(IVaultErrors.InvalidAsset.selector, FUND, abi.encodeCall(vault.withdraw, (3, h, p)));
     }
 
     function test_terms_are_cancelled_once_and_never_after_use() public {

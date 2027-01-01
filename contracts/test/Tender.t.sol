@@ -4,6 +4,7 @@ pragma solidity ^0.8.27;
 import {euint16, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {IVaultErrors} from "../src/interfaces/IVaultErrors.sol";
+import {IVaultEvents} from "../src/interfaces/IVaultEvents.sol";
 import "./utils/VaultTest.sol";
 
 /// @dev Blind tender: the rules, each attack listed in docs/DESIGN.md, and a plain copy that computes every result.
@@ -139,7 +140,12 @@ contract TenderTest is VaultTest {
         }
         assertFalse(vault.tender(1).complete);
         _count(IVaultErrors.NoTender.selector);
-        _offerLoan(_seat(3), 30 * M, 100, 0);
+        bytes memory last = _offerData(_seat(3), 30 * M, 100, 0);
+        vm.expectEmit(address(vault)); // the page and the service that counts wait for this
+        emit IVaultEvents.TenderCounted(1, CountStep.Rank);
+        vm.prank(_seat(3));
+        (bool ok,) = address(vault).call(last);
+        assertTrue(ok);
         assertTrue(vault.tender(1).complete);
         assertEq(vault.tender(1).closesAt, block.timestamp + 3);
         assertLt(vault.tender(1).closesAt, closes);
@@ -334,7 +340,7 @@ contract TenderTest is VaultTest {
         _addCash(1000 * M);
         _openTender(ALL, ALL, due);
         for (uint256 i; i < 8; i++) {
-            _offerLoan(_seat(i), MAX_LOAN, 2000, MAX_LOAN);
+            assertEq(_outcome(_offerLoan(_seat(i), MAX_LOAN, 2000, MAX_LOAN)), DONE); // the largest offer is accepted
         }
         _countTender();
         assertEq(_debt(Rank.Senior), 0); // far from covered, and no sum wrapped around
@@ -382,6 +388,9 @@ contract TenderTest is VaultTest {
                 abi.encodeCall(vault.openTender, (bad[i][0], bad[i][1], h, h, p))
             );
         }
+        uint256 snapshot = vm.snapshotState();
+        _send("openTender", FUND, abi.encodeCall(vault.openTender, (due, now_ + 7 days, h, h, p))); // the longest
+        vm.revertToState(snapshot);
         _openTender(M, 0, now_ + 2 hours + 1);
         _fails(
             IVaultErrors.TenderInProgress.selector,

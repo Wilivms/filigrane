@@ -94,7 +94,6 @@ library Consent {
             if (Book.pastDue(p)) consent = FHE.and(consent, FHE.eq(p.claim, 0));
         }
         e.consent = FHE.makePubliclyDecryptable(FHE.and(consent, FHE.ge(FHE.sum(live), uint8(MIN_VOTERS))));
-        FHE.allowThis(e.consent);
         emit IVaultEvents.VoteTallied(e.round, e.consent);
     }
 

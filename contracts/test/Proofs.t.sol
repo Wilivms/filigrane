@@ -25,6 +25,31 @@ contract ProofsTest is VaultTest {
         _send("resolveVote", OUTSIDER, abi.encodeCall(vault.resolveVote, (false, proof)));
     }
 
+    /// @dev The same true answer again: the fees would be paid twice, or the exception would start again after its end.
+    function test_the_answer_of_a_vote_is_used_once() public {
+        _fourLoans();
+        _request(5, 50);
+        address[4] memory four = [L1, L2, L3, L4];
+        for (uint256 i; i < 4; i++) {
+            _vote(four[i], 0);
+        }
+        _send("tallyVote", OUTSIDER, abi.encodeCall(vault.tallyVote, ()));
+        (bool yes, bytes memory proof) = decryptPublicWithSignatures(vault.exception().consent);
+        assertTrue(yes);
+        bytes memory answer = abi.encodeCall(vault.resolveVote, (true, proof));
+        _send("resolveVote", OUTSIDER, answer);
+        _fails(IVaultErrors.NoVoteInProgress.selector, FUND, answer);
+        while (vault.exception().phase == VotePhase.Crediting) {
+            _send("creditFees", OUTSIDER, abi.encodeCall(vault.creditFees, ()));
+        }
+        uint64 owed = _debt(Rank.Senior);
+        _fails(IVaultErrors.NoVoteInProgress.selector, FUND, answer);
+        vm.warp(vault.exception().grantedUntil);
+        _fails(IVaultErrors.NoVoteInProgress.selector, FUND, answer);
+        assertEq(vault.coverageThreshold(), 100);
+        assertEq(_debt(Rank.Senior), owed);
+    }
+
     function test_a_fund_cannot_deny_a_default_nor_a_lender_invent_one() public {
         _twoLoans();
         vm.warp(vault.overdueFrom(Rank.Senior, L2));

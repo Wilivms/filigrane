@@ -142,7 +142,7 @@ HCU and gas are measured on every call of every test, and three times with every
 | `openTender` | 1,773,032 | 1,623,000 | 730,319 |
 | `offerLoan` | 1,140,224 | 611,000 | 1,392,310 |
 | `addCash` | 978,160 | 437,000 | 1,040,429 |
-| `tallyVote` | 832,172 | 250,934 | 746,368 |
+| `tallyVote` | 832,172 | 250,934 | 717,669 |
 | `resolveVerdict` | 636,000 | 144,000 | 886,704 |
 | `declareDebt` | 474,000 | 324,000 | 656,377 |
 | `requestClose` | 407,000 | 407,000 | 200,155 |
