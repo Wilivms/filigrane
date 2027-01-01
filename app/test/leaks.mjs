@@ -11,7 +11,7 @@
 process.env.OPEN_LOCAL = "1";
 import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
-const { failed, page } = await import("./browser.mjs");
+const browser = await import("./browser.mjs"), { page } = browser; // `failed` changes: it is read at the end
 
 const WAYS = {
   "fetch": "window.__native?__native(OUT):fetch(OUT,{mode:'no-cors'})",
@@ -82,5 +82,5 @@ async function attempt(on) {
   out.close();
 }
 await Promise.all([attempt(false), attempt(true)]);
-console.log(failed ? `${failed} FAILED` : "ALL PASSED");
-process.exit(failed ? 1 : 0);
+console.log(browser.failed ? `${browser.failed} FAILED` : "ALL PASSED");
+process.exit(browser.failed ? 1 : 0);

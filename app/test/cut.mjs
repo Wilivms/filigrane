@@ -12,11 +12,10 @@ await page(0, async ({ run, until, check }) => {
   if (!(await check("the page is read through Nym", until("window.Model?.loaded&&Model.net.state==='ready'", 240)))) return;
   await check("a tunnel that works is not called dead", (async () => !(await until("Model.net.state!=='ready'", 45)))());
   // Another account must not leave by the same exit: its server could link the two by the address they come from.
-  const before = await run("Model.net.tried");
   await run("Model.enterGuest('lender')");
-  const one = await run("Model.trace().catch(()=>null)");
-  await run("window.__same=1;Model.leave()");
-  await check("signing out opens another tunnel, in the same page", until(`Model.net.state==='ready'&&Model.net.tried>${before}&&window.__same===1`, 90));
+  const one = await run("Model.trace().catch(()=>null)"), born = await run("performance.timeOrigin");
+  await run("Model.leave(),0");
+  await check("signing out opens another tunnel, in a new page", until(`performance.timeOrigin!==${born}&&window.Model?.net.state==='ready'&&!Model.account()`, 120));
   const two = await run("Model.trace().catch(()=>null)");
   console.log(`     ${!one || !two ? "the address was not seen" : one === two ? "the same exit, by chance" : "another exit"}`);
   way.cut();

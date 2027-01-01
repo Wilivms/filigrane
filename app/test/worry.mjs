@@ -29,7 +29,7 @@ const server = createServer(async (request, response) => {
 await new Promise((r) => server.listen(8545, "127.0.0.1", r));
 
 process.env.LIFT = "1"; process.env.OPENS = "15";
-const { failed, page, rpc, sleep, circulate, DIRECT } = await import("./browser.mjs");
+const browser = await import("./browser.mjs"), { page, rpc, sleep, circulate, DIRECT } = browser; // `failed` changes: it is read at the end
 if (!rpc) throw new Error("This test needs a local node.");
 const direct = async (method, params = []) => (await fetch(NODE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }).then((r) => r.json())).result;
 const people = await direct("eth_accounts");
@@ -87,4 +87,4 @@ writeFileSync(out, JSON.stringify({ vault, who, traces }));
 for (const [name, list] of Object.entries(traces)) { const l = list[0].log, me = who[Number(name[0])]?.slice(2).toLowerCase(); console.log(name.padEnd(26), "requests", String(l.length).padStart(4), " name this account:", l.filter((x) => x.to === "node" && x.text.includes(me)).length, " to the relayer:", l.filter((x) => x.to === "relayer").length); }
 // The page as it is now must name nobody when it is opened again. The first visit, and a visitor who asks for a new answer, do.
 if (!process.env.OLD) { const { failed: f } = await import("./browser.mjs"); const named = Object.entries(traces).filter(([name, [{ log }]]) => / (reopen|poll)/.test(name) && (log.some((x) => x.text.includes(who[Number(name[0])].slice(2).toLowerCase())) || log.some((x) => x.to === "relayer"))); console.log(named.length ? `FAIL these visits name their lender: ${named.map(([n]) => n)}` : "ok   opened again, the page names nobody to the node, and asks nothing to the relayer"); if (f || named.length) process.exit(1); }
-console.log(failed ? `${failed} FAILED` : "ALL PASSED"); process.exit(failed ? 1 : 0);
+console.log(browser.failed ? `${browser.failed} FAILED` : "ALL PASSED"); process.exit(browser.failed ? 1 : 0);
