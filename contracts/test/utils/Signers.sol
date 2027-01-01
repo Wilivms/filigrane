@@ -4,12 +4,13 @@ pragma solidity ^0.8.27;
 import {CommonBase} from "forge-std/Base.sol";
 import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
+import {Carried} from "./Carried.sol";
 import {Order} from "../../src/account/PostQuantumAccount.sol";
 import {Rank} from "../../src/VaultTypes.sol";
 import {GuardAction, GuardOrder, IGuardedVault, SignedAccount} from "../../src/account/SignedAccount.sol";
 
 /// @dev Real signatures of wallets and passkeys for the tests.
-abstract contract Signers is CommonBase {
+abstract contract Signers is CommonBase, Carried {
     uint256 private constant P256_ORDER = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551;
 
     function _walletKey(uint256 secret) internal pure returns (bytes memory) {
@@ -74,8 +75,9 @@ abstract contract Signers is CommonBase {
         (SignedAccount account, uint256 secret) = _becomeSigned(who);
         Order memory order = Order(target, 0, 40_000_000, account.nonce(), block.timestamp + 10 minutes, data);
         bytes memory signature = _walletSign(secret, account.hashOrder(order));
+        carried = abi.encodeCall(account.execute, (order, _walletKey(secret), signature));
         vm.prank(address(0xCA881E8));
-        (ok, out) = who.call(abi.encodeCall(account.execute, (order, _walletKey(secret), signature)));
+        (ok, out) = who.call(carried);
         if (ok) out = abi.decode(out, (bytes));
     }
 
@@ -108,7 +110,8 @@ abstract contract Signers is CommonBase {
         GuardOrder memory order =
             GuardOrder(target, action, rank, account.guardOf(guard).nonce, block.timestamp + 10 minutes);
         bytes memory signature = _walletSign(GUARD_SECRET, account.hashGuardOrder(order));
+        carried = abi.encodeCall(account.executeAsGuard, (order, signature));
         vm.prank(address(0xCA881E8));
-        return who.call(abi.encodeCall(account.executeAsGuard, (order, signature)));
+        return who.call(carried);
     }
 }

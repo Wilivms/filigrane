@@ -108,14 +108,14 @@ abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
     }
 
     /// @dev Called after each transaction, for the tests that compare them.
-    function _sent(string memory name, bytes memory data, uint256 gas_) internal virtual {}
+    function _sent(string memory name, uint256 gas_) internal virtual {}
 
     function _send(string memory name, address who, bytes memory data) internal returns (bytes memory out) {
         resetHCU();
         bool ok;
         (ok, out) = _call(who, data);
         uint256 gas_ = vm.lastCallGas().gasTotalUsed;
-        _sent(name, data, gas_); // without what the test itself spends
+        _sent(name, gas_); // without what the test itself spends
         if (!ok) {
             assembly {
                 revert(add(out, 32), mload(out))
@@ -143,6 +143,7 @@ abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
             if (kind == 1) return _callByOrder(who, address(vault), data);
             if (kind == 2) return _callSignedOrGuarded(who, address(vault), data);
         }
+        carried = data;
         vm.prank(who);
         return address(vault).call(data);
     }

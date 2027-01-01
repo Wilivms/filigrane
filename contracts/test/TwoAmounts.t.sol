@@ -20,9 +20,10 @@ contract TwoAmountsTest is VaultTest {
     uint256 private writes;
     uint256 private hidden;
 
-    function _sent(string memory name, bytes memory data, uint256 gas_) internal override {
+    function _sent(string memory name, uint256 gas_) internal override {
         if (!recording) return;
-        // The price of the call data depends on the bytes of a ciphertext that happen to be zero, whatever it holds.
+        // The price of the call data depends on the bytes of a ciphertext, or of a signature, that happen to be zero.
+        bytes memory data = carried;
         for (uint256 i; i < data.length; i++) {
             gas_ -= data[i] == 0 ? 4 : 16;
         }

@@ -5,10 +5,11 @@ import {CommonBase} from "forge-std/Base.sol";
 import {MLDSA65} from "../../src/account/MLDSA65.sol";
 import {Order, PostQuantumAccount} from "../../src/account/PostQuantumAccount.sol";
 import {SLHDSA128s} from "../../src/account/SLHDSA128s.sol";
+import {Carried} from "./Carried.sol";
 import {StandInVerifier} from "./StandInVerifier.sol";
 
 /// @dev Post-quantum accounts for the tests. The verifier is a stand-in: see StandInVerifier.
-abstract contract PostQuantum is CommonBase {
+abstract contract PostQuantum is CommonBase, Carried {
     address internal constant CARRIER = address(0xCA881E8);
     uint256 internal constant RECOVERY_DELAY = 7 days;
 
@@ -60,8 +61,9 @@ abstract contract PostQuantum is CommonBase {
         PostQuantumAccount account = _become(who);
         Order memory order = _order(account, target, data);
         bytes memory signature = _sign(_publicKey(who), account.hashOrder(order));
+        carried = abi.encodeCall(account.execute, (order, _publicKey(who), signature));
         vm.prank(CARRIER);
-        (ok, out) = who.call(abi.encodeCall(account.execute, (order, _publicKey(who), signature)));
+        (ok, out) = who.call(carried);
         if (ok) out = abi.decode(out, (bytes));
     }
 }
