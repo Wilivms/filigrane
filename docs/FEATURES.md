@@ -34,6 +34,7 @@ Each line is a test in a real browser. One wish makes one loan, whatever happens
 | Two clicks, a third one, then Enter | One loan | [failures.mjs](../app/test/failures.mjs) |
 | The tab closes before or after any of the three transactions of a loan | The accounts come back with the tab. The loan is there, or the offer still is | same |
 | The same accounts in two tabs, which lend at the same second | Two loans, and both tabs read the same total | same |
+| The visitor opens another page while a loan is on its way, and types there | The loan is made, and what was typed stays | same |
 | The node sends errors or empty pages to half of the questions | The loan goes on, or the page gives the button back | same |
 | The loan leaves and no answer comes back | The page does not say that nothing moved: it sends to Activity | same |
 | Zama's service refuses an encrypted amount, or cannot be reached | After 30 to 40 seconds the page says so, and nothing was sent. Twenty seconds late, it works | [zama.mjs](../app/test/zama.mjs), on the live network |
