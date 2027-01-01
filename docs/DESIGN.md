@@ -58,7 +58,7 @@ The tables below are the first plan, unchanged.
 | The vault publishes the answer under one mask for all | the same problem at each departure |
 | One bit drawn at each check | each reader would have to ask for that bit, with its name |
 | A mask stretched by a formula | not proven secret. Real random bits are, as long as each serves once |
-| **A mask for each reader (kept)** | 0.7M HCU and 0.4M gas more for a check with eight lenders, and 0.3M HCU more once every 256 answers. An arrival costs two draws and touches nobody else |
+| **A mask for each reader (kept)** | 0.8M HCU and 0.5M gas more for a check with eight lenders, and 0.3M HCU more once every 256 answers. An arrival costs two draws and touches nobody else |
 
 What it does not hide: [SECURITY.md](../SECURITY.md#who-worries).
 

@@ -79,7 +79,7 @@ Every connection, with its route and its reason: [docs/ROUTING-REPORT.md](docs/R
 | **Network privacy** | A passkey or a wallet always goes through Nym, and so does the guardian. Every direct connection that remains is listed with its reason | [routing report](docs/ROUTING-REPORT.md), [the guardian](docs/GUARDIAN.md) |
 | **End to end** | Tenders, loans, votes, late payments, sealed sales and payouts, all from the site | [the story onchain](#proof-that-it-runs), [every feature](docs/FEATURES.md) |
 | **Experience** | A first loan without wallet, account or gas. Amounts are typed and read in dollars | [Play the story](https://filigrane-nu.vercel.app/#play) |
-| **Mainnet readiness** | 385 contract tests, which see 1,298 of the 1,319 mistakes we made on purpose ([the others change nothing](docs/MUTATION.md)), run again with everyone on a post-quantum account and on an account that only signs, each known attack has one, random sequences checked against a plain copy of the rules, measured limits | [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md), [path to mainnet](#path-to-mainnet) |
+| **Mainnet readiness** | 408 contract tests, which see 1,345 of the 1,368 mistakes we made on purpose ([the others change nothing](docs/MUTATION.md)), run again with everyone on a post-quantum account and on an account that only signs, each known attack has one, random sequences checked against a plain copy of the rules, measured limits | [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md), [path to mainnet](#path-to-mainnet) |
 
 ## Proof that it runs
 
@@ -188,7 +188,7 @@ On BSC testnet, `npm run keys` creates a test key in `.env` and prints the addre
 | [docs/CONTRACTS.md](docs/CONTRACTS.md) | verified contracts on BSC testnet |
 | [docs/MAINNET.md](docs/MAINNET.md) | is mainnet ready, and what to do when something fails |
 | [docs/SLITHER.md](docs/SLITHER.md) | static analysis, finding by finding |
-| [docs/MUTATION.md](docs/MUTATION.md) | do the tests see a mistake: the contracts broken on purpose, 1,323 times |
+| [docs/MUTATION.md](docs/MUTATION.md) | do the tests see a mistake: the contracts broken on purpose, 1,372 times |
 | [docs/DESIGN.md](docs/DESIGN.md) | attacks listed before the code, and what the reviews changed |
 | [docs/PRIVATE-CONNECTION.md](docs/PRIVATE-CONNECTION.md) | how the site hides who is looking |
 | [docs/ROUTING-REPORT.md](docs/ROUTING-REPORT.md) | every connection, measured: `npm run report` in `scripts` makes it again |

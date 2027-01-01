@@ -8,18 +8,19 @@ A test that passes says little if it would also pass on a broken contract. So we
 python3 -I research/mutation.py run 4
 ```
 
-Result on 1 January 2027: 1,323 changes. 4 do not compile. Of the other 1,319, the tests see **1,298**. The 21 others change nothing that anyone could observe, and are explained below.
+Result on 1 January 2027: 1,372 changes. 4 do not compile. Of the other 1,368, the tests see **1,345**. The 23 others change nothing that anyone could observe, and are explained below.
 
 | Contract | Seen |
 |---|---|
-| [FiligraneFactory](../contracts/src/FiligraneFactory.sol) | 9 of 9 |
-| [FiligraneVault](../contracts/src/FiligraneVault.sol) | 37 of 37 |
+| [FiligraneFactory](../contracts/src/FiligraneFactory.sol) | 10 of 10 |
+| [FiligraneVault](../contracts/src/FiligraneVault.sol) | 47 of 47 |
 | [Book](../contracts/src/lib/Book.sol) | 37 of 37 |
 | [Consent](../contracts/src/lib/Consent.sol) | 109 of 109 |
 | [Declarations](../contracts/src/lib/Declarations.sol) | 39 of 39 |
 | [Defaults](../contracts/src/lib/Defaults.sol) | 93 of 94 |
-| [Loans](../contracts/src/lib/Loans.sol) | 173 of 173 |
+| [Loans](../contracts/src/lib/Loans.sol) | 174 of 175 |
 | [Lots](../contracts/src/lib/Lots.sol) | 30 of 32 |
+| [Masks](../contracts/src/lib/Masks.sol) | 32 of 33 |
 | [Resale](../contracts/src/lib/Resale.sol) | 56 of 56 |
 | [Risk](../contracts/src/lib/Risk.sol) | 108 of 113 |
 | [Sale](../contracts/src/lib/Sale.sol) | 193 of 197 |
@@ -30,7 +31,7 @@ Result on 1 January 2027: 1,323 changes. 4 do not compile. Of the other 1,319, t
 | [SLHDSA128s](../contracts/src/account/SLHDSA128s.sol) | 8 of 8 |
 | [Verifier](../contracts/src/account/Verifier.sol) | 5 of 5 |
 | [PostQuantumAccount](../contracts/src/account/PostQuantumAccount.sol) | 53 of 55 |
-| [PostQuantumAccountFactory](../contracts/src/account/PostQuantumAccountFactory.sol) | 14 of 14 |
+| [PostQuantumAccountFactory](../contracts/src/account/PostQuantumAccountFactory.sol) | 17 of 17 |
 | [SignedAccount](../contracts/src/account/SignedAccount.sol) | 95 of 98 |
 | [SignedAccountFactory](../contracts/src/account/SignedAccountFactory.sol) | 3 of 3 |
 
@@ -46,13 +47,17 @@ No broken rule in the contracts. But rules that no test checked, so that a later
 | the limit on collateral, which keeps sums under 64 bits, would grow with each deposit | `test_the_most_collateral_to_the_unit` |
 | a seat that was closed could still be traded | `test_nobody_trades_a_seat_that_was_closed` |
 
+The second run, on the contracts changed on 1 January 2027, started with 14 changes unseen in them. Eleven of these touched old rules that only a random life could see, when it was lucky: the last second of an old answer, a loan of a year exactly, the largest loan, the asset of an outside loan, a seat closed during a vote, the proof of a closed seat brought again. Each has a fixed test now, which fails on the broken contract.
+
 It also found a right to read that the vault gave itself and never used, on the result of a vote. It is gone.
 
-## The 21 that nobody can observe
+## The 23 that nobody can observe
 
 | Where | Change | Why it is the same |
 |---|---|---|
 | Defaults 69 | looks at one more old answer | the list turns in a circle: the fifth is the first again |
+| Loans 327 | looks one place after the end of the list of lenders | the lender is always found before |
+| Masks 30 | the masks of a lender who left are not erased | its place is freed, nobody can read them through the vault any more, and a return draws new ones |
 | Lots 65, 66 and Setup 31 | an encrypted zero is not written | the library of Zama reads a missing value as zero |
 | Risk 82 | a price of zero passes the first check | the next line refuses it |
 | Risk 115 | shifts by zero | same number |

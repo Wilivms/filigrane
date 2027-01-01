@@ -211,7 +211,8 @@ contract RecoveryTest is Test, PostQuantum {
         assertEq(accounts.createOwnAndExecute(hello, by, signature), address(own));
     }
 
-    function _code(bytes32 hash) private pure returns (bytes memory) {
+    /// @dev Not `pure`: research/mutation.py builds the tests apart from the contracts, and this then reads a file.
+    function _code(bytes32 hash) private returns (bytes memory) {
         return abi.encodePacked(type(PostQuantumAccount).creationCode, abi.encode(hash, RECOVERY_DELAY));
     }
 
@@ -327,7 +328,7 @@ contract RecoveryTest is Test, PostQuantum {
         assertEq(accounts.accountOf(keccak256(newKey)), _own(newKey));
     }
 
-    function _own(bytes memory by) private view returns (address) {
+    function _own(bytes memory by) private returns (address) {
         return vm.computeCreate2Address(0, keccak256(_code(keccak256(by))), address(accounts));
     }
 

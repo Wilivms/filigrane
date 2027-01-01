@@ -18,7 +18,7 @@ Result on 1 January 2027: no High finding. Every finding was read. None is a def
 | `divide-before-multiply` in `overdueFrom` | 1 | The turn of each lender is a fraction of the grace period, rounded down. The error is under one second per place in the queue |
 | `uninitialized-local` in `Tenders.refund` | 1 | A counter that starts at zero |
 | `uninitialized-local` in `register` | 1 | `r` is a memory structure. The lines that follow fill it, and its other fields are written in `_checkRegistration` and `_register` before they are read |
-| `timestamp` | 43 | Due dates and delays need the time. They last minutes in the demo and hours or days in the standard vaults, and a validator can only move the time by seconds |
+| `timestamp` | 44 | Due dates and delays need the time. They last minutes in the demo and hours or days in the standard vaults, and a validator can only move the time by seconds |
 | `calls-loop` in `Setup.init` | 1 | Three assets, a fixed number |
 | `calls-loop` in `Tenders.refund` | 1 | Eight offers at most, and a transfer that fails is skipped (`test_a_refused_refund_blocks_nobody`) |
 | `missing-inheritance` | 1 | `IGuardedVault` is what the account of a guard calls. The vault has these functions without naming that interface |

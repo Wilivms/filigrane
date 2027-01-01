@@ -124,6 +124,8 @@ contract DefaultTest is VaultTest {
         _fails(IVaultErrors.TooEarly.selector, OUTSIDER, abi.encodeCall(vault.unfreeze, ()));
         vm.warp(block.timestamp + 1 hours + 1);
         _send("unfreeze", OUTSIDER, abi.encodeCall(vault.unfreeze, ()));
+        (ebool asked,,,,) = vault.verdict();
+        assertEq(ebool.unwrap(asked), 0, "nobody should take it for a question that waits");
         bytes memory late = abi.encodeCall(vault.resolveVerdict, (true, false, proof));
         _fails(IVaultErrors.WrongState.selector, OUTSIDER, late);
         _send("confirmShortfall", L1, confirm); // it was not told no, so it can ask again

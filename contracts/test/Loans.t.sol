@@ -50,6 +50,15 @@ contract LoansTest is VaultTest {
         assertEq(_amount(id), 0);
     }
 
+    /// @dev The largest loan is judged like any other: here, by its coverage.
+    function test_the_largest_loan_passes_the_limit() public {
+        for (uint64 got; got < MAX_LOAN + 1; got += cash.FAUCET_LIMIT()) {
+            cash.mint(L1, cash.FAUCET_LIMIT());
+        }
+        assertEq(_outcome(_lend(L1, MAX_LOAN)), NOT_COVERED);
+        assertEq(_outcome(_lend(L1, MAX_LOAN + 1)), UNAVAILABLE);
+    }
+
     // ---------------------------------------------------------------- interest and due date
 
     function test_interest_is_owed_from_day_one_and_counts_in_coverage() public {
@@ -121,6 +130,17 @@ contract LoansTest is VaultTest {
             bytes memory data = abi.encodeCall(vault.proposeTerms, (Rank.Senior, L1, 0, bad[i], h, p));
             _fails(IVaultErrors.InvalidDate.selector, FUND, data);
         }
+        assertEq(_outcome(_lendAt(L1, 10 * M, 0, uint40(block.timestamp + 365 days))), DONE); // a year, to the second
+    }
+
+    /// @dev An outside lender has a lien on one asset. A second loan at the same date cannot move it to another.
+    function test_an_outside_loan_keeps_its_asset() public {
+        _register(X1, 0, 10 * M);
+        (externalEuint64 h, bytes memory p) = _enc(FUND, 0);
+        bytes memory other = abi.encodeCall(vault.proposeTerms, (Rank.Junior, X1, 1, due, h, p));
+        _fails(IVaultErrors.DifferentTerms.selector, FUND, other);
+        _register(X1, 0, M); // the same asset and date: allowed
+        assertEq(vault.position(Rank.Junior, X1).asset, 0);
     }
 
     // ---------------------------------------------------------------- outside loans and the reserve
@@ -212,6 +232,33 @@ contract LoansTest is VaultTest {
         _close(Rank.Senior, L1);
         assertEq(vault.lenders(Rank.Senior).length, 0);
         assertFalse(vault.position(Rank.Senior, L1).admitted);
+    }
+
+    function test_the_proof_of_a_closed_seat_cannot_close_the_next_one() public {
+        _propose(Rank.Senior, L1, 0, due, 0);
+        _send("requestClose", L1, abi.encodeCall(vault.requestClose, (Rank.Senior, L1)));
+        (bool empty, bytes memory proof) = decryptPublicWithSignatures(vault.position(Rank.Senior, L1).closeCheck);
+        bytes memory close = abi.encodeCall(vault.closePosition, (Rank.Senior, L1, empty, proof));
+        _send("closePosition", OUTSIDER, close);
+        _propose(Rank.Senior, L1, 0, due, 0);
+        _fails(IVaultErrors.NothingToProve.selector, OUTSIDER, close);
+    }
+
+    /// @dev The voters of an exception stay the same until its result.
+    function test_no_senior_seat_closes_during_a_vote() public {
+        _fourLoans();
+        _propose(Rank.Senior, X1, 0, due, 0);
+        _send("requestClose", X1, abi.encodeCall(vault.requestClose, (Rank.Senior, X1)));
+        (bool empty, bytes memory proof) = decryptPublicWithSignatures(vault.position(Rank.Senior, X1).closeCheck);
+        _request(5, 100);
+        bytes memory close = abi.encodeCall(vault.closePosition, (Rank.Senior, X1, empty, proof));
+        _fails(IVaultErrors.ExceptionInProgress.selector, OUTSIDER, close);
+    }
+
+    function test_who_never_had_a_seat_is_not_repaid_and_closes_nothing() public {
+        (externalEuint64 h, bytes memory p) = _enc(FUND, 0);
+        _fails(IVaultErrors.NotLender.selector, FUND, abi.encodeCall(vault.repay, (Rank.Senior, L1, h, p)));
+        _fails(IVaultErrors.NotLender.selector, FUND, abi.encodeCall(vault.requestClose, (Rank.Senior, L1)));
     }
 
     function test_a_live_position_cannot_be_closed() public {

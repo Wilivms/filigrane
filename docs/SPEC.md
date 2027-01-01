@@ -107,44 +107,45 @@ Choices and attacks: [DESIGN.md](DESIGN.md#6-accounts-that-sign-without-sending)
 |---|---|---|
 | HCU per transaction | 20,000,000 | 17,453,418 (`tallyBids`, partial sale) |
 | HCU depth | 5,000,000 | 4,195,032 (`register`) |
-| Gas per transaction ([BEP-652](https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-652.md)) | 16,777,216 | 6,588,621 (`countTender`, 8 offers) |
-| Contract size | 24,576 bytes | 24,361 (`FiligraneFactory`) |
+| Gas per transaction ([BEP-652](https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-652.md)) | 16,777,216 | 6,588,643 (`countTender`, 8 offers) |
+| Contract size | 24,576 bytes | 23,631 (`Creation`, which creates the vaults) |
 
 HCU and gas are measured on every call of every test, and three times with every seat taken. The worst case has 8 lenders per rank, an exception in force, 7 late junior claims, 16 declarations and every bid of a partial sale (`test_limits_with_late_claims_declarations_and_a_partial_sale`). The tender has its own, with 8 offers and with 4 (`test_limits_of_a_tender_with_every_seat_taken`, `test_limits_of_a_tender_counted_in_two_calls`).
 
 | Call, in the worst case | HCU | Depth | Gas |
 |---|---|---|---|
 | `tallyBids`, partial sale | 17,453,418 | 2,442,032 | 4,328,979 |
-| `register` | 16,243,448 | 4,195,032 | 3,337,059 |
-| `countTender`, 4 offers: interest and decision | 15,808,152 | 2,172,032 | 4,657,348 |
-| `creditFees` | 12,940,000 | 3,559,000 | 780,153 |
+| `register` | 16,243,448 | 4,195,032 | 3,337,081 |
+| `countTender`, 4 offers: interest and decision | 15,808,152 | 2,172,032 | 4,657,370 |
+| `creditFees` | 12,940,000 | 3,559,000 | 780,175 |
 | `confirmOverdue` | 12,612,352 | 3,317,032 | 1,477,492 |
-| `countTender`, 8 offers: decision | 12,259,664 | 2,172,032 | 6,588,621 |
-| `countTender`, 8 offers: interest | 12,085,256 | 1,612,032 | 1,345,646 |
-| `countTender`, 8 offers: order | 10,319,408 | 720,032 | 4,134,975 |
+| `countTender`, 8 offers: decision | 12,259,664 | 2,172,032 | 6,588,643 |
+| `countTender`, 8 offers: interest | 12,085,256 | 1,612,032 | 1,345,668 |
+| `countTender`, 8 offers: order | 10,319,408 | 720,032 | 4,134,997 |
 | `releaseReserve` | 9,987,384 | 2,197,032 | 1,942,454 |
-| `lend` | 9,629,384 | 3,785,032 | 2,085,173 |
-| `countTender`, 8 offers: four places | 9,392,160 | 2,847,000 | 3,733,525 |
-| `countTender`, 8 offers: the other four | 9,392,160 | 2,847,000 | 3,621,763 |
-| `withdraw` | 9,334,384 | 3,001,032 | 1,905,913 |
-| `countTender`, 4 offers: order and places | 9,178,608 | 3,287,000 | 3,531,753 |
-| `settlePartialSale` | 8,191,032 | 1,140,000 | 2,042,630 |
-| `withdrawCash` | 7,122,352 | 2,541,032 | 1,635,063 |
+| `lend` | 9,629,384 | 3,785,032 | 2,085,207 |
+| `countTender`, 8 offers: four places | 9,392,160 | 2,847,000 | 3,733,547 |
+| `countTender`, 8 offers: the other four | 9,392,160 | 2,847,000 | 3,621,785 |
+| `withdraw` | 9,334,384 | 3,001,032 | 1,905,947 |
+| `countTender`, 4 offers: order and places | 9,178,608 | 3,287,000 | 3,531,775 |
+| `settlePartialSale` | 8,191,032 | 1,140,000 | 2,042,652 |
+| `withdrawCash` | 7,122,352 | 2,541,032 | 1,635,097 |
 | `tallyBids`, full sale | 6,470,096 | 1,776,030 | 3,265,732 |
-| `repay` | 6,043,320 | 2,175,032 | 1,606,120 |
+| `repay` | 6,043,320 | 2,175,032 | 1,606,132 |
 | `bid` | 5,079,288 | 2,612,032 | 1,368,715 |
-| `confirmShortfall` | 4,754,194 | 1,870,034 | 840,041 |
-| `checkCoverage` | 4,729,162 | 1,870,034 | 1,036,571 |
-| `refundTender` | 4,688,256 | 1,888,000 | 3,007,766 |
-| `deposit` | 3,501,256 | 1,713,032 | 1,377,927 |
-| `settleBid` | 2,564,256 | 424,032 | 1,700,467 |
-| `buyPosition` | 2,521,192 | 963,000 | 1,844,000 |
-| `collect` | 2,507,032 | 2,290,000 | 479,079 |
+| `confirmShortfall` | 4,754,194 | 1,870,034 | 840,064 |
+| `checkCoverage`, when the nine masks change | 5,800,226 | 1,992,032 | 2,310,624 |
+| `checkCoverage` | 5,530,226 | 1,992,032 | 1,570,967 |
+| `refundTender` | 4,688,256 | 1,888,000 | 3,007,788 |
+| `deposit` | 3,501,256 | 1,713,032 | 1,377,939 |
+| `settleBid` | 2,564,256 | 424,032 | 1,700,489 |
+| `buyPosition` | 2,521,192 | 963,000 | 1,844,058 |
+| `collect` | 2,507,032 | 2,290,000 | 479,101 |
 | `openTender` | 1,773,032 | 1,623,000 | 730,319 |
 | `offerLoan` | 1,140,224 | 611,000 | 1,392,310 |
-| `addCash` | 978,160 | 437,000 | 1,040,429 |
-| `tallyVote` | 832,172 | 250,934 | 717,669 |
-| `resolveVerdict` | 636,000 | 144,000 | 886,704 |
+| `addCash` | 978,160 | 437,000 | 1,040,451 |
+| `tallyVote` | 832,172 | 250,934 | 717,715 |
+| `resolveVerdict` | 636,000 | 144,000 | 886,714 |
 | `declareDebt` | 474,000 | 324,000 | 656,377 |
 | `requestClose` | 407,000 | 407,000 | 200,155 |
 

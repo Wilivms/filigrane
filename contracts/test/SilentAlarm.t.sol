@@ -26,6 +26,14 @@ contract SilentAlarmTest is VaultTest {
         _fails(IVaultErrors.NoAlarm.selector, L1, confirm);
     }
 
+    function test_an_answer_counts_until_its_last_second() public {
+        _twoLoans();
+        _setPrice(45);
+        assertFalse(_holds());
+        vm.warp(block.timestamp + vault.delays().grace + vault.delays().alarmWindow);
+        assertTrue(_confirmShortfall(L1));
+    }
+
     /// The vault recovers, a routine check sees it, then the price falls again: a new grace period is needed.
     function test_attack_an_old_answer_after_a_recovery() public {
         _twoLoans();

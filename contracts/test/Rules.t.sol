@@ -149,6 +149,18 @@ contract RulesTest is VaultTest {
         assertFalse(vault.position(Rank.Junior, X1).served);
     }
 
+    /// @dev At this price, the amount of the reserve and the amount of asset it covers are the same number. One does not hide the other.
+    function test_a_seat_with_a_reserve_equal_to_its_asset_is_not_empty() public {
+        _setPrice(500);
+        _register(X1, 0, 50_000);
+        _repay(Rank.Junior, X1, ALL);
+        Position memory seat = vault.position(Rank.Junior, X1);
+        assertEq(_clear(seat.reserve), 10_000);
+        assertEq(_clear(seat.outside), 10_000);
+        _send("requestClose", X1, abi.encodeCall(vault.requestClose, (Rank.Junior, X1)));
+        assertFalse(plaintextOf(vault.position(Rank.Junior, X1).closeCheck));
+    }
+
     /// @dev The seat of second rank closes. An offer of resale only exists there, so closing a first-rank seat keeps it.
     function test_closing_a_senior_seat_keeps_the_junior_offer() public {
         _seat(Rank.Senior, X1);
