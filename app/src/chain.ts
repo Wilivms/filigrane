@@ -196,7 +196,7 @@ function open(signer: LocalAccount | Address, as?: Address): Session {
   const own = typeof signer !== "string", address = getAddress(own ? signer.address : signer);
   const wallet = createWalletClient({ ccipRead: false, account: signer, chain, transport: own ? sending : custom(ethereum()) });
   const zamaChain = { ...(local ? zamaLocalStack : zamaBscTestnet), network: rpcUrl };
-  const sdk = new ZamaSDK(createConfig({ chains: [zamaChain], publicClient: client, walletClient: wallet, storage: memory(), relayers: { [zamaChain.id]: local ? cleartext() : web({ offloadWorker: encryptWorker, batchRpcCalls: true }) } } as never));
+  const sdk = new ZamaSDK(createConfig({ chains: [zamaChain], publicClient: client, walletClient: wallet, storage: memory(), relayers: { [zamaChain.id]: local ? cleartext() : web({ offloadWorker: encryptWorker, batchRpcCalls: true }) }, telemetry: "off" } as never));
   return { address: as ?? address, reader: as && address, may: new Map(), signer: own ? signer : address, wallet, sdk, clear: new Map(), refused: new Set() };
 }
 

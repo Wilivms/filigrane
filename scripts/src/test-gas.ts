@@ -22,7 +22,7 @@ const get = (address: Address, functionName: string, args: unknown[] = []) => cl
 
 async function encrypt(contractAddress: Address, userAddress: Address, value: bigint): Promise<Hex[]> {
   const chain = { ...zamaChain, network: url }, walletClient = createWalletClient({ account: userAddress, chain: bscTestnet, transport });
-  const config = { chains: [chain], publicClient: client, walletClient, storage: memoryStorage, relayers: { [chain.id]: node() }, runtime: { singleThread: true } };
+  const config = { chains: [chain], publicClient: client, walletClient, storage: memoryStorage, relayers: { [chain.id]: node() }, telemetry: "off", runtime: { singleThread: true } };
   const sdk = new ZamaSDK(createConfig(config as unknown as Parameters<typeof createConfig>[0]));
   const { encryptedValues, inputProof } = await sdk.encrypt({ values: [{ value, type: "euint64" as const }], contractAddress, userAddress });
   return [...encryptedValues, inputProof] as Hex[];

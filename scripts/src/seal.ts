@@ -52,7 +52,7 @@ if (process.env.SEAL_RPC && process.send) {
       const publicClient = createPublicClient({ chain: bscTestnet, transport });
       const walletClient = createWalletClient({ account: user, chain: bscTestnet, transport });
       const chain = { ...zamaChain, network: process.env.SEAL_RPC };
-      const config = { chains: [chain], publicClient, walletClient, storage: memoryStorage, relayers: { [chain.id]: node() }, runtime: { singleThread: true } };
+      const config = { chains: [chain], publicClient, walletClient, storage: memoryStorage, relayers: { [chain.id]: node() }, telemetry: "off", runtime: { singleThread: true } };
       const sdk = new ZamaSDK(createConfig(config as unknown as Parameters<typeof createConfig>[0]));
       const { encryptedValues, inputProof } = await sdk.encrypt({
         values: values.map((value) => ({ value: BigInt(value), type: "euint64" as const })),

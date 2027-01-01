@@ -155,6 +155,7 @@ export class Actor {
         walletClient: this.wallet,
         storage: memoryStorage,
         relayers: { [zamaChain.id]: local ? cleartext() : node() },
+        telemetry: "off",
       } as Parameters<typeof createConfig>[0]),
     );
   }
