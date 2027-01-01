@@ -1,8 +1,8 @@
 /**
- * What goes wrong at the worst moment of a loan: two clicks instead of one, a tab closed while the transaction travels, the same
+ * What goes wrong at the worst moment of a loan: two clicks instead of one, a tab closed while the transaction travels, another page opened, the same
  * account in two tabs, a service of Zama that refuses, a node that answers nonsense. Whatever happens, one wish makes one loan.
  *
- *   npm run test:failures -- http://localhost:8123      on a local node. ONLY=twice, closed, tabs, zama or node runs one part.
+ *   npm run test:failures -- http://localhost:8123      on a local node. ONLY=twice, closed, elsewhere, tabs, zama or node runs one part.
  */
 import { DIRECT, ask, circulate, failed, page, rpc, sleep } from "./browser.mjs";
 
@@ -143,10 +143,32 @@ async function node(t) {
   await one(t, 20);
 }
 
+/** A loan is still on its way when the visitor opens another page and types an address there. The end of the loan must not erase it. */
+const HELD = `window.__held=false;{const f=window.fetch.bind(window);window.fetch=async(i,o)=>{const b=String(o?.body??(i instanceof Request?await i.clone().text():''));if(/eth_sendRawTransaction/.test(b))while(window.__held)await new Promise(r=>setTimeout(r,100));return f(i,o)}}`;
+async function elsewhere(t) {
+  await offered(t);
+  await fill(t, 20);
+  await t.run("window.__held=true");
+  await press(t, await button(t));
+  await sleep(2500);
+  await t.run("location.hash='activity'");
+  await t.until("document.querySelector('#activity [data-access=give]')", 20);
+  await t.run("document.querySelector('#activity [data-access=give]').click()");
+  const address = "0x" + "a1".repeat(20), typed = "document.getElementById('aw')?.value";
+  await t.run(`{const e=document.getElementById('aw');e.focus();e.value='${address}';e.dispatchEvent(new Event('input',{bubbles:true}));e.blur()}`);
+  await t.check("the loan is still on its way", t.run(`!${mine}.length`));
+  await t.run("window.__held=false");
+  await t.check("then it is made", t.until(`${mine}.length>0`, 60));
+  await sleep(5000);
+  await t.check("and what was typed on the other page is still there", t.run(`${typed}==='${address}'`));
+  await t.run("location.hash='lend'");
+  await one(t, 20);
+}
+
 await circulate();
 const only = process.env.ONLY, parts = { twice: [twice, ""], 
   "closed before the first transaction": [closed(false, 0), CUT], "closed after the first transaction": [closed(true, 0), CUT], "closed before the second transaction": [closed(false, 1), CUT], "closed after the second transaction": [closed(true, 1), CUT], "closed before the third transaction": [closed(false, 2), CUT], "closed after the third transaction": [closed(true, 2), CUT],
-  unsure: [unsure, DEAF],  tabs: [tabs, ""], zama: [zama, ""], node: [node, MAD] };
+  elsewhere: [elsewhere, HELD], unsure: [unsure, DEAF],  tabs: [tabs, ""], zama: [zama, ""], node: [node, MAD] };
 for (const [name, [work, first]] of Object.entries(parts)) if (!only || name.startsWith(only)) { console.log(`-- ${name}`); await page(0, work, "#positions", DIRECT + first); }
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);
