@@ -424,7 +424,8 @@ contract ModelTest is VaultTest {
         uint256 debt = seniorDebt + juniorDebt + _declared() + asked + asked * limit / 10_000;
         for (uint256 k; k < 4; k++) {
             Promise memory p = promises[S[k]];
-            if (o[k].rate > limit || (block.timestamp < p.until && debt > p.maximum)) o[k].x = 0;
+            // In a tender, a declaration that expired still counts until someone removes it.
+            if (o[k].rate > limit || (p.until != 0 && debt > p.maximum)) o[k].x = 0;
         }
         uint256 left = asked;
         bool[4] memory seen;
@@ -706,6 +707,23 @@ contract ModelTest is VaultTest {
 
     /// forge-config: default.fuzz.runs = 128
     function testFuzz_random_life_matches_the_model(uint256 seed) public {
+        _life(seed);
+    }
+
+    /// @dev Found by 5,500 random lives on 1 January 2027: a tender counted after the maximum of a lender had expired.
+    function test_seeds_that_once_failed_1() public {
+        _life(105151830);
+    }
+
+    function test_seeds_that_once_failed_2() public {
+        _life(73452602261172668911512182640751736837438777267263961252612956406314601041418);
+    }
+
+    function test_seeds_that_once_failed_3() public {
+        _life(10104875014698042934868906827755099995);
+    }
+
+    function _life(uint256 seed) internal {
         _start();
         for (uint256 n; n < 24; n++) {
             seed = uint256(keccak256(abi.encode(seed)));
