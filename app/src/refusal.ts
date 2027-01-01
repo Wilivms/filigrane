@@ -13,6 +13,23 @@ export function isRefusal(error: unknown): boolean {
   return false;
 }
 
+/** Did the answer of the relayer not come in time? */
+export function isLate(error: unknown): boolean {
+  for (let e = error as { name?: string; cause?: unknown } | undefined, n = 0; e && n < 8; e = e.cause as typeof e, n++) if (e.name === "RelayerTimeoutError") return true;
+  return false;
+}
+
+/**
+ * The relayer gives the same question the number of the job it already has: to ask again in the same words is to wait for the same
+ * job, even a stuck one. So after `late` answers that did not come, the amounts are asked in another order, and one alone goes with
+ * one that is already known, of the same contract: the permit already covers it.
+ */
+export function otherwise<T extends { handle: string; contract: string }>(list: T[], late: number, known?: T | null): T[] {
+  if (!late) return list;
+  if (list.length > 1) { const n = 1 + ((late - 1) % (list.length - 1)); return [...list.slice(n), ...list.slice(0, n)]; }
+  return known && list[0] && known.handle !== list[0].handle && known.contract === list[0].contract ? (late % 2 ? [known, ...list] : [...list, known]) : list;
+}
+
 export class Untested extends Error {}
 
 /**

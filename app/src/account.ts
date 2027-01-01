@@ -82,6 +82,8 @@ export interface Network {
   known?: { get: (key: string) => string | null; set: (key: string, value: string) => void };
   /** Time of the chain, in seconds. */
   now: () => number;
+  /** How long an answer of Zama's relayer is waited for, in milliseconds. The library alone would wait for an hour. */
+  patience?: number;
 }
 
 /** An order is short-lived: whoever kept one that failed can bring it back until then, unless another takes its number. */
@@ -202,7 +204,7 @@ export class Reader {
       return Promise.all(items.map((i) => this.readLocally(i.contract, i.handle, owner)));
     }
     const pairs = items.map((i) => ({ encryptedValue: i.handle, contractAddress: i.contract, ...(owner && { ownerAddress: owner }) }));
-    const clear = await decryptValuesFromPairs(this.zama, { pairs, transportKeyPair, signedPermit }).catch((error) => {
+    const clear = await decryptValuesFromPairs(this.zama, { pairs, transportKeyPair, signedPermit, options: { timeout: this.network.patience ?? 180_000 } }).catch((error) => {
       // Zama may have changed its keys since. A person is not asked to sign again for a server that does not answer once.
       if (!isRefusal(error) && ++this.failures >= (this.key.asks ? 3 : 1)) { this.last = null; this.failures = 0; }
       throw error;

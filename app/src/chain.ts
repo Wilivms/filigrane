@@ -6,7 +6,7 @@
 import { packedCall } from "./pack";
 import { encryptWorker, net, close, open as openPrivate, record, rules as gathering, servers } from "./net"; // first: it replaces the fetch of the page
 import { follow, realNow } from "./clock"; // then this: it gives the page the time of the chain
-import { isRefusal, relayerSaid, tryRival } from "./refusal";
+import { isLate, isRefusal, otherwise, relayerSaid, tryRival } from "./refusal";
 import { insist, toBoth } from "./send";
 import { GROUP, Snapshot } from "./snapshot";
 import { forget, keep, known, recall, pairings, keepPairings } from "./memory";
@@ -197,11 +197,16 @@ function memory() {
   return { get: async (k: string) => kept.get(k) ?? null, set: async (k: string, v: unknown) => void kept.set(k, v), delete: async (k: string) => void kept.delete(k) };
 }
 
+/**
+ * How long an answer of Zama's relayer is waited for. It usually takes 3 to 10 seconds, and the library alone would wait for an
+ * hour: one question that stays in the queue kept the page from asking again, and a new account from reading anything.
+ */
+const ANSWER = net.on ? 180_000 : 60_000;
 function open(signer: LocalAccount | Address, as?: Address): Session {
   const own = typeof signer !== "string", address = getAddress(own ? signer.address : signer);
   const wallet = createWalletClient({ ccipRead: false, account: signer, chain, transport: own ? sending : custom(ethereum()) });
   const zamaChain = { ...(local ? zamaLocalStack : zamaBscTestnet), network: rpcUrl };
-  const sdk = new ZamaSDK(createConfig({ chains: [zamaChain], publicClient: client, walletClient: wallet, storage: memory(), relayers: { [zamaChain.id]: local ? cleartext() : web({ offloadWorker: encryptWorker, batchRpcCalls: true }) }, telemetry: "off" } as never));
+  const sdk = new ZamaSDK(createConfig({ chains: [zamaChain], publicClient: client, walletClient: wallet, storage: memory(), relayers: { [zamaChain.id]: local ? cleartext() : web({ offloadWorker: encryptWorker, batchRpcCalls: true, timeout: ANSWER }) }, telemetry: "off" } as never));
   return { address: as ?? address, reader: as && address, may: new Map(), signer: own ? signer : address, wallet, sdk, clear: new Map(), refused: new Set() };
 }
 
@@ -323,7 +328,7 @@ async function searchKey(found: import("./signed").Found): Promise<Hex> {
 /** Two accounts for one key that only signs, a lender and a fund. The page carries the orders, so they follow the private connection. */
 async function signing(key: Key, seat: "lender" | "fund", isPasskey: boolean, firstKeyHash = key.keyHash) {
   const [{ Account }, { kind }] = await Promise.all([import("./account"), import("./signed")]), made = deviceAccounts(firstKeyHash);
-  const network = { client: client as any, zama: local ? zamaLocalStack : zamaBscTestnet, factory: config.accounts!.signed!.factory, protocolConfig: config.accounts!.protocolConfig, known, now: () => Math.floor((globalThis as any).chainNow() / 1000) };
+  const network = { client: client as any, zama: local ? zamaLocalStack : zamaBscTestnet, factory: config.accounts!.signed!.factory, protocolConfig: config.accounts!.protocolConfig, known, now: () => Math.floor((globalThis as any).chainNow() / 1000), patience: ANSWER };
   const [lender, fund] = await Promise.all((["lender", "fund"] as const).map(async (name, n): Promise<Session> => {
     const orders = await Account.open(network, kind(BigInt(n)), key, firstKeyHash);
     return { ...open(made[name]), address: getAddress(orders.address), orders, passkey: isPasskey };
@@ -350,7 +355,7 @@ async function postQuantum(made: Made) {
   opened = made;
   const [{ Account }, { KIND, keyFrom }] = await Promise.all([import("./account"), import("./postquantum")]);
   const zama = local ? zamaLocalStack : zamaBscTestnet, now = () => Math.floor((globalThis as any).chainNow() / 1000);
-  const network = { client: client as any, zama, ...config.accounts!, known, now };
+  const network = { client: client as any, zama, ...config.accounts!, known, now, patience: ANSWER };
   const seat = async (name: "lender" | "fund"): Promise<Session> => {
     const { seed, carrier } = made.postQuantum(name), orders = await Account.open(network, KIND, keyFrom(seed, local));
     return { ...open(carrier), address: getAddress(orders.address), orders };
@@ -516,6 +521,10 @@ function portions<T extends { handle: string }>(list: T[]): T[][] {
   }
   return out;
 }
+/** Answers that did not come in time, and one amount that was read: see `otherwise`. */
+let late = 0, readOnce: { handle: string; contract: Address; by: Session } | null = null;
+/** A new permit also makes another question. Only where the page signs it by itself: nobody is asked to sign again for a server that is late. */
+const renew = (s: Session) => { if (!s.orders && typeof s.signer !== "string") s.sdk = open(s.signer).sdk; };
 /** Decrypts what this account may read. A handle it may not read stays null. A failure is remembered, to be shown. */
 async function decrypt(items: { handle: string; contract: Address }[], s = session) {
   if (!s) return;
@@ -527,7 +536,7 @@ async function decrypt(items: { handle: string; contract: Address }[], s = sessi
     wanted = wanted.filter((_, i) => open[i]);
   }
   if (!wanted.length) return void (s.failed = unsure);
-  const ask = async (list: typeof wanted) => {
+  const ask = async (list: { handle: string; contract: Address }[]) => {
     const asked = list.map((i) => ({ encryptedValue: i.handle as Hex, contractAddress: i.contract }));
     if (s.orders) return void (await readByOrder(s, list));
     const values = s.reader ? await s.sdk.decryption.delegatedDecryptValues(asked, s.address, { waitForPropagation: false }) : await s.sdk.decryption.decryptValues(asked);
@@ -535,8 +544,10 @@ async function decrypt(items: { handle: string; contract: Address }[], s = sessi
   };
   let failures = 0;
   try {
-    for (const some of portions(wanted)) await ask(some);
+    for (const some of portions(wanted)) { await ask(otherwise(some, late, s.orders && readOnce?.by === s ? readOnce : null)); readOnce = { handle: some[0]!.handle, contract: some[0]!.contract, by: s }; }
   } catch (error) {
+    // A question that stays in the queue of the relayer: each of the others would wait as long. The next pass asks again, otherwise.
+    if (isLate(error)) { late++; renew(s); s.failed = true; return; }
     // The visitor closed the wallet: asking again and again would be rude. "Try again" asks once more.
     if (/reject|denied by|user denied|request was closed/i.test(String((error as Error).message)) && !isRefusal(error)) { wanted.forEach((i) => s.refused.add(i.handle)); s.failed = true; return; }
     // One unreadable handle must not hide the others. After three failures in a row, the service is down: the next pass tries again.

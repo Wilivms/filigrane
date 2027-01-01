@@ -1,7 +1,7 @@
 /** Run with `npm test`. The errors are the ones seen on chain 97 on 25 December 2026. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isRefusal, relayerSaid, tryRival, Untested } from "../src/refusal.ts";
+import { isLate, isRefusal, otherwise, relayerSaid, tryRival, Untested } from "../src/refusal.ts";
 
 const named = (name: string, message: string, cause?: unknown) => Object.assign(new Error(message, { cause }), { name });
 const clock = named("NoCiphertextError", "Delegated user decryption: Relayer API error [validation_failed]: Validation failed for 1 field in the request: startTimestamp");
@@ -32,4 +32,22 @@ test("an amount that comes out is reported as such", async () => {
 test("any other answer of the relayer throws", () => {
   assert.throws(() => relayerSaid(400, label("validation_failed")));
   assert.throws(() => relayerSaid(503, null));
+});
+test("an answer that did not come in time is found under the other errors", () => {
+  assert.ok(isLate(named("RelayerRequestFailedError", "Request timed out after 60000ms", named("RelayerTimeoutError", ""))));
+  for (const e of [clock, generic, denied, null]) assert.ok(!isLate(e));
+});
+test("after a late answer, the same amounts are never asked in the first words again", () => {
+  const all = ["a", "b", "c"].map((handle) => ({ handle, contract: "v" })), words = (l: { handle: string }[]) => l.map((i) => i.handle).join("");
+  assert.equal(words(otherwise(all, 0)), "abc");
+  for (let late = 1; late < 9; late++) {
+    const list = otherwise(all, late);
+    assert.notEqual(words(list), "abc");
+    assert.equal([...words(list)].sort().join(""), "abc");
+  }
+  const one = all.slice(0, 1), known = { handle: "k", contract: "v" };
+  assert.equal(words(otherwise(one, 0, known)), "a");
+  assert.deepEqual([1, 2].map((n) => words(otherwise(one, n, known))), ["ka", "ak"]);
+  // Another contract may need another permit, and so another signature.
+  assert.equal(words(otherwise(one, 1, { handle: "k", contract: "w" })), "a");
 });
