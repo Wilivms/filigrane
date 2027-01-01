@@ -93,4 +93,29 @@ contract ReorgTest is VaultTest {
         (ebool second,,,,) = vault.verdict();
         assertEq(plaintextOf(second), said);
     }
+
+    /// Accepted, see SECURITY.md. The same bits of the masks hide the two answers of a check whose block was dropped: whoever
+    /// decrypted both learns that the vault changed side between them, and nothing if it did not. Never which side.
+    function test_a_dropped_check_only_says_if_the_answer_changed() public {
+        _twoLoans();
+        uint256 dropped = vm.snapshotState();
+        uint256 first = _published();
+        vm.revertToState(dropped);
+        assertEq(_published(), first, "the same answer: the same number");
+        vm.revertToState(dropped);
+        _setPrice(40);
+        uint256 places;
+        uint256 other = _published();
+        (uint40 count,,,,, Reader[] memory r) = vault.publishedAnswer();
+        for (uint256 i; i < r.length; i++) {
+            places |= 1 << ((count - 1 + 28 * uint256(r[i].seat)) % 256);
+        }
+        assertEq(first ^ other, places, "another answer: every place turned, in both directions alike");
+    }
+
+    function _published() internal returns (uint256) {
+        _send("checkCoverage", OUTSIDER, abi.encodeCall(vault.checkCoverage, ()));
+        (,,, euint256 word,,) = vault.publishedAnswer();
+        return plaintextOf(word);
+    }
 }

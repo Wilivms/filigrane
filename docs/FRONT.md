@@ -84,6 +84,7 @@ Every amount is a `bytes32` handle that anyone can read, and nobody can decrypt 
 | Amount moved by an operation | `operation(id).amount` | actor and counterparty |
 | Outcome of an operation | `operation(id).outcome` | actor and counterparty |
 | Coverage yes/no | `coverage()` | fund and the senior lenders at the time of the check |
+| Last published answer | `publishedAnswer()`: `word` with a public decryption, and its own `mask` | everyone decrypts `word`, only a reader of the list decrypts its `mask`. `n = count - 1`. If `from <= n`, the answer is the bit `(n + 28 * seat) % 256` of `word ^ mask` |
 | What a partial sale sells | `lot()` returns (inPart, sold, quantities) | fund, and bidders invited to the sale |
 | Declared outside debt | `declarationOf(lender).debt` | that lender, fund |
 | Its maximum total debt | `declarationOf(lender).maximum` | that lender |

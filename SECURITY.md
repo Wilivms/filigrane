@@ -54,6 +54,9 @@ Each one has a test in `contracts/test/`. Do not reopen them while refactoring.
 | Repaid outside loans still reduce capacity | Releasing the reserve removes the outside position | `test_attack_repaid_outside_loans_still_reduce_capacity` |
 | An amount is estimated from the gas of the transaction | The contract computes on ciphertexts of a fixed size, so the work is the same for any amount. Measured with amounts really encrypted by Zama's network, from zero to 18 × 10¹⁸ units: the same gas to the unit for a deposit, a withdrawal, a loan and a repayment, once the price of the call data is removed. A random ciphertext moves that price by a few tens of gas, even for the same amount | `npm run test:gas` in `scripts`, no key needed, nothing sent |
 | A refusal is guessed from the events or the gas of the transaction | No branch depends on a secret: same events, same gas | `test_a_refusal_looks_like_a_success`, `test_a_refused_loan_costs_the_same_gas_as_an_accepted_one` |
+| A bit of a mask serves twice, so two answers can be compared | Each answer uses the next bit, and a new mask comes after 256 | `test_no_bit_serves_twice` |
+| Checks asked again and again use the masks up | One published answer each half hour at most | `test_attack_checks_that_use_the_masks_up` |
+| A lender who left reads the next answers, or the one who takes its place reads the earlier ones | Each has masks of its own, from its arrival to its departure | `test_attack_a_lender_who_left_and_one_who_arrives` |
 | Someone else's encrypted input is sent again | The input proof is tied to its sender and its contract | `test_attack_stolen_input` |
 
 Attacks on a tender, in [Tender.t.sol](contracts/test/Tender.t.sol). All the cases considered: [DESIGN.md](docs/DESIGN.md#5-blind-tender).
@@ -109,7 +112,7 @@ Attacks on the recovery of a post-quantum account, in [Recovery.t.sol](contracts
 | A request is sent again, kept for later, or used on another account or chain | Number, deadline, chain and account are signed | `test_a_replay_is_refused`, `test_a_request_kept_for_later_dies_with_the_choice`, `test_an_expired_request_is_refused`, `test_a_request_for_another_account_or_chain_is_refused` |
 | Someone puts the key of a victim in charge of an account | The new key signs too | `test_the_new_key_must_agree` |
 | A stranger names the other account of a key, so that the page no longer finds the one it took over | That account comes first for as long as the key holds it, whoever asks | `test_attack_a_stranger_cannot_hide_a_recovered_account` |
-| A key that took over two accounts, or was itself replaced, finds the wrong one | The first one it took over and still holds, else its own address | `test_a_key_that_took_over_two_accounts_always_finds_the_same`, `test_a_key_that_was_replaced_finds_its_own_address_again` |
+| A key that took over two accounts, or was itself replaced, finds the wrong one | The first one named to the factory that it still holds, else its own address. All of them obey it | `test_a_key_that_took_over_two_accounts_always_finds_the_same`, `test_a_key_that_was_replaced_finds_its_own_address_again` |
 | A recovery key that does not work is found out on the day it is needed | It signs its own name when it is chosen | `test_a_recovery_key_that_does_not_work_is_not_taken` |
 | A carrier makes an order of the owner fail to keep the request alive | A failed order cancels nothing, and the owner sends another | `test_an_order_that_fails_cancels_nothing` |
 | The new key had an address of its own, with money in it | That address can still be opened | `test_the_own_account_of_a_new_key_can_still_be_opened` |
@@ -120,6 +123,7 @@ A result computed in a block that the chain then drops has still been seen. On B
 
 - **The decision of a tender was the serious one.** A fund could read who was served, see its block dropped, and cancel with the answer in hand. Now the fund cannot cancel nor take anything out once a count has started, and the count starts three seconds after the last offer.
 - **Accepted:** the outcome of a loan or of a withdrawal gives its author one bit per dropped block, the same bit as by asking normally. The last voter of an exception can also learn one bit that way.
+- **Accepted:** if the block of a check is dropped and the check is done again, the same bit of each mask hides both answers. Whoever decrypted the two numbers knows if the vault changed side between them, seconds apart, not which side.
 - **Safe by themselves:** public answers ask for a proof that a block must contain, and the same request gives the same answer again.
 - **Limit:** if the validators stop agreeing for longer, three seconds are not enough.
 - The page calls an operation done three blocks later, when BSC makes it final. Before that, it asks again and sends the same transaction if a node lost it.
@@ -182,25 +186,34 @@ A result computed in a block that the chain then drops has still been seen. On B
 
 ### Who worries
 
-Nym hides an internet address. It does not hide that an account has a question. A lender who opens the page when prices fall used to name itself: the page asked the node about its own loans and asked Zama's relayer to decrypt them again.
+Nym hides an internet address. It does not hide that an account has a question. A lender who opens the page when prices fall used to name itself: the page asked the node about its own loans, and asked Zama's relayer to decrypt the new answer on coverage with its account.
 
-The attack: four real browsers, each with a lender of the same vault, on a local node behind a journal that writes every request down ([worry.mjs](app/test/worry.mjs)). From these journals, 400 sessions of four lenders are drawn, half of them worried, and a program learns to tell which ones ([worry-attack.mjs](app/test/worry-attack.mjs)). Guessing gives 50%.
+Now **the vault sends the answer, and nobody asks for it by name**. Each reader (the fund and the first-rank lenders) holds a mask: 256 secret bits that the vault draws, which only this reader can decrypt, once. Each half hour at most, a check publishes one number in which every reader has a place, where the answer is turned over or not by one bit of its mask ([Masks.sol](contracts/src/lib/Masks.sol)). Anyone can have this number decrypted, without an account, a signature or a permit, and it says nothing to who has no mask. The page of anyone who takes part in a group of eight vaults asks for the numbers of the whole group, in the same words, whatever its vault and its rank.
 
-| What the servers see | Before | Now |
-|---|---|---|
-| The page alone | 100.0% | 48.3% (45.5 to 51.0) |
-| The guardian alone | 51.1% (48.4 to 53.9) | 51.1% (48.4 to 53.9) |
-| Both | 100.0% | 50.6% (47.8 to 53.5) |
-| The lender presses "Read it" after the fall | | **83.3%** (80.8 to 85.7) |
+The attack: four real browsers, each with a lender of the same vault, on a local node behind a journal that writes every request down ([worry.mjs](app/test/worry.mjs)). Prices fall, a stranger checks the vault, and each lender reads "not covered". From these journals, 400 sessions of four lenders are drawn, half of them worried, and a program that knows how all this works learns to tell which ones ([worry-attack.mjs](app/test/worry-attack.mjs)). Guessing gives 50%.
 
-95% intervals, on 1,600 lenders. What changed: one question reads every lender of a group of vaults and names none ([Snapshot.sol](contracts/src/tools/Snapshot.sol), code that travels with the question and is never deployed), and an account that has already read its amounts in this browser decrypts nothing by itself. Its amounts come from the memory of the browser, encrypted with a key that no script can read.
+| Who attacks, and what it sees | First version | Before the masks | Now |
+|---|---|---|---|
+| The servers, a lender reads the new answer in the page | 100.0% | **83.3%** (80.8 to 85.7) | **50.0%** (47.1 to 52.9) |
+| The same, by another lender of the vault | | | 50.5% (47.6 to 53.4) |
+| The servers, the guardian alone | | 51.1% (48.4 to 53.9) | 50.2% (47.3 to 53.2) |
+| The servers, the page and the guardian | 100.0% | | 51.5% (48.8 to 54.2) |
+| Does anybody worry in this vault? | | | **99.0%** (98.3 to 99.7) |
+
+95% intervals, on 1,600 lenders for the servers, 2,400 for another lender, 800 vaults for the last line. Drawn again twenty times, the interval held 50% each time.
+
+Why it is 50%: in the same situation the four browsers ask the same things, word for word, and no request carries an account. The test checks both on the real requests, and fails otherwise: that is the proof. Nothing then sets the lenders apart, so 50% follows, and the program only confirms it. The number of polls of an open page varies a little, with the time it stays open.
 
 What stays visible:
 
-- **The last line.** Without a guardian, a new amount is read only on demand, and the page says what that shows. Zama's relayer needs the account to check its right, so no page can hide it. With a guardian, its letters bring the amounts it has read at its fixed beat, and the page asks nothing: 0 questions counted after a new check ([letters.mjs](app/test/letters.mjs), [how](docs/GUARDIAN.md#its-letters-to-your-page)). An amount that the guardian does not read, such as the rate of an offer, still waits for a click.
-- The first visit of an account in a browser: it has nothing in memory, so it asks.
+- **That somebody looks at this vault, or at one of the seven others of its group.** The last line: more visits after a fall show that somebody here worries, if nothing else happens in the group. The masks hide who, not that. A node that answers the page knows the group of eight vaults, and so does the relayer.
+- **A vault with one first-rank lender hides nothing**: whoever looks is this lender or the fund. The page says so.
+- **The first visit of an account in a browser** names it: it decrypts its amounts, and its two masks with them.
+- **Two masks last 512 answers**, ten days if one comes each half hour, three weeks if the server asks alone. Anyone can make them come, for the gas. After any operation, the page also takes the mask that comes next. A lender who does none for so long has to press "Read it" once, and the page says what that shows.
+- **Other new amounts**, such as the rate of an offer, wait for that button too. Only the account may read them, so Zama's relayer needs its name. The guardian's letters can bring the amounts of a loan ([how](docs/GUARDIAN.md#its-letters-to-your-page)).
+- **If the published number does not come**, the page says that an answer is not read, and the button with its warning is back. The test makes it happen.
+- **A check that comes less than half an hour after the last published answer is not published** (or a third of the grace period, if that is shorter). Else anyone could use the masks up by asking again and again. The page then keeps the date of the older answer, says that a newer one is not read, and offers no proof from the old one. The next check brings the present answer: the server makes one each hour. "Read it" gives it at once, and names the account.
 - Any operation, for three minutes: the chain has just shown it to everyone.
-- The group of eight vaults that a visitor's own vaults are in, and that somebody opened the page.
 - The requests are real, the behaviour of the lenders is a model: how often a calm or a worried person opens the page is our guess. The guardian is modelled by its fixed beat, which its own test checks.
 
 **Passkey accounts**

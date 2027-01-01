@@ -13,7 +13,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { type Address, type Hex, type TransactionReceipt } from "viem";
-import { abi, Actor, chainId, deployment, events, local, now, sleep, vaultAbi, view, waitUntil, type Handle } from "./chain.js";
+import { abi, Actor, chainId, decryptPublic, deployment, events, local, now, sleep, vaultAbi, view, waitUntil, type Handle } from "./chain.js";
 import { crankVault, Rank, State, type Position } from "./crank.js";
 import { path } from "./paths.js";
 import * as supply from "./supply.js";
@@ -259,6 +259,14 @@ async function default_() {
   const answer = await vault.get<Handle>("coverage");
   assert.equal((await seniors[2]!.read(vault.address, answer))[0], 0n, "short, and only the first rank and the fund know");
   await assert.rejects(operator.sdk.decryption.decryptPublicValues([answer]), "the answer is not public");
+  // The same answer, published under the masks of its readers: a lender decrypts its mask once, and anyone the number.
+  const [count, , checked, word, who, readers] = await vault.get<[number, number, Handle, Handle, Address[], { seat: number; from: number; mask: Handle }[]]>("publishedAnswer");
+  const mine = readers[who.indexOf(seniors[2]!.address)]!, [[mask], said] = [await seniors[2]!.read(vault.address, mine.mask), await decryptPublic(operator, word)];
+  assert.ok(count > mine.from, "an answer was published since this lender came");
+  const bit = ((BigInt(said.values[0]!) ^ mask!) >> BigInt((count - 1 + 28 * mine.seat) % 256)) & 1n;
+  // One answer each half hour at most: the last one can still be the check before the fall.
+  assert.equal(bit, checked === answer ? 0n : 1n, "the lender reads what was published");
+  console.log(`   answer ${count} published, read with the mask of the lender: ${bit ? "covered" : "not covered"}`);
   assert.equal(await vault.state(), State.Open);
   await waitUntil((await newest()) + factory.delays.grace + 1);
   await vault.send(seniors[2]!, "confirm after the grace period", "confirmShortfall");

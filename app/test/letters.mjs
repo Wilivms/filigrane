@@ -14,8 +14,8 @@ if (!rpc) throw new Error("This test needs a local node.");
 const people = await ask("eth_accounts"), EVERY = 6;
 const PRIVATE = "localStorage.setItem('filigrane.private','1');";
 const wallet = (n) => `window.ethereum={request:async({method,params})=>{if(method==='eth_requestAccounts'||method==='eth_accounts')return ['${people[n]}'];if(method==='eth_chainId')return '0x7a69';if(method!=='eth_signTypedData_v4')throw Object.assign(new Error('this wallet only signs'),{code:4200});const r=await fetch('${rpc}',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params:[params[0],JSON.parse(params[1])]})}).then(r=>r.json());if(r.error)throw new Error(r.error.message);return r.result}};`;
-/** Counts the questions that would go to Zama's relayer: on a local node, who may read a value and the value. */
-const COUNT = "window.__secret=0;{const f=window.fetch.bind(window);let g=null;Object.defineProperty(window,'fetch',{configurable:true,get:()=>g??f,set(n){g=(i,o)=>{if(/1e2f86ba|f7c21ff0/.test(String(o?.body??'')))window.__secret++;return n(i,o)}}})}";
+/** Counts the questions to Zama's relayer that name this account: on a local node, may this account read a value? A published answer names nobody. */
+const COUNT = "window.__secret=0;{const f=window.fetch.bind(window);let g=null;Object.defineProperty(window,'fetch',{configurable:true,get:()=>g??f,set(n){g=(i,o)=>{if(/1e2f86ba/.test(String(o?.body??'')))window.__secret++;return n(i,o)}}})}";
 const send = async (from, to, data) => { const hash = await ask("eth_sendTransaction", [{ from, to, data, gas: "0x7a1200" }]); for (let n = 0; n < 60; n++) { const r = await ask("eth_getTransactionReceipt", [hash]); if (r) return r.status === "0x1"; await sleep(100); } return false; };
 const signIn = async ({ run, until }) => { await run("if(Model.net.on)Object.defineProperty(Model.net,'state',{configurable:true,get:()=>'ready',set(){}});document.querySelector('#acc').click()"); await until("document.querySelector('#in [data-a=wallet]')", 10); await run("document.querySelector('#in [data-a=wallet]').click()"); return until("Model.method()==='signs'", 40); };
 await circulate();
@@ -73,7 +73,7 @@ try {
     await check("somebody checks the coverage", send(people[8], vault, "0xfbee7e32"));
     await check("the letter brings the answer", until(`${L}?.news?.covered===true`, 60));
     await run("Model.refresh()"); await sleep(1_500);
-    await check(`the page has it, and has asked nothing to Zama's network: ${await run("window.__secret")} questions, reading "${await run("Model.db.reading")}"`, (await run("window.__secret")) === 0 && (await run("Model.db.reading")) === "all");
+    await check(`the page has it, and has asked nothing to Zama's network in its name: ${await run("window.__secret")} questions, reading "${await run("Model.db.reading")}"`, (await run("window.__secret")) === 0 && (await run("Model.db.reading")) === "all");
     await run("location.hash='positions'"); await click("#positions .tk button", "Guard"); await until(`/It says/.test(${panel})`, 40);
     await check("the panel says what it says", run(`/Its last letter/.test(${panel})&&/Covered/.test(${panel})`));
     if (process.env.SHOTS) for (const [w, h] of [[1280, 900], [390, 844]]) { await cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: w < 500 }); await sleep(500); (await import("node:fs")).writeFileSync(`${process.env.SHOTS}/letters-${w}.png`, Buffer.from((await cdp("Page.captureScreenshot", { captureBeyondViewport: true })).data, "base64")); }

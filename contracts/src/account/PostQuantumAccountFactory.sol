@@ -65,8 +65,9 @@ contract PostQuantumAccountFactory {
     /// @notice Finishes a recovery that waited long enough, and lets `accountOf` find the account from its new key. Anyone
     ///         may call it, also after someone finished the recovery directly.
     /// @dev Only accounts of this factory, whose code is known: the new key signed for this one. Anyone calls this, for any
-    ///      account, so it must not choose between two: the address of a key itself is never written down, and a key that
-    ///      took over several accounts finds the first one for as long as it holds it.
+    ///      account, so it must not move a key that is already found: the address of a key itself is never written down, and
+    ///      a key that took over several accounts finds the first one that was named here, for as long as it holds it. Anyone
+    ///      can be the one who names it. The key obeys in all of them.
     function finishRecovery(address account) external {
         require(created[account], UnknownAccount());
         PostQuantumAccount its = PostQuantumAccount(payable(account));

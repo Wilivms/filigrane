@@ -6,6 +6,7 @@ import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {IVaultEvents} from "../interfaces/IVaultEvents.sol";
 import {Book} from "./Book.sol";
 import {Declarations} from "./Declarations.sol";
+import {Masks} from "./Masks.sol";
 import {Need, Risk, StalePolicy} from "./Risk.sol";
 import {
     ASSETS,
@@ -43,6 +44,7 @@ library Loans {
             Book.setReserve(s, p, lender, FHE.asEuint64(0));
             p.outside = Book.zero();
         }
+        if (rank == Rank.Senior) Masks.enter(s, lender);
         emit IVaultEvents.LenderAdmitted(rank, lender);
     }
 
@@ -329,6 +331,7 @@ library Loans {
                 break;
             }
         }
+        if (rank == Rank.Senior) Masks.leave(s, lender);
         Declarations.leave(s, lender);
         emit IVaultEvents.PositionClosed(rank, lender);
     }

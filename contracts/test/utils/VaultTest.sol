@@ -4,7 +4,7 @@ pragma solidity ^0.8.27;
 import {TestFhevm} from "@fhevm/forge/TestFhevm.sol";
 import {TypedValue} from "@fhevm/forge/TypedValue.sol";
 import {EncryptedInput, LibEncryptedInput} from "@fhevm/forge/LibEncryptedInput.sol";
-import {ebool, euint8, euint64, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
+import {ebool, euint8, euint64, euint256, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {FiligraneFactory} from "../../src/FiligraneFactory.sol";
 import {FiligraneVault} from "../../src/FiligraneVault.sol";
@@ -503,6 +503,17 @@ abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
     function _holds() internal returns (bool) {
         _send("checkCoverage", OUTSIDER, abi.encodeCall(vault.checkCoverage, ()));
         return plaintextOf(vault.coverage());
+    }
+
+    /// @dev What a reader learns from the published answer and its own mask, as the page does it. 0 nothing, 1 covered, 2 short.
+    function _told(address who) internal returns (uint8) {
+        (uint40 count,,, euint256 word, address[] memory all, Reader[] memory r) = vault.publishedAnswer();
+        for (uint256 i; i < all.length; i++) {
+            if (all[i] != who || r[i].seat == 0 || count == 0 || r[i].from >= count) continue;
+            uint256 turned = plaintextOf(word) ^ plaintextOf(r[i].mask);
+            return (turned >> ((count - 1 + 28 * uint256(r[i].seat)) % 256)) & 1 == 1 ? 1 : 2;
+        }
+        return 0;
     }
 
     function _id(bytes memory out) internal pure returns (uint256) {

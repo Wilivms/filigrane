@@ -271,6 +271,28 @@ contract RecoveryTest is Test, PostQuantum {
         assertEq(accounts.accountOf(hash), address(second));
     }
 
+    /// The first one is the first that the factory heard of, whoever told it. The other stays with the key all the same.
+    function test_a_stranger_may_name_the_second_account_first() public {
+        bytes memory other = _publicKey(address(0xB0B));
+        PostQuantumAccount first_ = account;
+        _choose(RECOVERY);
+        _start(RECOVERY, newKey);
+        PostQuantumAccount second = _openOwn(other);
+        (account, key) = (second, other);
+        _choose(RECOVERY);
+        _start(RECOVERY, newKey);
+        skip(RECOVERY_DELAY);
+        first_.finishRecovery();
+        vm.prank(CARRIER);
+        accounts.finishRecovery(address(second));
+        accounts.finishRecovery(address(first_));
+        assertEq(accounts.accountOf(keccak256(newKey)), address(second));
+        _hit(newKey);
+        account = first_;
+        _hit(newKey);
+        assertEq(counter.calls(), 2);
+    }
+
     /// Two recoveries in a row: the key in the middle obeys nobody any more, and no longer finds the account.
     function test_a_key_that_was_replaced_finds_its_own_address_again() public {
         _choose(RECOVERY);

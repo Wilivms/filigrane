@@ -7,6 +7,7 @@ import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {IVaultEvents} from "../interfaces/IVaultEvents.sol";
 import {Book} from "./Book.sol";
 import {Lots} from "./Lots.sol";
+import {Masks} from "./Masks.sol";
 import {Risk} from "./Risk.sol";
 import {Sale} from "./Sale.sol";
 import {ASSETS, TURNS, WATCHES, Position, Rank, State, VaultState, VotePhase, Watch} from "../VaultTypes.sol";
@@ -27,6 +28,7 @@ library Defaults {
             FHE.allow(covered, list[i]);
         }
         s.coverage = covered;
+        Masks.publish(s, covered);
         ebool short = FHE.allowThis(FHE.not(covered));
         _void(s, short);
         _remember(s, short);

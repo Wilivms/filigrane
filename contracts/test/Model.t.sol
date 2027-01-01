@@ -45,6 +45,8 @@ contract ModelTest is VaultTest {
     uint256 internal nextVote;
     Check[4] internal checks;
     uint256 internal lastCheck;
+    uint256 internal toldAt; // date of the last published answer
+    bool internal toldShort;
     mapping(address => Loan) internal loans;
     mapping(address => Promise) internal promises;
     mapping(address => uint256) internal refusals; // on a shortfall
@@ -178,6 +180,7 @@ contract ModelTest is VaultTest {
         delete checks;
         (price, cure, seniorDebt, juniorDebt, reserveCash) = (100, 0, 0, 0, 0);
         (points, pointsUntil, nextVote, lastCheck, resume) = (0, 0, 0, 0, 0);
+        (toldAt, toldShort) = (0, false);
     }
 
     /// @dev Ordinary, post-quantum and signed accounts share every vault of the model, and guards ask for verdicts and payouts.
@@ -453,10 +456,26 @@ contract ModelTest is VaultTest {
         bool short = _short();
         assertEq(_holds(), !short, "coverage");
         short ? refused[12]++ : accepted[12]++;
+        _tell(short);
         _void(short);
         if (block.timestamp < checks[lastCheck].at + 8 hours) return;
         lastCheck = (lastCheck + 1) % 4;
         checks[lastCheck] = Check(block.timestamp, short);
+    }
+
+    /// @dev The same answer, half an hour apart at least, for the fund and the first-rank lenders who were there.
+    function _tell(bool short) internal {
+        address[] memory list = vault.lenders(Rank.Senior);
+        if (list.length == 0) return;
+        bool now_ = block.timestamp >= toldAt + 30 minutes;
+        if (now_) (toldAt, toldShort) = (block.timestamp, short);
+        assertEq(_told(FUND), toldShort ? 2 : 1, "what the fund is told");
+        for (uint256 k; k < 4; k++) {
+            uint8 told = _told(S[k]);
+            if (!vault.position(Rank.Senior, S[k]).admitted) assertEq(told, 0, "who left is told nothing");
+            else if (now_) assertEq(told, short ? 2 : 1, "what a lender is told");
+            else assertTrue(told == 0 || told == (toldShort ? 2 : 1), "never anything else");
+        }
     }
 
     function _void(bool short) internal {

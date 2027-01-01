@@ -127,7 +127,7 @@ contract Snapshot {
 
     function _vault(Notes memory n, FiligraneVault v, uint256 terms, uint256 operations) private view {
         address a = address(v);
-        bytes4[13] memory plain = [
+        bytes4[14] memory plain = [
             v.state.selector,
             v.books.selector,
             v.termsCount.selector,
@@ -136,6 +136,7 @@ contract Snapshot {
             v.sale.selector,
             v.coverageThreshold.selector,
             v.coverage.selector,
+            v.publishedAnswer.selector,
             v.watches.selector,
             v.acceptsDeclarations.selector,
             v.invitesPerLender.selector,

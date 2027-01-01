@@ -1317,6 +1317,66 @@
   },
   {
     "type": "function",
+    "name": "publishedAnswer",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "count",
+        "type": "uint40",
+        "internalType": "uint40"
+      },
+      {
+        "name": "at",
+        "type": "uint40",
+        "internalType": "uint40"
+      },
+      {
+        "name": "checked",
+        "type": "bytes32",
+        "internalType": "ebool"
+      },
+      {
+        "name": "word",
+        "type": "bytes32",
+        "internalType": "euint256"
+      },
+      {
+        "name": "who",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "readers",
+        "type": "tuple[]",
+        "internalType": "struct Reader[]",
+        "components": [
+          {
+            "name": "seat",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "from",
+            "type": "uint40",
+            "internalType": "uint40"
+          },
+          {
+            "name": "mask",
+            "type": "bytes32",
+            "internalType": "euint256"
+          },
+          {
+            "name": "next",
+            "type": "bytes32",
+            "internalType": "euint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "refundTender",
     "inputs": [
       {

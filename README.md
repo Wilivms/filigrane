@@ -123,7 +123,7 @@ Yes. Lenders would see each other's book and rates, and traders could target the
 - Friends of the fund with older loans can delay an honest late lender, by about a day each.
 - The bidders of a partial sale read what is for sale, so they can guess what the vault still holds.
 - An outside lender is not protected if the fund lends to itself through friends at the same rank.
-- Accounts and dates are public onchain. Nym hides where a request comes from, not which account it is about: a lender who presses "Read it" just after prices fell still tells Zama's relayer that this account is looking ([measured](SECURITY.md#who-worries)). A wallet extension can still contact its own servers.
+- Accounts and dates are public onchain. Nym hides where a request comes from, not which account it is about: a lender reads each new answer on coverage without giving its name, but the servers still see that somebody looks at this vault, and the first visit in a browser names the account ([measured](SECURITY.md#who-worries)). A wallet extension can still contact its own servers.
 - Asset prices come from Chainlink, which must be trusted.
 
 All known limits are in [SECURITY.md](SECURITY.md).
@@ -159,7 +159,7 @@ anvil --hardfork osaka                  # in another terminal. It checks passkey
 cd contracts
 export CHAIN_ID=31337 TESTNET_MNEMONIC="test test test test test test test test test test test junk"
 forge script script/LocalStack.s.sol    # Zama Protocol, cleartext test version
-cast rpc anvil_setCode 0x7109709ECfa91a80626fF3989D68f67F5b1DD12D 0x00   # that version calls Foundry's test address
+cast rpc anvil_setCode 0x7109709ECfa91a80626fF3989D68f67F5b1DD12D 0x425f525a6020524460405260605f205f5260205ff3   # that version asks Foundry's test address for its random numbers: 21 bytes that answer one
 forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
 cd ../scripts && npm ci
 npm run export -- 31337

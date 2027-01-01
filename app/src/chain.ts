@@ -217,7 +217,7 @@ function use(next: Session | null) {
   db.tenders = db.tenders.map((t: any) => ({ ...t, asked: null, rate: null, mine: null }));
   db.reading = null;
   // What the previous account could read must not show under the name of the next one, even for a moment.
-  db.loans = db.loans.map((l: any) => ({ ...l, claim: null, reserve: null, declared: null, alarm: null, sale: null }));
+  db.loans = db.loans.map((l: any) => ({ ...l, claim: null, reserve: null, declared: null, alarm: null, told: null, sale: null }));
   db.offers = db.offers.map((o: any) => ({ ...o, rate: null }));
   db.ops = db.ops.map((o: any) => ({ ...o, amt: null, out: null }));
   api.ME = viewing ? { lender: viewing.role === "fund" ? null : account, fund: viewing.role === "fund" || !viewing.role ? account : null } : keys ? { lender: keys.lender.address, fund: keys.fund.address } : { lender: account, fund: account };
@@ -504,6 +504,18 @@ async function readByOrder(s: Session, list: { handle: string; contract: Address
   list.forEach((i, n) => s.clear.set(i.handle, values[n]!));
 }
 const tries = new Map<string, number>();
+/** Zama's network decrypts 2,048 bits in one question at most. The type of a value is in its handle. */
+const BITS: Record<number, number> = { 0: 2, 2: 8, 3: 16, 4: 32, 5: 64, 6: 128, 7: 160, 8: 256 };
+function portions<T extends { handle: string }>(list: T[]): T[][] {
+  const out: T[][] = [];
+  let room = 0;
+  for (const i of list) {
+    const bits = BITS[parseInt(i.handle.slice(62, 64), 16)] ?? 256;
+    if (bits > room) { out.push([]); room = 2_048; }
+    out.at(-1)!.push(i); room -= bits;
+  }
+  return out;
+}
 /** Decrypts what this account may read. A handle it may not read stays null. A failure is remembered, to be shown. */
 async function decrypt(items: { handle: string; contract: Address }[], s = session) {
   if (!s) return;
@@ -523,12 +535,12 @@ async function decrypt(items: { handle: string; contract: Address }[], s = sessi
   };
   let failures = 0;
   try {
-    await ask(wanted);
+    for (const some of portions(wanted)) await ask(some);
   } catch (error) {
     // The visitor closed the wallet: asking again and again would be rude. "Try again" asks once more.
     if (/reject|denied by|user denied|request was closed/i.test(String((error as Error).message)) && !isRefusal(error)) { wanted.forEach((i) => s.refused.add(i.handle)); s.failed = true; return; }
     // One unreadable handle must not hide the others. After three failures in a row, the service is down: the next pass tries again.
-    for (const i of wanted) {
+    for (const i of wanted.filter((i) => !s.clear.has(i.handle))) {
       if (failures === 3) break;
       await ask([i]).then(() => { failures = 0; }, (e) => {
         if (!isRefusal(e)) return void failures++;
@@ -563,17 +575,18 @@ async function openMail() {
  * What the page decrypts by itself. Zama's relayer sees which account asks, and when: an account that asks just after prices fell
  * says that it worries. So, with the private connection, an account that has read its amounts here before asks nothing on its own.
  * Its amounts come from the memory of this browser, and new ones wait until somebody asks for them. After an operation of this
- * account there is nothing to hide: everyone has just seen it onchain. Returns how many amounts wait.
+ * account there is nothing to hide: everyone has just seen it onchain. Returns how many amounts wait. `along` are read with the
+ * others, and never make a question by themselves.
  */
 /** The outcome of an operation is being read: the other amounts let it pass, since the mixnet carries a few kilobytes a second. */
 let urgent: Promise<unknown> | null = null;
-async function asked(s: Session, items: { handle: string; contract: Address }[]): Promise<number> {
+async function asked(s: Session, items: { handle: string; contract: Address }[], along: typeof items = []): Promise<number> {
   const discreet = net.on && s === session && !guest && !s.reader;
   if (discreet && !s.recalled) { const kept = await recall(s.address); for (const [h, v] of kept) if (!s.clear.has(h)) s.clear.set(h, v); s.recalled = kept.size ? "some" : "nothing"; }
   const wait = new Set(items.map((i) => i.handle).filter((h) => h !== ZERO && !s.clear.has(h) && !s.refused.has(h)));
   await urgent;
   if (discreet && s.recalled === "some" && !s.wants && performance.now() - minedAt > 180_000) return wait.size;
-  await decrypt(items, s);
+  await decrypt(wait.size || !discreet ? [...items, ...along] : items, s);
   if (!s.failed) s.wants = false;
   if (discreet && s.clear.size !== s.kept) { await keep(s.address, s.clear); s.kept = s.clear.size; if (s.kept) s.recalled = "some"; }
   return 0;
@@ -610,9 +623,9 @@ const from = (snapshot: Snapshot) => <T>(address: Address, abi: Abi, name: strin
 };
 async function readVault(id: Address, look: ReturnType<typeof from> = read): Promise<Vault> {
   const get = <T>(name: string, args: unknown[] = []) => look<T>(id, vaultAbi, name, args);
-  const [borrower, state, books, senior, junior, termsCount, opsCount, exception, sale, threshold, prices, coverage, watches, accepts, seats] = await Promise.all([
+  const [borrower, state, books, senior, junior, termsCount, opsCount, exception, sale, threshold, prices, coverage, watches, accepts, seats, published] = await Promise.all([
     get<Address>("borrower"), get<number>("state"), get<any[]>("books"), get<Address[]>("lenders", [0]), get<Address[]>("lenders", [2]), get<bigint>("termsCount"), get<bigint>("operationsCount"), get<any>("exception"), get<any[]>("sale"), get<bigint>("coverageThreshold"),
-    Promise.all([0, 1, 2].map((i) => get<[bigint, boolean]>("priceOf", [i]))), get<string>("coverage"), get<[{ at: number }[], number]>("watches"), get<boolean>("acceptsDeclarations"), get<bigint>("invitesPerLender"),
+    Promise.all([0, 1, 2].map((i) => get<[bigint, boolean]>("priceOf", [i]))), get<string>("coverage"), get<[{ at: number }[], number]>("watches"), get<boolean>("acceptsDeclarations"), get<bigint>("invitesPerLender"), get<any[]>("publishedAnswer"),
   ]);
   const last = (n: bigint, max: number) => Array.from({ length: Math.min(Number(n), max) }, (_, k) => Number(n) - 1 - k);
   const [positions, terms, operations, bidders] = await Promise.all([
@@ -630,7 +643,7 @@ async function readVault(id: Address, look: ReturnType<typeof from> = read): Pro
   const own = account && sale[0] > 0 ? await Promise.all([get<any>("bidOf", [sale[0], account]), get<boolean>("isInvited", [account])]) : null;
   const voted = senior.some((a) => same(a, account)) && exception.round > 0 ? await get<boolean>("hasVoted", [exception.round, account]) : false;
   const collected = account && VAULT_STATES[state] === "settled" ? await Promise.all([0, 1, 2].map((rank) => get<boolean>("hasCollected", [rank, account]))) : [];
-  return { id, borrower, state: VAULT_STATES[state]!, raw: { surplusLeft: surplusLeft(id, borrower, VAULT_STATES[state] === "settled" && sale[7] > 0n), coverage, tender, watches: watches[0], lastWatch: watches[1], accepts, declared: declared.filter((d) => d.until > 0), lot, soldInPart, refusedAt, seats: Number(seats), collected, books, positions, terms, operations, opsCount, exception, sale, threshold, prices, bidders, own, voted } };
+  return { id, borrower, state: VAULT_STATES[state]!, raw: { surplusLeft: surplusLeft(id, borrower, VAULT_STATES[state] === "settled" && sale[7] > 0n), coverage, published, tender, watches: watches[0], lastWatch: watches[1], accepts, declared: declared.filter((d) => d.until > 0), lot, soldInPart, refusedAt, seats: Number(seats), collected, books, positions, terms, operations, opsCount, exception, sale, threshold, prices, bidders, own, voted } };
 }
 
 /** Funds that can still collect what remains of their sale. No reader of the vault says it, so the call is tried, for every sold vault and whoever is looking. Once collected, it is never asked again. */
@@ -717,16 +730,22 @@ async function load(near = false) {
 }
 
 /** Decrypts what this account may read in the vaults, and prepares every figure of the page. */
-async function arrange(at: Session | null, look: ReturnType<typeof from> = read) {
+async function arrange(at: Session | null, look: ReturnType<typeof from> = read, heard = false) {
   if (account) {
-    const ask: { handle: string; contract: Address }[] = [];
+    const ask: { handle: string; contract: Address }[] = [], along: typeof ask = [];
     const me = (a: string) => same(a, account);
+    // The figures do not wait for the published answers. They are drawn again when these come, or fail to.
+    if (!heard) void hear(vaults.filter((v) => me(v.borrower) || v.raw.positions.some((p: any) => me(p.who))), look).then((some) => { if (some && session === at) return arrange(at, look, true).then(() => api.onchange?.()); }).catch(() => {});
     for (const v of vaults) {
       const add = (...handles: string[]) => handles.forEach((handle) => ask.push({ handle, contract: v.id })), r = v.raw, mine = me(v.borrower);
       const lender = r.positions.some((p: any) => p.rank === 0 && me(p.who));
       if (mine) add(...r.books[0], ...r.books[1], ...r.books[2], r.books[3]);
       if (r.lot && (r.own?.[1] || (mine && r.lot[0]))) add(...r.lot[2]);
-      if (mine || lender) add(r.coverage);
+      // The mask says every answer that the vault publishes, so the account asks for it once, and for none of the answers.
+      const mask = (mine || lender) && maskOf(v);
+      if (mask) { add(mask.mask); along.push({ handle: mask.next, contract: v.id }); }
+      const [count, , checked, word] = r.published;
+      if ((mine || lender) && (!mask || (mask.from < count && (checked !== r.coverage || (deafTo.get(word) ?? 0) > 1)))) add(r.coverage); // a later check, or a number that does not come
       for (const d of r.declared) if (mine || me(d.who)) add(d.debt, ...(me(d.who) ? [d.maximum] : []));
       for (const p of r.positions) if (mine || me(p.who)) add(p.claim, ...(p.rank === 2 ? [p.reserve] : []));
       for (const t of r.terms) if (mine || me(t.lender)) add(t.interestBps);
@@ -739,7 +758,7 @@ async function arrange(at: Session | null, look: ReturnType<typeof from> = read)
     }
     const balance = await look<string>(factory.cash, assetAbi, "confidentialBalanceOf", [account]);
     ask.push({ handle: balance, contract: factory.cash });
-    const later = await asked(at!, ask);
+    const later = await asked(at!, ask, along);
     if (session !== at) return;
     db.cash.lender = db.cash.fund = amount(balance);
     // What the page may say about them: all of them, some, none, or nothing to read.
@@ -753,7 +772,7 @@ async function arrange(at: Session | null, look: ReturnType<typeof from> = read)
   api.featured = (open.find((v) => same(v.id, config.demo?.open)) ?? open[0] ?? vaults.at(-1))?.id ?? null;
   if (!viewing?.role) db.operations = vaults.reduce((n, v) => n + Number(v.raw.opsCount), 0);
   const now = Date.now();
-  db.loans = vaults.filter((v) => v.state === "open" || v.state === "confirming" || (v.state !== "settled" && v.raw.lot?.[0])).flatMap((v) => v.raw.positions.filter((p: any) => p.due > 0).map((p: any) => ({ id: `${v.id}${p.rank}${p.who}`, v: v.id, who: p.who, rank: p.rank === 0 ? 1 : 2, claim: amount(p.claim), reserve: p.rank === 2 ? amount(p.reserve) : null, due: p.due * 1000, accepts: v.raw.accepts, declared: declarationOf(v, p.who), alarm: alarmOf(v, p), sale: p.offer && BigInt(p.offer.buyer) !== 0n ? { buyer: p.offer.buyer, price: amount(p.offer.price) } : null })));
+  db.loans = vaults.filter((v) => v.state === "open" || v.state === "confirming" || (v.state !== "settled" && v.raw.lot?.[0])).flatMap((v) => v.raw.positions.filter((p: any) => p.due > 0).map((p: any) => ({ id: `${v.id}${p.rank}${p.who}`, v: v.id, who: p.who, rank: p.rank === 0 ? 1 : 2, claim: amount(p.claim), reserve: p.rank === 2 ? amount(p.reserve) : null, due: p.due * 1000, accepts: v.raw.accepts, declared: declarationOf(v, p.who), alarm: alarmOf(v, p), told: p.rank === 0 ? toldOf(v) : null, alone: v.raw.positions.filter((q: any) => q.rank === 0).length === 1, sale: p.offer && BigInt(p.offer.buyer) !== 0n ? { buyer: p.offer.buyer, price: amount(p.offer.price) } : null })));
   db.offers = vaults.filter((v) => v.state === "open").flatMap((v) => v.raw.terms.filter((t: any) => !t.used && t.due * 1000 > now).map((t: any) => { const rate = value(t.interestBps); return { id: `${v.id}${t.n}`, n: t.n, v: v.id, to: t.lender, accepts: v.raw.accepts, rank: t.rank === 0 ? 1 : 2, days: Math.max(1, Math.round((t.due * 1000 - now) / 864e5)), due: t.due * 1000, rate: rate === undefined ? null : Number(rate) / 100 }; }));
   db.ops = vaults.flatMap((v) => v.raw.operations.map((o: any) => { const units = value(o.amount), out = value(o.outcome); return { id: `${v.id}${o.n}`, n: o.n, at: o.timestamp * 1000, v: v.id, who: o.actor, to: BigInt(o.counterparty) === 0n ? null : o.counterparty, kind: KINDS[o.kind], amt: o.asset === NO_ASSET || units === undefined ? dollars(units) : usd(o.asset, units, v.raw.prices[o.asset][0]), out: out === undefined ? null : Number(out), handle: o.amount }; })).sort((a: any, b: any) => b.at - a.at);
   /** Positions other lenders offer to this account. */
@@ -837,6 +856,39 @@ function declarationOf(v: Vault, who: string | null) {
   const d = v.raw.declared.find((d: any) => same(d.who, who));
   return d && d.until * 1000 > Date.now() ? { until: d.until * 1000, debt: amount(d.debt), maximum: amount(d.maximum) } : null;
 }
+/**
+ * The answers on coverage that the vaults publish under the masks of their readers (Masks.sol). Anyone can have them decrypted, and the
+ * question names no account. It is asked for the whole group of eight vaults at once, always the same way, so that it says no more
+ * than the reading of the chain: somebody who takes part in this group looks at it, whatever its vault and its rank.
+ */
+const words = new Map<string, bigint>(), deafTo = new Map<string, number>();
+const maskOf = (v: Vault) => { const [, , , , who, readers] = v.raw.published as [number, number, string, string, string[], { seat: number; from: number; mask: string; next: string }[]], n = account ? who.findIndex((a) => same(a, account)) : -1; return n >= 0 && readers[n]!.seat > 0 ? readers[n]! : null; };
+/** One question for each group of these vaults, if any answer of the group is new. Returns false if there was none. */
+async function hear(list: Vault[], look: ReturnType<typeof from>): Promise<boolean> {
+  const all = last?.get<Address[]>(factory.address, factoryAbi, "vaults") ?? [], groups = [...new Set(list.map((v) => Math.floor(all.indexOf(v.id) / GROUP)))].filter((g) => g >= 0), s = session!;
+  const some = await Promise.all(groups.map(async (g) => {
+    const answers = (await Promise.all(all.slice(g * GROUP, (g + 1) * GROUP).map((v) => look<any[]>(v, vaultAbi, "publishedAnswer")))).filter((a) => a[0] > 0).map((a) => a[3] as string);
+    if (answers.every((h) => words.has(h))) return false;
+    const ask = async (list: string[]) => { const { clearValues } = await s.sdk.decryption.decryptPublicValues(list as Hex[]); for (const h of list) words.set(h, BigInt((clearValues as any)[h])); };
+    // One number that is not ready must not hide the seven others. The button that reads with the account comes back after two failures.
+    await ask(answers).catch(() => Promise.all(answers.map((h) => ask([h]).catch(() => void deafTo.set(h, (deafTo.get(h) ?? 0) + 1)))));
+    return true;
+  }));
+  return some.includes(true);
+}
+/** What the last published answer says to this account. */
+function heard(v: Vault): bigint | undefined {
+  const [count, , , word] = v.raw.published, mask = maskOf(v), held = mask && clear.get(mask.mask), said = words.get(word);
+  if (!mask || held === undefined || held === null || said === undefined || mask.from >= count) return undefined;
+  return ((said ^ held) >> BigInt((count - 1 + 28 * mask.seat) % 256)) & 1n;
+}
+/** Was the vault covered at its last check? Unknown if the last check came too soon after the last published answer. */
+const covers = (v: Vault) => value(v.raw.coverage) ?? (v.raw.published[2] === v.raw.coverage ? heard(v) : undefined);
+/** The last answer that the page can show, with its time when the chain gives it. */
+function toldOf(v: Vault) {
+  const own = v.raw.coverage === ZERO ? undefined : clear.get(v.raw.coverage), covered = own ?? heard(v), [, at, checked] = v.raw.published;
+  return covered === undefined ? null : { covered: covered === 1n, at: own === undefined || v.raw.coverage === checked ? at * 1000 : null };
+}
 /** First check of this page that found a vault short. An answer kept before it may be a good one. */
 const shortSince = new Map<Address, number>();
 /** The problem that concerns a position: a missed due date of its own, or a shortfall of the vault for the first rank. `ready` is when it can ask for the public answer, 0 if a private check must come first. */
@@ -845,7 +897,7 @@ function alarmOf(v: Vault, p: any) {
   if (p.due > 0 && p.due < now) return value(p.claim) === 0n ? null : { kind: "overdue", ready: p.from * 1000 };
   if (p.rank !== 0) return null;
   const list = v.raw.watches.map((w: any) => w.at) as number[], next = (list[v.raw.lastWatch]! + grace / (list.length - 1)) * 1000;
-  if (value(v.raw.coverage) !== 0n) return { kind: "shortfall", ready: 0, short: false, next };
+  if (covers(v) !== 0n) return { kind: "shortfall", ready: 0, short: false, next };
   const kept = list.filter((at) => at > 0 && at >= (shortSince.get(v.id) ?? 0) && now < at + grace + alarmWindow);
   return { kind: "shortfall", ready: kept.length ? (Math.max(Math.min(...kept), v.raw.refusedAt) + grace) * 1000 : 0, short: true, next };
 }

@@ -46,6 +46,22 @@ The tables below are the first plan, unchanged.
 | A paid lender claims a missed payment | the verdict says no, and the fund can close an empty position |
 | The fund empties the vault between the due date and the verdict | claims past their due date count as claims to cover for loans and withdrawals |
 
+### Reading the answer without a name
+
+**Problem.** To decrypt, an account names itself to Zama's relayer. A lender that did it after each fall was told from the others 83.3% of the time.
+
+**Rule.** The vault gives each reader two masks of 256 random bits, and publishes each answer in one public number, turned over by one bit of each mask. 9 readers, 28 bits apart: two readers never meet.
+
+| Considered | Why not, or what it costs |
+|---|---|
+| One reading key shared by the vault, made by the fund | a prototype worked. But the fund must make it, a wrong one must be noticed, every departure asks for a new one, and then each lender must name itself to read it. A newcomer could read the earlier answers |
+| The vault publishes the answer under one mask for all | the same problem at each departure |
+| One bit drawn at each check | each reader would have to ask for that bit, with its name |
+| A mask stretched by a formula | not proven secret. Real random bits are, as long as each serves once |
+| **A mask for each reader (kept)** | 0.7M HCU and 0.4M gas more for a check with eight lenders, and 0.3M HCU more once every 256 answers. An arrival costs two draws and touches nobody else |
+
+What it does not hide: [SECURITY.md](../SECURITY.md#who-worries).
+
 ## 3. Secret declarations of outside debt
 
 **Rule.** If the fund accepted it at creation, a lender may declare what it lent to this fund elsewhere, and a maximum total debt. Its next loan passes only if first-rank lenders stay covered and if the total (claims of the vault, declarations, new loan) is at most this maximum.
@@ -198,7 +214,7 @@ The public sees who took part and when, the due date, and that a decision was ma
 - **Why a power so small.** A second key with full power is a second door. This one opens only if nobody is home for a week.
 - **Why any order cancels.** An owner who still has the key does not need to learn a special gesture: using the account is enough.
 - **The new key keeps the address**, so the loans, the seats and the rights to read stay where they are. Amounts already readable by the account are read with the new key.
-- **The factory remembers** which account a key took over, so that the page finds it from the key alone, for as long as the key still holds that account. The address that this key would have had by itself can still be opened (`createOwnAndExecute`), and naming it changes nothing: the account that was taken over comes first. A key that took over two accounts finds the first one.
+- **The factory remembers** which account a key took over, so that the page finds it from the key alone, for as long as the key still holds that account. The address that this key would have had by itself can still be opened (`createOwnAndExecute`), and naming it changes nothing: the account that was taken over comes first. A key that took over two accounts finds the first one that was named to the factory, by anyone, and both obey it.
 
 Measured with the verifiers of BSC testnet, by calls that change nothing: 168,581 gas to choose the key, 91,754 to ask, 28,419 to finish, without the price of the bytes.
 

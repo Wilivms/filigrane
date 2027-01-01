@@ -98,7 +98,7 @@ Nothing goes out. The program closes, waits, opens another tunnel, and tells the
 - The gateway sees the address of the lender and a steady flow of encrypted packets, so it knows that this computer uses Nym.
 - The names of the gateways are resolved by the DNS server of the computer.
 - A guardian that starts again reads the same fixed window of blocks as one that never stopped, so its questions do not say that it was away ([restart.test.ts](../scripts/test/restart.test.ts)).
-- The node and the relayer see the content of the requests: which vault, which account. They do not see from where. The beat is fixed, so they do not see worry either ([measured](../SECURITY.md#who-worries)).
+- The node and the relayer see the content of the requests: which vault, which account. They do not see from where. The beat is fixed, so they do not see worry either ([measured](../SECURITY.md#who-worries)). The published answers of the vault would not help it: it must know every check, not one each half hour, and its beat already hides the worry.
 - Whoever has the pairing line can read the news of the loan, amounts included, while the guardian runs. It gives no right to act. The browser keeps it encrypted, and signing out deletes it.
 - An alert can be late by one beat, and a page that is closed shows nothing.
 - A public node keeps about an hour of events. After a longer stop, the guardian waits until it has followed a whole grace period again before it asks for a verdict.

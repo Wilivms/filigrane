@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {ebool, euint8, euint16, euint64} from "@fhevm/solidity/lib/FHE.sol";
+import {ebool, euint8, euint16, euint64, euint256} from "@fhevm/solidity/lib/FHE.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {IPriceFeed} from "./interfaces/IPriceFeed.sol";
 
@@ -32,6 +32,9 @@ uint256 constant MAX_TERM = 365 days;
 /// @dev Answers of `checkCoverage` kept while a grace period runs. A new one is kept every third of that period, so one
 ///      of the four is always at least one grace period old, however often the check is called.
 uint256 constant WATCHES = 4;
+/// @dev Least time between two answers published under the masks of their readers, or a third of the grace period if that
+///      is shorter. See `Masks`.
+uint256 constant ANSWER_EVERY = 30 minutes;
 /// @dev Rounds of a partial sale before the full sale.
 uint8 constant PARTIAL_ROUNDS = 2;
 /// @dev After a partial sale, each lender with an older due date delays the next ones by this part of the grace period.
@@ -187,6 +190,24 @@ struct Watch {
     ebool short;
 }
 
+/// @notice A reader of the published answers. It can decrypt its two masks, and nobody else can.
+struct Reader {
+    uint8 seat; // its place in the published number, from 1. 0 for who is not a reader
+    uint40 from; // number of the first answer under `mask`
+    euint256 mask;
+    euint256 next; // the one after, given in advance
+}
+
+/// @notice The last answer on coverage that was published under the masks of its readers.
+struct Answers {
+    uint40 count; // answers published until now
+    uint40 at; // date of the last one
+    uint16 taken; // one bit per seat
+    ebool checked; // the private answer it repeats
+    euint256 word; // public, and noise for who has no mask
+    mapping(address => Reader) readers;
+}
+
 /// @notice What a lender says it lent to this borrower outside the vault.
 struct Declaration {
     uint40 until; // 0 if none
@@ -258,6 +279,7 @@ struct VaultState {
     ebool verdict; // public: is the vault in default?
     ebool partly; // public: is a partial sale enough?
     Watch[WATCHES] watches;
+    Answers answers;
     euint64 declared; // total of the declarations
     // People
     mapping(Rank => address[]) lenders;

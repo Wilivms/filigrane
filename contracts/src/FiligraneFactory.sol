@@ -2,8 +2,8 @@
 pragma solidity ^0.8.27;
 
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
-import {FiligraneVault} from "./FiligraneVault.sol";
 import {ASSETS, AssetConfig, Delays} from "./VaultTypes.sol";
+import {Creation} from "./lib/Creation.sol";
 
 /// @title Creates one vault per borrower, all with the same public rules.
 /// @dev No owner and no setter: the assets, haircuts, price feeds and delays are fixed at deployment.
@@ -33,11 +33,7 @@ contract FiligraneFactory {
     ///        refuse to lend above a total. The choice is public and cannot change.
     function createVault(bool declarations) external returns (address vault) {
         require(vaultOf[msg.sender] == address(0), VaultExists(vaultOf[msg.sender]));
-        vault = address(
-            new FiligraneVault{
-                salt: bytes32(uint256(uint160(msg.sender)))
-            }(msg.sender, cash, _assets, _delays, declarations)
-        );
+        vault = Creation.create(msg.sender, cash, _assets, _delays, declarations);
         vaultOf[msg.sender] = vault;
         _vaults.push(vault);
         emit VaultCreated(msg.sender, vault);

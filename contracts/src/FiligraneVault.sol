@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {ebool, euint64, euint256, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
@@ -29,6 +29,7 @@ import {
     Operation,
     Position,
     Rank,
+    Reader,
     State,
     Tender,
     TenderOffer,
@@ -404,6 +405,24 @@ contract FiligraneVault is ZamaBscConfig, ReentrancyGuardTransient, IVaultEvents
     /// @notice Last private coverage check. The borrower and the senior lenders admitted at that time can decrypt it.
     function coverage() external view returns (ebool) {
         return _s.coverage;
+    }
+
+    /// @notice The last answer on coverage as it was published, and who can read it: the fund, then the first-rank lenders.
+    /// @dev Reader `k` decrypts `mask` once. With `n = count - 1`, if `from <= n`, the answer is the bit number
+    ///      `(n + 28 * seat) % 256` of `word ^ mask`: 1 if the senior claims were covered. `word` can be decrypted by anyone.
+    function publishedAnswer()
+        external
+        view
+        returns (uint40 count, uint40 at, ebool checked, euint256 word, address[] memory who, Reader[] memory readers)
+    {
+        address[] storage list = _s.lenders[Rank.Senior];
+        who = new address[](list.length + 1);
+        readers = new Reader[](list.length + 1);
+        for (uint256 i; i < who.length; i++) {
+            who[i] = i == 0 ? _s.borrower : list[i - 1];
+            readers[i] = _s.answers.readers[who[i]];
+        }
+        return (_s.answers.count, _s.answers.at, _s.answers.checked, _s.answers.word, who, readers);
     }
 
     function lenders(Rank rank) external view returns (address[] memory) {
