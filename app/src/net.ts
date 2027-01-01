@@ -8,6 +8,7 @@
 import { pulse, TICK } from "./alive";
 import { Tunnels, type Tunnel } from "./tunnels";
 import { patient } from "./late";
+import { gather, type Rules } from "./gather";
 export const PRIVATE_KEY = "filigrane.private";
 const SITE = "https://filigrane-nu.vercel.app";
 const native = window.fetch.bind(window);
@@ -112,9 +113,9 @@ function heard(tunnel: Tunnel, answered: boolean) {
 }
 /** Nobody notices a dead tunnel while the page asks nothing. After ten seconds without an answer, a page that somebody looks at asks the smallest question there is. */
 const QUIET = 10_000;
-let quiet: ReturnType<typeof setTimeout>;
+let quiet: ReturnType<typeof setTimeout>, flying = 0;
 function stillThere() {
-  if (net.state === "ready" && !document.hidden && servers[0]) void through(servers[0][0], servers[0][1]).then((r) => r.arrayBuffer()).catch(() => {});
+  if (net.state === "ready" && !document.hidden && servers[0] && !flying) void through(servers[0][0], servers[0][1]).then((r) => r.arrayBuffer()).catch(() => {});
 }
 document.addEventListener("visibilitychange", () => { if (net.on) stillThere(); });
 
@@ -128,7 +129,7 @@ async function count(host: string, route: Flow["route"], run: () => Promise<Resp
   flow.count++;
   const line = { at: Math.round(from), host, route, what: typeof init?.body === "string" ? [...new Set(init.body.match(/"eth_\w+"/g))].join(" ").replaceAll('"', "") : "", sent: sizeOf(init?.body), received: -1, ms: -1 };
   if (net.log.push(line) > 2_000) net.log.shift();
-  if (tunnel) heard(tunnel, false); // the silence begins with the question
+  if (tunnel) { flying++; heard(tunnel, false); } // the silence begins with the question
   const waits = tunnel ? setInterval(() => heard(tunnel, false), TICK) : undefined;
   try {
     const response = await run();
@@ -138,11 +139,15 @@ async function count(host: string, route: Flow["route"], run: () => Promise<Resp
     flow.ms.push(performance.now() - from);
     if (flow.ms.length > 50) flow.ms.shift();
     return response;
-  } catch (error) { flow.failed++; if (tunnel) heard(tunnel, false); throw error; } finally { clearInterval(waits); }
+  } catch (error) { flow.failed++; if (tunnel) heard(tunnel, false); throw error; } finally { clearInterval(waits); if (tunnel) flying--; }
 }
 
 /** The door, with patience for a node that is a block late. */
-export const routed = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => patient(() => through(input, init), init?.body);
+export const routed = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+  (init?.method === "POST" && !(input instanceof Request) && rules.hosts.length && gathered(new URL(input, location.href), init.body)) || patient(() => through(input, init), init?.body);
+/** Which questions travel together, and which answers are remembered: chain.ts says it, before the first one. */
+export const rules: Rules = { hosts: [], steady: () => false };
+const gathered = gather((url, body) => patient(() => through(url, { method: "POST", headers: { "content-type": "application/json" }, body }), body), rules);
 async function through(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : String(input), location.href);
   if (!/^https?:$/.test(url.protocol)) return native(input, init);
