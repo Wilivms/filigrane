@@ -1,14 +1,14 @@
 {
  "route": "nym",
  "part": "address",
- "date": "2026-12-31T03:51:47.444Z",
+ "date": "2027-01-01T20:57:06.914Z",
  "runs": 10,
  "measures": {},
  "failures": [],
  "hosts": {},
  "address": {
   "service": "api.ipify.org",
-  "sees": "103.73.67.106",
+  "sees": "103.82.101.75",
   "same": false
  }
 }

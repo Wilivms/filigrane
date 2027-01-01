@@ -57,11 +57,11 @@ Open [filigrane-nu.vercel.app](https://filigrane-nu.vercel.app). You need no wal
 - **Accounts that sign without sending.** A normal wallet sends its transactions through its own servers. Here, a wallet or a passkey signs an order, the page carries it through Nym, and any address pays the gas ([SignedAccount.sol](contracts/src/account/SignedAccount.sol)). The passkey is checked by BNB Chain itself, at the P-256 precompile `0x100`.
 - **The guardian** is a program that a lender runs at home. It writes to the lender's page [through the mixnet, from end to end](docs/GUARDIAN.md#its-letters-to-your-page), with letters that are all alike, so no mail or bot learns about a problem. It watches one vault day and night, with the same messages at the same moments whether all is well or not. Its key can ask for a verdict and collect a payment, never lend or transfer. On BSC testnet, prices fell and [it did the rest alone, through Nym](docs/ROUTING-REPORT.md#the-guardian-does-not-show-that-it-worries) ([how it works](docs/GUARDIAN.md)).
 
-**What it costs in time.** Medians on the public site, [all measured the same day](docs/ROUTING-REPORT.md#time):
+**What it costs in time.** Medians of ten on the public site. The first line was measured on 1 January 2027, the others on 31 December 2026, on the contracts of that day ([all the times](docs/ROUTING-REPORT.md#time)):
 
 | | Direct | Through Nym |
 |---|---|---|
-| Open the page and read the first vault | 0.5 s | 33 s |
+| Open the page and read the first vault | 0.4 s | 15 s |
 | Decrypt my loan | 2.8 s | 11 s |
 | Lend | 24 s | 90 s |
 | Answer a tender | 18 s | 86 s |

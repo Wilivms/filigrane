@@ -2,7 +2,7 @@
 
 Encryption hides how much. It does not hide where a question comes from: a node that receives a request about a loan also receives the internet address of the lender. **Zama hides how much, Nym hides from where.** Which account acts stays public onchain, and that an account looks at its position takes more than a mixnet to hide: [the page asks without naming anyone](../SECURITY.md#who-worries). This report shows what goes through the Nym mixnet, what does not and why, and what it costs in time.
 
-Made by `npm run report` in `scripts`, on 2026-12-31, against https://filigrane-nu.vercel.app, from one computer at home. Raw data: [docs/routing](routing). The real address of that computer is replaced by `203.0.113.7`, an address kept for examples.
+Made by `npm run report` in `scripts`, on 2027-01-01, against https://filigrane-nu.vercel.app, from one computer at home. **The real uses were not measured again that day**, for lack of test gas: [their times](#real-uses), their failures and their requests are those of 2026-12-31, on the contracts that the site used then. Raw data: [docs/routing](routing). The real address of that computer is replaced by `203.0.113.7`, an address kept for examples.
 
 ## Every connection
 
@@ -47,8 +47,8 @@ The same question to the same service, `api.ipify.org`:
 
 |  | Without Nym | Through Nym |
 |---|---|---|
-| The site, in Chrome | `203.0.113.7` | `103.73.67.106` |
-| Node, as in the guardian | `203.0.113.7` | `185.100.86.119` |
+| The site, in Chrome | `203.0.113.7` | `103.82.101.75` |
+| Node, as in the guardian | `203.0.113.7` | `128.127.180.203` |
 
 Anyone can do it again on the Attack page of the site, "Find out who is looking".
 
@@ -59,11 +59,23 @@ Anyone can do it again on the Attack page of the site, "Find out who is looking"
 **In Node**, there is no such policy. The guardian refuses every connection that is not for Nym before its first packet, and stops. With one line added that connects to `example.com`, it said:
 
 ```
-The private connection is open, in 3.5 s.
+The private connection is open, in 1.7 s.
 A connection to example.com:443 was refused: it does not go through Nym.
 ```
 
 and ended with code 3. A second control listens to `net.client.socket`, where Node announces every connection. That one detects, it does not block. It was tested alone, with the first control off ([guardian.test.ts](../scripts/test/guardian.test.ts)).
+
+## What Zama's relayer receives
+
+Two lenders of one vault, with real passkey accounts, on 2027-01-01: each lends through Nym, closes the page, and comes back twice, each time after the vault has published a new answer on its coverage ([relayer.mjs](../app/test/relayer.mjs)). Every request to the relayer, word for word, is in [relayer.json](routing/relayer.json).
+
+| Visit | Questions of lender 1 | Questions of lender 2 | Kinds | Names an account, a key or a signature | Same words for both |
+|---|---|---|---|---|---|
+| first visit, with a loan | 6 | 6 | `public-decrypt`, `user-decrypt`, `input-proof` | yes | no |
+| back after an answer | 1 | 1 | `public-decrypt` | no | yes |
+| back after a second answer | 1 | 1 | `public-decrypt` | no | yes |
+
+The first visit names the account, as [SECURITY.md](../SECURITY.md#who-worries) says: it lends, then reads its own amounts and its masks. The next ones ask only for published answers.
 
 ## What Chrome wrote down
 
@@ -73,16 +85,18 @@ With the private connection:
 
 | Server | Requests of the page |
 |---|---|
-| `https://filigrane-nu.vercel.app:443` | 75 |
-| `https://validator.nymtech.net:443` | 14 |
-| `wss://nym-exit-de01.hermes-stakepool.de:9001` | 2 |
+| `https://filigrane-nu.vercel.app:443` | 81 |
+| `https://validator.nymtech.net:443` | 28 |
+| `wss://mix-fsf.testnet25.capetown:9001` | 2 |
+| `wss://gw-au-03.nym.aethergate.org:9001` | 2 |
+| `wss://gateway14.petroff-staking.space:9001` | 2 |
 
 Without it:
 
 | Server | Requests of the page |
 |---|---|
 | `https://filigrane-nu.vercel.app:443` | 27 |
-| `https://bsc-testnet-rpc.publicnode.com:443` | 19 |
+| `https://bsc-testnet-rpc.publicnode.com:443` | 6 |
 
 ## Time
 
@@ -92,13 +106,15 @@ Seconds. Each run opens a new browser with nothing kept. The uses are real opera
 
 |  | Direct, median | worst | runs | Nym, median | worst | runs | Failures, direct / Nym |
 |---|---|---|---|---|---|---|---|
-| open the page and read the demo vault | 0.5 | 0.7 | 10 | 33 | 52 | 10 | 0 / 0 |
-| read every vault | 0.5 | 0.7 | 10 | 52 | 91 | 10 | 0 / 0 |
-| tunnel and first contacts |  |  |  | 18 | 38 | 10 | 0 / 0 |
+| open the page and read the demo vault | 0.4 | 1.4 | 10 | 15 | 20 | 10 | 0 / 0 |
+| read every vault | 0.4 | 1.4 | 10 | 21 | 33 | 10 | 0 / 0 |
+| tunnel and first contacts |  |  |  | 14 | 19 | 10 | 0 / 0 |
 
-The tunnel is counted apart on the first line, with the first contact of each server, made in parallel. 1 of 10 openings fell on an exit that did not answer: the page then opens another tunnel by itself, and that time is included.
+The tunnel is counted apart on the first line, with the first contact of each server, made in parallel. Many exits do not answer, so the page tries several, a few seconds apart, and keeps the first that brings an answer: 3, 3, 3, 3, 3, 3, 3, 3, 3, 3 tunnels tried in the openings measured here. That time is included.
 
 ### Real uses
+
+Measured on 2026-12-31.
 
 |  | Direct, median | worst | runs | Nym, median | worst | runs | Failures, direct / Nym |
 |---|---|---|---|---|---|---|---|
@@ -131,10 +147,10 @@ With the private connection:
 
 | Server and route | Requests | Failed |
 |---|---|---|
-| bsc-testnet-rpc.publicnode.com (nym) | 5452 | 2 |
-| relayer.testnet.zama.org (nym) | 544 | 0 |
-| bsc-testnet.bnbchain.org (nym) | 302 | 0 |
-| ethereum-sepolia-rpc.publicnode.com (nym) | 186 | 6 |
+| bsc-testnet-rpc.publicnode.com (nym) | 5362 | 4 |
+| relayer.testnet.zama.org (nym) | 562 | 1 |
+| bsc-testnet.bnbchain.org (nym) | 320 | 0 |
+| ethereum-sepolia-rpc.publicnode.com (nym) | 204 | 6 |
 | This site, to get test gas (nym) | 24 | 0 |
 | Zama key files, copied on this site (here) | 4 | 0 |
 
@@ -142,7 +158,7 @@ Without it:
 
 | Server and route | Requests | Failed |
 |---|---|---|
-| bsc-testnet-rpc.publicnode.com (direct) | 7791 | 0 |
+| bsc-testnet-rpc.publicnode.com (direct) | 7680 | 0 |
 | relayer.testnet.zama.org (direct) | 735 | 0 |
 | bsc-testnet.bnbchain.org (direct) | 146 | 0 |
 | ethereum-sepolia-rpc.publicnode.com (direct) | 84 | 0 |
@@ -180,7 +196,7 @@ So with a wallet that only signs, the nodes and the relayer do not see the inter
 - A mixnet protects better when many people use it. It does not resist someone who watches the whole network for a long time.
 - Some exits do not answer. The page and the guardian then open another tunnel. Nothing ever falls back to a direct connection: if Nym is down, the page waits and says so.
 - A socket to port 9001 of any server passes the policy of the page, because the gateways change all the time.
-- The times come from one computer, one connection and one day. Zama's network and the chain take a part of them, the same with and without Nym.
+- The times come from one computer and one connection, on two days. Zama's network and the chain take a part of them, the same with and without Nym.
 
 ## Do it again
 

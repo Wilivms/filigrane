@@ -1,62 +1,62 @@
 {
  "route": "nym",
  "part": "loads",
- "date": "2026-12-31T03:55:32.616Z",
+ "date": "2027-01-01T20:58:57.056Z",
  "runs": 10,
  "measures": {
   "tunnel and first contacts": [
-   10470,
-   16132,
-   18573,
-   18527,
-   37892,
-   21579,
-   22705,
-   16206,
-   17872,
-   14867
+   11982,
+   18833,
+   11569,
+   16767,
+   10648,
+   15962,
+   13833,
+   14126,
+   17292,
+   12383
   ],
   "open the page and read the demo vault": [
-   23207,
-   31835,
-   39069,
-   28596,
-   52439,
-   32156,
-   47137,
-   33931,
-   36971,
-   27373
+   14235,
+   19552,
+   13101,
+   17382,
+   11471,
+   18114,
+   14446,
+   14944,
+   17905,
+   14633
   ],
   "read every vault": [
-   47738,
-   52243,
-   62670,
-   51594,
-   91009,
-   49852,
-   82302,
-   52375,
-   59134,
-   49117
+   21398,
+   26615,
+   26190,
+   21272,
+   18828,
+   32969,
+   18334,
+   21383,
+   25462,
+   18626
   ]
  },
  "failures": [],
  "hosts": {
   "bsc-testnet-rpc.publicnode.com (nym)": {
-   "requests": 150,
-   "failed": 0
+   "requests": 60,
+   "failed": 2
   },
   "relayer.testnet.zama.org (nym)": {
-   "requests": 10,
-   "failed": 0
+   "requests": 28,
+   "failed": 1
   },
   "bsc-testnet.bnbchain.org (nym)": {
-   "requests": 10,
+   "requests": 28,
    "failed": 0
   },
   "ethereum-sepolia-rpc.publicnode.com (nym)": {
-   "requests": 10,
+   "requests": 28,
    "failed": 0
   },
   "This site, to get test gas (nym)": {
@@ -64,5 +64,16 @@
    "failed": 0
   }
  },
- "retries": 1
+ "tried": [
+  3,
+  3,
+  3,
+  3,
+  3,
+  3,
+  3,
+  3,
+  3,
+  3
+ ]
 }

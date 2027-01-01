@@ -109,6 +109,8 @@ function write() {
   const need = <T>(name: string) => { const d = load<T>(raw(name)); if (!d) throw new Error(`docs/routing/${name}.json is missing: npm run report`); return d; };
   const all = Object.fromEntries((["loads", "uses"] as const).flatMap((p) => ["direct", "nym"].map((r) => [`${p}-${r}`, of(p, r)!]))), address = { nym: of("address", "nym"), direct: of("address", "direct"), node: need<{ direct: string; nym: string; same: boolean }>("address-node") };
   const leaks = need<{ date: string; passed: boolean; lines: string[] }>("leaks"), control = need<{ exit: number; said: string[] }>("control-node"), journals = need<Record<"nym" | "direct", { page: Record<string, number>; chrome: Record<string, number> }>>("netlog");
+  const relayer = need<{ date: string; lenders: string[]; visits: Record<string, { url: string; headers: unknown; body: string }[][]> }>("relayer");
+  const words = (l: { url: string; headers: unknown; body: string }[]) => JSON.stringify([...new Set(l.map((r) => `${r.url} ${JSON.stringify(r.headers)} ${r.body}`))].sort());
   const guardian = load<{ every: number; vault: string; sockets: Record<string, number>; compared: { same: boolean; transactions: number; before: Beat; after: Beat }; steps: { step: string; by: string; hash?: string; at: number }[] }>(path("deployments/guardian-97.json"))!;
   type Beat = { beats: number; fixed: string[]; reading: [number, number] };
   const times = (part: "loads" | "uses") => { const d = all[`${part}-direct`]!, n = all[`${part}-nym`]!, names = [...new Set([...Object.keys(d.measures), ...Object.keys(n.measures)])], cell = (l?: number[]) => (l ? [seconds(median(l)), seconds(Math.max(...l)), l.length] : ["", "", ""]), bad = (m: Measures, w: string) => m.failures.filter((f) => f.what === w).length;
@@ -119,13 +121,15 @@ function write() {
   const opened = (r: "nym" | "direct") => table(["Server", "Requests of the page"], Object.entries(journals[r].page).map(([h, n]) => [`\`${h}\``, n]));
   const gateway = (h: string) => (h.endsWith(":9001") ? "entry gateway of Nym" : "Nym's list of nodes"), tx = (h: string) => `[${h.slice(0, 10)}…](https://testnet.bscscan.com/tx/${h})`;
   const acted = guardian.steps.filter((s) => s.by.startsWith("guard key")), said = control.said.map((l) => l.slice(21));
-  const day = all["uses-nym"]!.date.slice(0, 10);
+  const day = all["uses-nym"]!.date.slice(0, 10), lately = all["loads-nym"]!.date.slice(0, 10), older = day !== lately; // the real uses cost test gas, so they are not always measured again with the rest
+  // The demo of 31 December 2026 gave five minutes to a vote.
+  const short = day < "2027-01-01";
 
   writeFileSync(path("docs/ROUTING-REPORT.md"), `# Routing report
 
 Encryption hides how much. It does not hide where a question comes from: a node that receives a request about a loan also receives the internet address of the lender. **Zama hides how much, Nym hides from where.** Which account acts stays public onchain, and that an account looks at its position takes more than a mixnet to hide: [the page asks without naming anyone](../SECURITY.md#who-worries). This report shows what goes through the Nym mixnet, what does not and why, and what it costs in time.
 
-Made by \`npm run report\` in \`scripts\`, on ${day}, against ${SITE}, from one computer at home. Raw data: [docs/routing](routing). The real address of that computer is replaced by \`${EXAMPLE}\`, an address kept for examples.
+Made by \`npm run report\` in \`scripts\`, on ${lately}, against ${SITE}, from one computer at home.${older ? ` **The real uses were not measured again that day**, for lack of test gas: [their times](#real-uses), their failures and their requests are those of ${day}, on the contracts that the site used then.` : ""} Raw data: [docs/routing](routing). The real address of that computer is replaced by \`${EXAMPLE}\`, an address kept for examples.
 
 ## Every connection
 
@@ -184,6 +188,14 @@ ${said.join("\n")}
 
 and ended with code ${control.exit}. A second control listens to \`net.client.socket\`, where Node announces every connection. That one detects, it does not block. It was tested alone, with the first control off ([guardian.test.ts](../scripts/test/guardian.test.ts)).
 
+## What Zama's relayer receives
+
+Two lenders of one vault, with real passkey accounts, on ${relayer.date.slice(0, 10)}: each lends through Nym, closes the page, and comes back twice, each time after the vault has published a new answer on its coverage ([relayer.mjs](../app/test/relayer.mjs)). Every request to the relayer, word for word, is in [relayer.json](routing/relayer.json).
+
+${table(["Visit", "Questions of lender 1", "Questions of lender 2", "Kinds", "Names an account, a key or a signature", "Same words for both"], Object.entries(relayer.visits).map(([visit, l]) => { const both = l.flat(), names = both.some((r) => /signature|publicKey|userAddress/i.test(r.body) || relayer.lenders.some((a) => JSON.stringify(r).toLowerCase().includes(a.slice(2).toLowerCase()))); return [visit, l[0]!.length, l[1]!.length, [...new Set(both.map((r) => `\`${r.url.split("/").at(-1)}\``))].join(", "), names ? "yes" : "no", words(l[0]!) === words(l[1]!) ? "yes" : "no"]; }))}
+
+The first visit names the account, as [SECURITY.md](../SECURITY.md#who-worries) says: it lends, then reads its own amounts and its masks. The next ones ask only for published answers.
+
 ## What Chrome wrote down
 
 An independent control: Chrome's own network journal (\`--log-net-log\`) while the page opens and reads every vault. The page cannot change it. Requests that Chrome makes for itself are left out here and listed in [netlog.json](routing/netlog.json).
@@ -207,10 +219,10 @@ ${times("loads")}
 The tunnel is counted apart on the first line, with the first contact of each server, made in parallel. ${all["loads-nym"]!.tried ? `Many exits do not answer, so the page tries several, a few seconds apart, and keeps the first that brings an answer: ${all["loads-nym"]!.tried!.join(", ")} tunnels tried in the openings measured here. That time is included.` : ""}
 
 ### Real uses
-
+${older ? `\nMeasured on ${day}.\n` : ""}
 ${times("uses")}
 
-${failures.length ? `Failures. A step that is not in the table prepares the next ones, and is not timed. The measure stops waiting for a step after five minutes, but the page goes on:\n\n${failures.join("\n")}\n\nOn the demo vaults a vote is open for ten minutes, or until everyone has voted. One page that plays four lenders one after the other through Nym can be too late, and a lender who did not vote counts as a no. The standard vaults leave a full day.` : "No use failed."}
+${failures.length ? `Failures. A step that is not in the table prepares the next ones, and is not timed. The measure stops waiting for a step after five minutes, but the page goes on:\n\n${failures.join("\n")}\n\n${short ? "On the demo vaults of this measure a vote was open for five minutes." : "On the demo vaults a vote is open for ten minutes, or until everyone has voted."} One page that plays four lenders one after the other through Nym can be too late, and a lender who did not vote counts as a no.${short ? " Since then a demo vote lasts ten minutes, and still ends as soon as everyone has voted." : ""} The standard vaults leave a full day.` : "No use failed."}
 
 ### Requests that the page counted
 
@@ -250,7 +262,7 @@ So with a wallet that only signs, the nodes and the relayer do not see the inter
 - A mixnet protects better when many people use it. It does not resist someone who watches the whole network for a long time.
 - Some exits do not answer. The page and the guardian then open another tunnel. Nothing ever falls back to a direct connection: if Nym is down, the page waits and says so.
 - A socket to port 9001 of any server passes the policy of the page, because the gateways change all the time.
-- The times come from one computer, one connection and one day. Zama's network and the chain take a part of them, the same with and without Nym.
+- The times come from one computer and one connection, ${older ? "on two days" : "on one day"}. Zama's network and the chain take a part of them, the same with and without Nym.
 
 ## Do it again
 
