@@ -36,7 +36,7 @@ How the vault works, and what must never change. The prototype is in the git his
 
 | Contract | Role |
 |---|---|
-| `FiligraneFactory` | creates one vault per borrower, all with the same public settings. No owner |
+| `FiligraneFactory` | creates one vault per borrower, all with the same public settings, at an address that follows from the borrower. No owner |
 | `FiligraneVault` | one address and one ABI: storage, access rules, views |
 | `lib/Setup` | first values of a vault |
 | `lib/Treasury` | collateral and cure cash |
@@ -68,9 +68,10 @@ The libraries are linked, not upgradeable. They exist because one contract would
 - **Partial sale.** For a missed payment only. The contract takes the smallest lot whose value, at 80% of the market, pays the claim. If the other claims would not stay covered without that lot, everything is sold. When the bids are counted, one public bit says whether the lot is sold: the best bid must pay the whole claim, and the others must still be covered. Then the late lender is paid, what remains becomes cash of the fund inside the vault, and the vault goes on. After two rounds without a result, everything is sold.
 - **Full sale.** Sealed bids for all the collateral. 16 seats, shared equally between all lenders and renewed each round. Minimum of 80, 60, 40, then 20% of market value.
 - **Seats in a partial sale.** The fund can invite too, so a late lender cannot starve the partial sale to get the full one.
-- **Declared outside debt.** Chosen by the fund when it creates the vault. A lender declares an amount and a maximum total debt. Its next loan passes only if senior claims stay covered and the total (claims of the vault, declarations, new loan with its interest) is at most that maximum. A maximum counts only with a live declaration. Declarations expire, and leave with the lender. The fund reads the amount, nobody reads the maximum. No path leads from a declaration to an alarm or a sale.
+- **Declared outside debt.** Chosen by the fund when it creates the vault. A lender declares an amount and a maximum total debt. Its next loan passes only if senior claims stay covered and the total (claims of the vault, declarations, new loan with its interest) is at most that maximum. A maximum counts only with a live declaration, and until the end of a tender that started with it. Declarations expire, and leave with the lender. The fund reads the amount, nobody reads the maximum. No path leads from a declaration to an alarm or a sale.
 - **Late junior claims.** They count in coverage for every loan, withdrawal and exception. A vote in progress becomes a no if a junior claim gets late before its result.
 - **Tender.** One at a time, first rank only, one offer per lender, with an encrypted least amount. Lowest rate first, then first come; an offer that would get less than its least amount is passed over. Each lender earns the rate it asked. The whole sum at the highest rate must be covered, or nobody lends, and nobody is told why, the fund included. The claims, the debt and the money move in the last transaction of the count. Anyone can count, from the closing time or the last possible offer until one proof window after the closing time; after that, only refunds. Choices and attacks: [DESIGN.md](DESIGN.md#5-blind-tender).
+- **Reserve.** `releaseReserve` gives the reserve of a repaid outside loan back. Its outcome only says if something moved. The lender and the fund can ask at any time, a stranger once per proof window.
 - **Closing.** `requestClose` can be sent again two proof windows later. A position cannot be sold while it is being closed.
 - **Stopped feed.** For new risk, that asset counts for zero. No shortfall is declared on an old price, and no missed payment while a feed stopped less than one alarm window ago. After that, or if a full sale is already open, the last valid price is used, and the minimum bid can go below 20%.
 - **Haircuts.** The first tier of each asset is what it was still worth at its worst within 48 hours, 99.9% of the time, since June 2021 (`research/backtest.py`), rounded down to 5 points. The next tiers are a judgement on market depth.
@@ -84,6 +85,7 @@ Optional. The vaults do not know about them: such an account is an address like 
 - **Creation.** The address follows from the key. The account is created by its first order, so a chain that cannot check a real signature cannot create one.
 - **Reading.** The account answers `isValidSignature` (ERC-1271), only for Zama's decryption requests, signed as a type of their own. The site signs one permission per contract, valid for a day, kept in memory.
 - **No ERC-4337.** It would add a shared contract, a bundler and its own fees. Here any address can already bring an order and pay for it, and the test gas of the site pays that address. There is nothing left for it to do.
+- **Recovery, if the owner chose it.** An SLH-DSA key, checked at `0x72`, can ask that a new key take the account after seven days. Any order of the present key cancels the request. Choices: [DESIGN.md](DESIGN.md#8-recovery-of-a-post-quantum-account).
 - **No delegation to a temporary key.** Zama's `delegateUserDecryption` was the other way to read. It would put an ordinary key between the account and its amounts, and it was not needed: the network accepts the signature of the account.
 
 What it protects and what it does not: [SECURITY.md](../SECURITY.md#post-quantum-accounts).

@@ -100,7 +100,7 @@ With 4 offers or fewer, two calls of `countTender` are enough. From 5 to 8, it t
 - **The claims, the total debt and the money all move in the decision itself**, in one transaction for all lenders. The prototype decided first and lent later, lender by lender: a withdrawal, a vote or a sale could then come between the two, with a debt counted that no claim carried. The money goes to the fund as one transfer of the total. Refunds are a second transaction, the same for all: if each lender claimed its own, those who lost would come first. A transfer that the token refuses is skipped and can be tried again, so it blocks nobody.
 - **Early count.** When every admitted first-rank lender has made its offer, the count can start at once: nobody else could answer. Only an offer starts it: if the last lender without an offer loses its seat instead, the count waits for the announced time. The fund can still cancel until the closing time, also in the middle of the count, since nothing can be read before the decision: without this, a stopped price feed would hold the vault for up to 7 days. The last moment of the count stays the one that was announced. A fund admits its lenders before it opens the tender. A lender declares its maximum before it makes its offer, since the offer of another one can start the count.
 - **Ties.** The first offer wins.
-- **Declared maximum.** A lender with a live declaration takes part only if the debt would stay under its maximum with the tender filled at its limit rate. Testing the exact total at the end would let one lender with a low maximum cancel the tender of everyone.
+- **Declared maximum.** A lender with a declaration, even one that expired during the tender, takes part only if the debt would stay under its maximum with the tender filled at its limit rate. Testing the exact total at the end would let one lender with a low maximum cancel the tender of everyone.
 - **Direct loans wait during the count.** `lend`, `register` and `declareDebt` are refused from the start of the count to the decision: one proof window at most after the closing time, or since the last possible offer when it comes earlier. The fund can end an early one. Otherwise the debt could rise after the maximums were tested. Exceptions cannot be requested, and no first-rank seat with an offer can be closed, while a tender is live.
 - **Dates.** After a decision, every position that took part has the due date of the tender, also those that got nothing: a date that moves only for the winners would name them. An offer can therefore move the date of an older loan, only to a later one, and only if the lender says so in the call. Otherwise a fund could postpone what it owes tomorrow with a tender for nothing.
 - **Stopped feed.** The decision waits for live prices. If they do not come back in time, the tender ends and the money goes back.
@@ -143,7 +143,7 @@ The public sees who took part and when, the due date, and that a decision was ma
 - **Reading.** `isValidSignature` answers for Zama's decryption requests only. The request names the account that reads, so a wallet signs Zama's own readable message. A passkey signs a read permission, a type of its own.
 - **Guard key.** An ordinary key kept by the program of section 7. The owner writes in the account: the key, an end date, one vault, and which of three functions it may call: `confirmShortfall`, `confirmOverdue`, `collect`. Anyone can call `checkCoverage`, and through the account it would say who asked. Its orders have their own type and their own numbers, no value, and name no target: the target is the vault that the owner chose. The owner removes it with one order. Each time a guard is chosen or changed, its number moves, so the order it had signed and not sent does not come back with it. A guard that signs orders far in advance could still have a valid one: a key that was not honest must not be chosen again.
 - **Joining.** A new key signs that it joins this account before it is added. A new device reads the address of the account in the passkey itself, where the page wrote it when it made that second passkey, and checks that the account knows the key.
-- `PostQuantumAccount` does not change: its accounts exist, and their addresses follow from its code. The two contracts therefore share their ideas and not their code.
+- `PostQuantumAccount` keeps its own code. The two contracts share their ideas only.
 
 | Attack or case | Answer |
 |---|---|
@@ -187,3 +187,28 @@ The public sees who took part and when, the due date, and that a decision was ma
 | The guard acts twice | it reads the state of the chain before each action, and the numbers of the account do not repeat |
 | The computer is stolen | a guard key and a reading key, both with an end date. Never a key of the account |
 | A connection goes around Nym in Node | `Socket.connect` refuses it before its first packet, and the program stops. A second control listens to `net.client.socket`: that one detects, it does not prevent |
+
+# Plan of 31 December 2026
+
+## 8. Recovery of a post-quantum account
+
+**Rule.** The owner may choose a second key, whose security rests on other mathematics: SLH-DSA-SHA2-128s, checked by BNB Chain at `0x72` since [BEP-736](https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-736.md). It has one power: to ask that a new ML-DSA-65 key replace the present one. The change waits for a delay fixed by the factory. Any order of the present key cancels it.
+
+- **Why another family.** ML-DSA rests on lattices, SLH-DSA on hashes only. Its signature is twice as long (7,856 bytes) and slower to make: fine for a key used once in a life.
+- **Why a power so small.** A second key with full power is a second door. This one opens only if nobody is home for a week.
+- **Why any order cancels.** An owner who still has the key does not need to learn a special gesture: using the account is enough.
+- **The new key keeps the address**, so the loans, the seats and the rights to read stay where they are. Amounts already readable by the account are read with the new key.
+- **The factory remembers** which account a key took over, so that the page finds it from the key alone. The address that this key would have had by itself can still be opened (`createOwnAndExecute`).
+
+Measured with the verifiers of BSC testnet, by calls that change nothing: 168,581 gas to choose the key, 91,754 to ask, 28,419 to finish, without the price of the bytes.
+
+What it does not do is in [SECURITY.md](../SECURITY.md#post-quantum-accounts).
+
+## 9. Looked at and left out
+
+| | Why |
+|---|---|
+| Waiting 95 blocks before a decryption, as Zama advises | That figure is for Ethereum. BSC is final in one to three blocks |
+| The confidential bridge of the Zama Protocol | The access contract on BSC testnet names one (`0x0956…2FcD`). It answers, but has no peer among the five networks we asked, and a vault lives on one chain |
+| Writing a lent amount again when a token is withdrawn from the registry | The registry says that a pair is no longer valid, and does not stop the token. The page warns, and refuses new loans |
+| A second delay in the contract before every public answer | The proof has to be in a block of the chain that remains. It would only add time |

@@ -1,6 +1,6 @@
 # Security
 
-Not audited by a professional firm. Do not use with real money. Reviews were made by AI agents that had not written the code: two on the first version, two on the next one, one on the post-quantum account, and one in two rounds on the tender and the accounts that only sign. What each found is fixed and tested, or listed below. The fixes of the last round were not reviewed again.
+Not audited by a professional firm. Do not use with real money. Reviews were made by AI agents that had not written the code: two on the first version, two on the next one, one on the post-quantum account, one in two rounds on the tender and the accounts that only sign, and two at once on 1 January 2027, one on the contracts and one on the private connection, who did not see each other's work. What each found is fixed and tested, or listed below. The fixes of the last round were not reviewed again.
 
 ## Attacks already found and closed
 
@@ -47,7 +47,10 @@ Each one has a test in `contracts/test/`. Do not reopen them while refactoring.
 | Sale without buyers blocks the vault | The round restarts | `test_attack_sale_without_buyers_does_not_block` |
 | Registration caught by a default | A registration is a single transaction, there is no waiting money | `test_attack_registration_caught_by_a_default` |
 | Lender measures the headroom by repeated attempts | One loan attempt per proposal of the fund | `test_attack_lender_probes_the_headroom` |
-| Junior lender compares two coverage tests and deduces the senior total | The release of a reserve says nothing about coverage before repayment | `test_attack_junior_cannot_compare_two_coverage_tests` |
+| Junior lender compares two coverage tests and deduces the senior total | The outcome of a release only says if something came back | `test_attack_junior_cannot_compare_two_coverage_tests`, `test_attack_an_empty_junior_seat_reads_no_coverage` |
+| A stranger releases a reserve again and again, to fill the history of a vault in the name of a lender | A stranger asks once per proof window | `test_attack_a_stranger_fills_the_history` |
+| The creation of a vault is dropped with its block, and another fund gets its address, with the loan that a lender has already signed | The address of a vault follows from its fund | `test_attack_a_dropped_creation_gives_its_address_to_nobody` |
+| A lender that the token refuses to pay calls itself late, and sells everything | A claim that cannot be paid is not late | `contracts/test/Blocked.t.sol` |
 | Repaid outside loans still reduce capacity | Releasing the reserve removes the outside position | `test_attack_repaid_outside_loans_still_reduce_capacity` |
 | An amount is estimated from the gas of the transaction | The contract computes on ciphertexts of a fixed size, so the work is the same for any amount. Measured with amounts really encrypted by Zama's network, from zero to 18 × 10¹⁸ units: the same gas to the unit for a deposit, a withdrawal, a loan and a repayment, once the price of the call data is removed. A random ciphertext moves that price by a few tens of gas, even for the same amount | `npm run test:gas` in `scripts`, no key needed, nothing sent |
 | A refusal is guessed from the events or the gas of the transaction | No branch depends on a secret: same events, same gas | `test_a_refusal_looks_like_a_success`, `test_a_refused_loan_costs_the_same_gas_as_an_accepted_one` |
@@ -65,6 +68,7 @@ Attacks on a tender, in [Tender.t.sol](contracts/test/Tender.t.sol). All the cas
 | The fund replaces the tender by one with a far due date while an offer is on its way | The offer names its tender | `test_an_offer_does_not_land_in_another_tender` |
 | The fund postpones an old loan with a tender for nothing | The lender must accept the new date in the call | `test_an_old_loan_is_not_postponed_without_a_clear_yes` |
 | A lender with a low maximum cancels the tender of the others | Only its own offer is left out | `test_a_low_maximum_only_leaves_out_its_own_offer` |
+| The fund closes the tender after the declaration of a lender has expired, so that its maximum no longer counts | In a tender, a maximum counts until it is removed, and only its lender can remove it before the end | `test_attack_a_tender_outlives_a_maximum` |
 | A loan or a vote slips in during the count | Both refused | `test_no_other_debt_during_the_count`, `test_no_vote_during_a_tender_and_no_tender_during_a_vote` |
 | Nobody finishes, or the token refuses one refund | Refunds open after one proof window, and one refusal blocks nobody | `test_if_nobody_finishes_everyone_gets_its_money_back`, `test_a_refused_refund_blocks_nobody` |
 | The result is guessed from the gas, the events or the dates | Same operations for everyone, whatever the result | `test_a_tender_looks_the_same_whatever_its_result`, `test_the_date_moves_for_everyone_and_only_later` |
@@ -96,6 +100,28 @@ Attacks on a post-quantum account, in [PostQuantumAccount.t.sol](contracts/test/
 | Someone brings the order first, the carrier's transaction fails, and the owner signs it again (97) | The event names the order. The client looks for it before it reports a failure | `test_the_event_names_the_order_that_was_carried_out`, `npm run postquantum` |
 | Whoever breaks the ordinary key of a carrier computes the key of the account | The two keys are made apart from one secret. A reviewer found this fault in the test script, not in the site | [pq-seed.test.ts](scripts/test/pq-seed.test.ts) |
 
+Attacks on the recovery of a post-quantum account, in [Recovery.t.sol](contracts/test/Recovery.t.sol), with the same stand-in.
+
+| Attack | Defence | Test |
+|---|---|---|
+| A stolen recovery key takes the account | It waits, and any order of the owner cancels it | `test_a_stolen_recovery_key_is_stopped_by_any_order` |
+| It acts for the account | It can sign one thing: the name of a new key | `test_a_recovery_key_can_only_ask` |
+| A request is sent again, kept for later, or used on another account or chain | Number, deadline, chain and account are signed | `test_a_replay_is_refused`, `test_a_request_kept_for_later_dies_with_the_choice`, `test_an_expired_request_is_refused`, `test_a_request_for_another_account_or_chain_is_refused` |
+| Someone puts the key of a victim in charge of an account | The new key signs too | `test_the_new_key_must_agree` |
+| A recovery key that does not work is found out on the day it is needed | It signs its own name when it is chosen | `test_a_recovery_key_that_does_not_work_is_not_taken` |
+| A carrier makes an order of the owner fail to keep the request alive | A failed order cancels nothing, and the owner sends another | `test_an_order_that_fails_cancels_nothing` |
+| The new key had an address of its own, with money in it | That address can still be opened | `test_the_own_account_of_a_new_key_can_still_be_opened` |
+
+### A block that is dropped
+
+A result computed in a block that the chain then drops has still been seen. On BSC, a block is final after one to three more blocks, 1.4 seconds at worst in our measures, as long as two thirds of the validators answer. So we looked at every right to read and asked what a dropped block would give, in [Reorg.t.sol](contracts/test/Reorg.t.sol).
+
+- **The decision of a tender was the serious one.** A fund could read who was served, see its block dropped, and cancel with the answer in hand. Now the fund cannot cancel nor take anything out once a count has started, and the count starts three seconds after the last offer.
+- **Accepted:** the outcome of a loan or of a withdrawal gives its author one bit per dropped block, the same bit as by asking normally. The last voter of an exception can also learn one bit that way.
+- **Safe by themselves:** public answers ask for a proof that a block must contain, and the same request gives the same answer again.
+- **Limit:** if the validators stop agreeing for longer, three seconds are not enough.
+- The page calls an operation done three blocks later, when BSC makes it final. Before that, it asks again and sends the same transaction if a node lost it.
+
 ## Known limits
 
 **Money**
@@ -126,6 +152,8 @@ Attacks on a post-quantum account, in [PostQuantumAccount.t.sol](contracts/test/
 - Who calls `checkCoverage`, and when, is public. The routine checks of the server make one more check mean little, but a lender that checks outside that rhythm is seen. On the vault of a visitor, the server stops two hours after the last operation: a later check stands out, since only somebody who cares about that vault sends it. The answer itself stays private. A default for lack of coverage also needs an answer that is one grace period old: on such a vault, a first-rank lender has to send that check itself, then wait. A missed payment needs no check.
 - **Tender.** Who made an offer, when, and that a decision was made are public. A friend of the fund that is served entirely shows that the other lenders ask more: tender after tender, the fund learns that the lowest rate is above what its friend asked. To learn it exactly, it has to borrow from that lender. A lender served in part, that the fund tells the sum asked, knows what the cheaper offers took. Each lender is paid the rate it asked, so it has a reason to ask more than its true minimum. The fund can cancel again and again, and hold the money of the lenders for 7 days at most each time.
 - Friends of the fund among the lenders still weaken the anonymity of a refusal to an exception.
+- An outside lender whose loan is repaid, and whose reserve does not come back, learns that first rank is not covered without that reserve. One bit, at a price that everyone knows. If the collateral did not change and prices cross two thresholds, a lender who also holds a first-rank seat can estimate the total of first rank from it.
+- **A confidential dollar can block an address.** The operator of the confidential dollar can block an address or withdraw the token. A blocked lender is not paid until it is unblocked, and the others are. If its loan was due in the meantime, it can then call it late at once, so the fund has to be ready to pay ([Blocked.t.sol](contracts/test/Blocked.t.sol)). The page reads Zama's registry and refuses new loans with a withdrawn token; the contracts do not.
 - Any lender can invite itself as a bidder and then read the collateral, at default only.
 - Minting or wrapping tokens is public. Someone who wraps $50K and lends at once has told everyone. The demo and the story always wrap or mint the same round sums. The site wraps $200K, $1M, $10M or $100M, always more than the visitor needs, and stops there ([test](app/test/round.test.ts)). `npm run scan` looks for the amounts of the recorded story in every byte of its transactions and events.
 - Closing a position just after its first loan tells everyone that the loan was refused.
@@ -195,7 +223,7 @@ What stays visible:
 
 ### Post-quantum accounts
 
-An optional contract account ([source](contracts/src/account/PostQuantumAccount.sol)) that obeys one ML-DSA-65 key (FIPS 204). The signature is checked by the verifier that BNB Chain has at `0x71`. It has no owner, no upgrade and no recovery.
+An optional contract account ([source](contracts/src/account/PostQuantumAccount.sol)) that obeys one ML-DSA-65 key (FIPS 204). The signature is checked by the verifier that BNB Chain has at `0x71`. It has no owner and no upgrade. Its owner may choose a recovery key, of another family: SLH-DSA-SHA2-128s (FIPS 205), which rests on hashes only and is checked at `0x72`.
 
 **Post-quantum:** the signature of every order, and the signature of every permission to decrypt. Zama's network reads the amounts of such an account only with the second one ([a loan read that way](https://testnet.bscscan.com/tx/0x0fbcfa87e04e7e2af760eb19fcf0b05cb1b918ac61929a1d9e5840aadeef45ec)). Amounts are encrypted with TFHE, which [Zama describes as quantum resistant](https://www.zama.org/post/zama-post-quantum-roadmap).
 
@@ -209,7 +237,10 @@ An optional contract account ([source](contracts/src/account/PostQuantumAccount.
 
 **Limits:**
 
-- A lost key is a lost account.
+- Without a recovery key, a lost key is a lost account. The page makes one in a file, and says so until it is saved.
+- **What the recovery key is for: a loss.** It can only ask that a new key take the account, and it waits seven days (five minutes on the demo). Any order of the present key cancels the request.
+- **It does not save a stolen account.** A thief of the main key has every power at once, and can also cancel a recovery. A thief of the recovery key gets the account only if its owner does nothing for the whole delay: a request is public, and the page shows it to an owner who opens it.
+- That an account chose a recovery key, and that a recovery is waiting, are public.
 - An order that failed can be brought back by whoever kept it, at a moment they choose, until its deadline (10 minutes on the site). Another order with the same number ends it (`test_a_failed_order_can_come_back_until_another_takes_its_number`).
 - Reading depends on a limit chosen by Zama: a contract gets 250,000 gas to answer for a signature. A plain call with so many bytes needs 234,052 of them on BSC testnet, almost all for the bytes. A lower limit, or a dearer price for call data, would stop the readings of these accounts. Their orders would still work.
 - Zama's library does not support contract accounts yet. Six small changes are made in it when the site is built ([zama-v2.mjs](app/zama-v2.mjs)), and the build stops if the library no longer has the expected text. One of them skips a check of the library that can only recognise ordinary keys: the account is asked instead, before, and Zama's nodes ask it again.
