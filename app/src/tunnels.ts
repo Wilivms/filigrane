@@ -10,7 +10,7 @@ export interface Tunnel { fetch: typeof fetch; close(): void; /** Resolves if th
 export type State = "connecting" | "ready" | "failed";
 
 /** Milliseconds between the start of one try and the next, while none has answered. */
-export const PACE = [0, 3_000, 9_000, 9_000], THEN = 20_000;
+export const PACE = [0, 2_000, 3_000, 9_000], THEN = 20_000;
 /** After this time without a tunnel the page says so, and what waits fails. It goes on trying behind. */
 export const LIMIT = 35_000;
 /** Tries that may be alive at the same time: each one keeps the processor and the network busy. */

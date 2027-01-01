@@ -61,6 +61,11 @@ const script = async (name: string) => {
 const load = () => (library ??= Promise.all([script("tunnel.js"), script("tunnel.worker.js")]).then(
   ([module, worker]) => { (globalThis as { filigraneTunnel?: string }).filigraneTunnel = URL.createObjectURL(worker); return module; },
   (e) => { library = null; throw e; }));
+/**
+ * Who tells the address of a server, through the mixnet. The library asks 9.9.9.9 first, which refuses most exits: on 1 January 2027
+ * the first answer of a server came after 9.5 seconds with its list, and 4.8 with this one (median, 8 tunnels each).
+ */
+export const LOOKUP = ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"];
 const STORE = "filigrane-tunnel-", KEPT = "wasm-client-storage-";
 /** The library keeps the keys of each tunnel in this browser. Those of tunnels that no page uses any more are deleted. A tunnel in use holds a lock with its name, in this tab or in another. */
 async function tidy() {
@@ -86,7 +91,7 @@ async function dig(late: () => boolean): Promise<Tunnel> {
   let release!: () => void;
   void navigator.locks?.request(KEPT + id, () => new Promise<void>((r) => (release = r))).catch(() => {});
   const close = () => { gone(new Error("The private connection stopped.")); void nym.disconnectMixTunnel().catch(() => {}).then(() => { release?.(); return tidy(); }).catch(() => {}); };
-  try { await nym.setupMixTunnel({ forceTls: true, clientId: id }); } catch (e) { close(); throw e; }
+  try { await nym.setupMixTunnel({ forceTls: true, clientId: id, dohEndpoints: LOOKUP }); } catch (e) { close(); throw e; }
   if (late()) { close(); throw new Error("too late"); }
   let over!: () => void;
   const made: Tunnel = { fetch: nym.mixFetch as unknown as typeof fetch, close: () => { clearInterval(watch); close(); }, over: new Promise((r) => (over = r)) };

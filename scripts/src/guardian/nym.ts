@@ -68,6 +68,7 @@ export function install(through: Fetch) {
 /** Opens the tunnel, once per process: the library cannot open a second one. */
 export async function openNym(): Promise<Fetch> {
   const nym = await import("@nymproject/mix-fetch");
-  await nym.setupMixTunnel({ forceTls: true });
+  // The library asks 9.9.9.9 first for the address of a server, and it refuses most exits: five seconds lost (measured in app/src/net.ts).
+  await nym.setupMixTunnel({ forceTls: true, dohEndpoints: ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"] });
   return nym.mixFetch as unknown as Fetch;
 }
