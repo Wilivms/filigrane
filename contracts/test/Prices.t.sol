@@ -193,4 +193,88 @@ contract PricesTest is VaultTest {
         assertEq(FiligraneVault(other).borrower(), OUTSIDER);
         assertEq(factory.vaults().length, 2);
     }
+
+    // ---------------------------------------------------------------- to the second, and to the unit
+
+    /// @dev A vault with other settings, and its first collateral.
+    function _another(AssetConfig[3] memory a) private {
+        FiligraneFactory f = new FiligraneFactory(cash, a, _delays());
+        vm.prank(FUND);
+        vault = FiligraneVault(f.createVault(true));
+        address[2] memory people = [FUND, L1];
+        for (uint256 i; i < 2; i++) {
+            _fund(people[i], 1000 * M);
+        }
+    }
+
+    function test_a_price_is_fresh_until_its_last_second() public {
+        feeds[0].freeze(block.timestamp);
+        vm.warp(block.timestamp + 1 days);
+        (, bool fresh) = vault.priceOf(0);
+        assertTrue(fresh);
+        vm.warp(block.timestamp + 1);
+        (, fresh) = vault.priceOf(0);
+        assertFalse(fresh);
+    }
+
+    /// @dev A late loan waits for a feed that has just stopped, and for that time only.
+    function test_how_long_a_late_loan_waits_for_a_feed() public {
+        _lend(L1, 60 * M);
+        vm.warp(vault.overdueFrom(Rank.Senior, L1));
+        bytes memory confirm = abi.encodeCall(vault.confirmOverdue, (Rank.Senior));
+        uint256 age = 1 days;
+        uint256 wait = vault.delays().alarmWindow;
+        uint256 snapshot = vm.snapshotState();
+        uint256[2] memory waits = [age + 1, age + wait];
+        for (uint256 i; i < 2; i++) {
+            feeds[0].freeze(block.timestamp - waits[i]);
+            _fails(IVaultErrors.StalePrice.selector, L1, confirm);
+        }
+        uint256[2] memory goes = [age, age + wait + 1];
+        for (uint256 i; i < 2; i++) {
+            vm.revertToState(snapshot);
+            feeds[0].freeze(block.timestamp - goes[i]);
+            _send("confirmOverdue", L1, confirm);
+        }
+    }
+
+    /// @dev The price read when the vault opens counts as seen: a feed that disappears at once has just stopped, like any other.
+    function test_a_feed_that_disappears_after_the_first_second() public {
+        _another(_assets());
+        _deposit(1, 100 * M);
+        feeds[0].setBroken(true);
+        _lendAt(L1, 10 * M, 0, uint40(block.timestamp + 1 hours));
+        vm.warp(vault.overdueFrom(Rank.Senior, L1));
+        _fails(IVaultErrors.StalePrice.selector, L1, abi.encodeCall(vault.confirmOverdue, (Rank.Senior)));
+    }
+
+    /// @dev The first units of an asset can count as already sold elsewhere: the vault starts at the second step, 50%.
+    function test_the_floor_of_an_asset_counts() public {
+        AssetConfig[3] memory a = _assets();
+        a[0].floor = 100 * M;
+        _another(a);
+        _deposit(0, 100 * M);
+        assertEq(_outcome(_lend(L1, 50 * M + 1)), NOT_COVERED);
+        assertEq(_outcome(_lend(L1, 50 * M)), DONE);
+    }
+
+    function test_the_highest_and_the_lowest_answers() public {
+        feeds[0].set(int256(uint256(type(uint128).max)));
+        (uint128 price, bool fresh) = vault.priceOf(0);
+        assertEq(price, 1 << 60);
+        assertTrue(fresh);
+        feeds[0].set(int256(uint256(type(uint128).max)) + 1);
+        (price, fresh) = vault.priceOf(0);
+        assertEq(price, 1e9); // the last good one
+        assertFalse(fresh);
+        // So low that it is zero in the units of the vault.
+        AssetConfig[3] memory a = _assets();
+        MockFeed feed = new MockFeed(18, 1e18);
+        a[0].feed = feed;
+        _another(a);
+        feed.set(1);
+        (price, fresh) = vault.priceOf(0);
+        assertEq(price, 1e9);
+        assertFalse(fresh);
+    }
 }
