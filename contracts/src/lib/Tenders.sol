@@ -240,8 +240,7 @@ library Tenders {
         return FHE.select(FHE.ge(part, least), part, zero);
     }
 
-    /// @dev Each lender earns the rate it asked. The claims are added two by two: one after the other, eight of them
-    ///      would pass the depth limit of a transaction.
+    /// @dev Each lender earns the rate it asked.
     function _price(VaultState storage s, Tender storage t, uint256 n) private {
         euint64[] memory sums = new euint64[](n);
         for (uint256 i; i < n; i++) {
@@ -249,13 +248,7 @@ library Tenders {
             sums[i] = FHE.add(o.part, FHE.div(FHE.mul(o.part, FHE.asEuint64(o.rate)), 10_000));
             o.claim = FHE.allowThis(sums[i]);
         }
-        for (; n > 1; n = (n + 1) / 2) {
-            for (uint256 i; i < n / 2; i++) {
-                sums[i] = FHE.add(sums[2 * i], sums[2 * i + 1]);
-            }
-            if (n % 2 == 1) sums[n / 2] = sums[n - 1];
-        }
-        t.owed = FHE.allowThis(sums[0]);
+        t.owed = FHE.allowThis(FHE.sum(sums));
         t.lent = FHE.allowThis(FHE.sub(t.asked, t.left));
     }
 

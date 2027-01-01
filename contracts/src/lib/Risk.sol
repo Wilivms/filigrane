@@ -120,9 +120,11 @@ library Risk {
 
     /// @dev Haircut value of `units`, in asset units x 100. Marginal: each tier only affects the units inside it.
     function weigh(Asset storage a, euint64 units) internal returns (euint64 w) {
-        w = FHE.mul(FHE.min(units, a.tiers[0]), a.steps[0]);
-        w = FHE.add(w, FHE.mul(FHE.min(units, a.tiers[1]), a.steps[1]));
-        w = FHE.add(w, FHE.mul(FHE.min(units, a.tiers[2]), a.steps[2]));
+        euint64[] memory part = new euint64[](3);
+        for (uint256 i; i < 3; i++) {
+            part[i] = FHE.mul(FHE.min(units, a.tiers[i]), a.steps[i]);
+        }
+        w = FHE.sum(part);
     }
 
     /// @notice Value of `held` units in the vault, counted above the outside position.
@@ -190,12 +192,18 @@ library Risk {
     function toCover(VaultState storage s) internal returns (Need memory need) {
         need.debt = s.debt[uint256(Rank.Senior)];
         address[] storage list = s.lenders[Rank.Junior];
+        euint64[] memory late = new euint64[](list.length);
+        uint256 n;
         for (uint256 i; i < list.length; i++) {
             Position storage p = s.positions[Rank.Junior][list[i]];
-            if (!Book.pastDue(p)) continue;
-            need.late = euint64.unwrap(need.late) == 0 ? p.claim : FHE.add(need.late, p.claim);
+            if (Book.pastDue(p)) late[n++] = p.claim;
         }
-        if (euint64.unwrap(need.late) != 0) need.debt = FHE.add(need.debt, need.late);
+        if (n == 0) return need;
+        assembly {
+            mstore(late, n)
+        }
+        need.late = n == 1 ? late[0] : FHE.sum(late);
+        need.debt = FHE.add(need.debt, need.late);
     }
 
     function seniorOnly(euint64 debt) internal pure returns (Need memory need) {

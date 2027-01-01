@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {FHE, ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, ebool, euint8, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {IVaultErrors} from "../interfaces/IVaultErrors.sol";
 import {IVaultEvents} from "../interfaces/IVaultEvents.sol";
 import {Book} from "./Book.sol";
@@ -82,10 +82,10 @@ library Consent {
         e.phase = VotePhase.Tallying;
         e.talliedAt = uint40(block.timestamp);
         ebool consent = e.consent;
-        euint64 live = FHE.asEuint64(0);
+        euint8[] memory live = new euint8[](voters.length);
         for (uint256 i; i < voters.length; i++) {
             ebool empty = FHE.eq(s.positions[Rank.Senior][voters[i]].claim, 0);
-            live = FHE.add(live, FHE.select(empty, FHE.asEuint64(0), FHE.asEuint64(1)));
+            live[i] = FHE.asEuint8(FHE.not(empty));
             if (!s.voted[e.round][voters[i]]) consent = FHE.and(consent, empty);
         }
         address[] storage juniors = s.lenders[Rank.Junior];
@@ -93,7 +93,7 @@ library Consent {
             Position storage p = s.positions[Rank.Junior][juniors[i]];
             if (Book.pastDue(p)) consent = FHE.and(consent, FHE.eq(p.claim, 0));
         }
-        e.consent = FHE.makePubliclyDecryptable(FHE.and(consent, FHE.ge(live, uint64(MIN_VOTERS))));
+        e.consent = FHE.makePubliclyDecryptable(FHE.and(consent, FHE.ge(FHE.sum(live), uint8(MIN_VOTERS))));
         FHE.allowThis(e.consent);
         emit IVaultEvents.VoteTallied(e.round, e.consent);
     }
