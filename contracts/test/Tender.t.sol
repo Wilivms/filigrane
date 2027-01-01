@@ -933,6 +933,23 @@ contract TenderTest is VaultTest {
         }
     }
 
+    /// The fund chooses when a tender closes. It must not outlive the maximum of a lender that has made its offer.
+    function test_attack_a_tender_outlives_a_maximum() public {
+        _lend(L1, 0);
+        _lend(L2, 0);
+        _declare(L1, 0, 10 * M); // under the tender
+        vm.warp(block.timestamp + 30 days - 30 minutes);
+        _openTender(100 * M, 1000, due);
+        _offerLoan(L1, 100 * M, 100, 0);
+        vm.warp(block.timestamp + 31 minutes);
+        _fails(IVaultErrors.TenderInProgress.selector, OUTSIDER, abi.encodeCall(vault.removeDeclaration, (L1)));
+        _countTender();
+        assertEq(_claim(Rank.Senior, L1), 0);
+        _refundTender(vault.tenderRound());
+        assertEq(_cashOf(L1), 1000 * M);
+        _send("removeDeclaration", OUTSIDER, abi.encodeCall(vault.removeDeclaration, (L1)));
+    }
+
     function _out(Plain memory p, uint256 limit) private pure returns (bool) {
         return p.out || p.rate > limit;
     }

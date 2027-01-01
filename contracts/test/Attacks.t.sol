@@ -311,9 +311,10 @@ contract AttacksTest is VaultTest {
         _register(X1, 0, 50 * M);
         _repay(Rank.Junior, X1, ALL);
         _release(X1);
+        vm.warp(block.timestamp + vault.delays().proofWindow);
         _send("requestClose", X1, abi.encodeCall(vault.requestClose, (Rank.Junior, X1)));
         (bool empty, bytes memory proof) = decryptPublicWithSignatures(vault.position(Rank.Junior, X1).closeCheck);
-        _release(X1); // sent by an outsider before the proof arrives
+        _send("releaseReserve", OUTSIDER, abi.encodeCall(vault.releaseReserve, (X1))); // before the proof arrives
         _send("closePosition", X1, abi.encodeCall(vault.closePosition, (Rank.Junior, X1, empty, proof)));
         assertFalse(vault.position(Rank.Junior, X1).admitted);
     }
@@ -409,6 +410,42 @@ contract AttacksTest is VaultTest {
         assertEq(_outcome(_release(X1)), UNAVAILABLE); // covered
         _setPrice(20);
         assertEq(_outcome(_release(X1)), UNAVAILABLE); // short, and the answer is the same
+    }
+
+    /// The same attack from a seat without a loan, which owes nothing and is therefore "repaid".
+    function test_attack_an_empty_junior_seat_reads_no_coverage() public {
+        _twoLoans();
+        _send("admitLender", FUND, abi.encodeCall(vault.admitLender, (Rank.Junior, X2)));
+        assertEq(_outcome(_release(X2)), UNAVAILABLE); // covered
+        _setPrice(40);
+        assertEq(_outcome(_release(X2)), UNAVAILABLE); // short, and the answer is the same
+    }
+
+    /// Anyone may give a reserve back, but not fill the history of a vault in the name of a lender.
+    function test_attack_a_stranger_fills_the_history() public {
+        _register(X1, 0, 10 * M);
+        bytes memory call = abi.encodeCall(vault.releaseReserve, (X1));
+        _send("releaseReserve", OUTSIDER, call);
+        _fails(IVaultErrors.TooEarly.selector, OUTSIDER, call);
+        _release(X1); // its lender, and the fund, at any time
+        _send("releaseReserve", FUND, call);
+        _fails(IVaultErrors.TooEarly.selector, OUTSIDER, call);
+        vm.warp(block.timestamp + vault.delays().proofWindow);
+        _send("releaseReserve", OUTSIDER, call);
+    }
+
+    /// The creation is dropped with its block, and another fund creates its vault first. What a lender signed for the
+    /// first one must not find the second one at the same address.
+    function test_attack_a_dropped_creation_gives_its_address_to_nobody() public {
+        address other = address(0xBAD2);
+        uint256 before = vm.snapshotState();
+        vm.prank(OUTSIDER);
+        address honest = factory.createVault(true);
+        vm.revertToState(before);
+        vm.prank(other);
+        assertNotEq(factory.createVault(true), honest);
+        vm.prank(OUTSIDER);
+        assertEq(factory.createVault(true), honest);
     }
 
     function test_a_price_too_low_for_the_conversion_is_refused() public {

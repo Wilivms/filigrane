@@ -167,7 +167,7 @@ library Tenders {
         return s.tenderOffers[s.tenderRound][t.lenders[i]];
     }
 
-    /// @dev Who takes part: a rate within the limit, and, for a lender with a live declaration, a debt under its
+    /// @dev Who takes part: a rate within the limit, and, for a lender with a declaration, a debt under its
     ///      maximum even if the tender is filled at its limit rate. With the exact total instead, one lender with a low
     ///      maximum could cancel the tender of all the others.
     function _check(VaultState storage s, Tender storage t, uint256 n) private {

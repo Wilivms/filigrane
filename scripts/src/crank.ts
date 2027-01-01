@@ -127,12 +127,15 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
   delaysOf.set(vault, delays);
   const proofWindow = delays.proofWindow!;
 
+  let tendering = false; // a tender takes offers, or is counted: an expired declaration stays until its end
+
   /** The count of a tender, then its refunds. A tender without offers ends by itself. */
   for (let round = (refundedTenders.get(vault) ?? 0) + 1; round <= tenders; round++) {
     const read = () => get<{ phase: TenderPhase; closesAt: number; lenders: Address[] }>("tender", [round]);
     let t = await read();
     const live = round === tenders && t.phase === TenderPhase.Open && time < t.closesAt + proofWindow && state === State.Open;
     if (live) {
+      tendering = true;
       if (t.lenders.length === 0 || time < t.closesAt) break;
       while (t.phase === TenderPhase.Open) {
         await act("countTender");
@@ -230,7 +233,7 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
   }
 
   if (!declaring.has(vault)) declaring.set(vault, await get<boolean>("acceptsDeclarations"));
-  if (declaring.get(vault)) {
+  if (declaring.get(vault) && !tendering) {
     const lenders = [...new Set([...senior, ...junior])];
     const list = await Promise.all(lenders.map((lender) => get<{ until: number }>("declarationOf", [lender])));
     for (const [i, lender] of lenders.entries()) {
@@ -252,7 +255,10 @@ export async function crankVault(actor: Actor, vault: Address, { time: known, sp
     }
     releases.set(vault, { count, waiting });
   }
-  for (const lender of releases.get(vault)!.waiting) await act("releaseReserve", [lender]);
+  for (const lender of releases.get(vault)!.waiting) {
+    const { releasedAt } = await get<{ releasedAt: number }>("position", [Rank.Junior, lender]);
+    if (time >= releasedAt + proofWindow) await act("releaseReserve", [lender]); // a stranger asks once per window
+  }
 
   // Last, because it fails while a price feed is stopped. A visitor's vault left alone is not checked any more.
   if (!routine || senior.length === 0 || time < (triedAt.get(vault) ?? 0) + ROUTINE / 6) return done;

@@ -254,12 +254,18 @@ library Loans {
     }
 
     /// @notice Once an outside loan is repaid: its outside position stops counting, and its reserve goes back to the
-    ///         lender if senior claims are covered without it. Anyone can call it.
-    /// @dev While the loan is not repaid, the outcome says only that. Otherwise the lender could compare this coverage
-    ///      test, without the reserve, with `checkCoverage`, and deduce the senior total from its own reserve.
+    ///         lender if senior claims are covered without it. Anyone can call it, a stranger once per `proofWindow`: each call
+    ///         is an operation in the name of the lender.
+    /// @dev The outcome only says if something came back. Otherwise the lender, or a seat that never lent, could compare
+    ///      this coverage test, without the reserve, with `checkCoverage`, and deduce the senior total from its own reserve.
     function release(VaultState storage s, address lender) external returns (uint256) {
         Position storage p = s.positions[Rank.Junior][lender];
         require(p.admitted, IVaultErrors.NotLender());
+        uint256 from = uint256(p.releasedAt) + s.delays.proofWindow;
+        require(
+            msg.sender == lender || msg.sender == s.borrower || block.timestamp >= from, IVaultErrors.TooEarly(from)
+        );
+        p.releasedAt = uint40(block.timestamp);
         ebool repaid = FHE.eq(p.claim, 0);
         ebool covered =
             Risk.coversNow(s, StalePolicy.CountZero, s.cureCash, Risk.seniorOnly(s.debt[uint256(Rank.Senior)]));
@@ -270,7 +276,7 @@ library Loans {
         Book.setDebt(s, Rank.Reserve, FHE.sub(s.debt[uint256(Rank.Reserve)], moved));
 
         _clearOutside(s, p, repaid);
-        return Book.record(s, Kind.Release, lender, s.borrower, moved, FHE.or(covered, FHE.not(repaid)), repaid);
+        return Book.record(s, Kind.Release, lender, s.borrower, moved, FHE.asEbool(true), FHE.gt(moved, 0));
     }
 
     function _clearOutside(VaultState storage s, Position storage p, ebool repaid) private {

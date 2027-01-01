@@ -193,23 +193,42 @@ contract ModelTest is VaultTest {
         address s = S[(g >> 100) % 4];
         address j = J[(g >> 110) % 3];
         uint256 life = 5 + (g >> 140) % 40;
-        if (op < 2) _doLend(op, s, x, bps, life);
-        else if (op < 4) _doRegister(op, j, i, x, bps, life);
-        else if (op == 4) _doWithdraw(i, x);
-        else if (op == 5) _doRepaySenior(s, (g >> 200) % 2 == 0 ? ALL : x / 2);
-        else if (op == 6) _doRepayJunior(j, (g >> 200) % 2 == 0 ? ALL : x);
-        else if (op == 7) _doRelease(j);
-        else if (op == 8) _doDeposit(i, x / 5);
-        else if (op == 9) _doAddCash(x / 4);
-        else if (op == 10) _doWithdrawCash(x / 4);
-        else if (op == 11) _doResale(j, J[((g >> 110) % 3 + 1 + (g >> 120) % 2) % 3], x / 3);
-        else if (op == 12) _doPrice(40 + (g >> 130) % 85);
-        else if (op < 15) _doTime(1 days + (g >> 130) % 25 days);
-        else if (op == 15) _doVote(g >> 16);
-        else if (op < 18) _doDeclare(_lender((g >> 100) % 7), x / 8, uint64((g >> 60) % (500 * M)));
-        else if (op < 20) _doShortfall(s, g >> 16);
-        else if (op < 24) _doMissedPayment(g >> 16);
-        else _doTender(g >> 16);
+        if (op < 2) {
+            _doLend(op, s, x, bps, life);
+        } else if (op < 4) {
+            _doRegister(op, j, i, x, bps, life);
+        } else if (op == 4) {
+            _doWithdraw(i, x);
+        } else if (op == 5) {
+            _doRepaySenior(s, (g >> 200) % 2 == 0 ? ALL : x / 2);
+        } else if (op == 6) {
+            _doRepayJunior(j, (g >> 200) % 2 == 0 ? ALL : x);
+        } else if (op == 7) {
+            if ((g >> 200) % 2 == 0) _doRepayJunior(j, ALL); // a reserve only comes back after the loan is paid
+            _doRelease(j);
+        } else if (op == 8) {
+            _doDeposit(i, x / 5);
+        } else if (op == 9) {
+            _doAddCash(x / 4);
+        } else if (op == 10) {
+            _doWithdrawCash(x / 4);
+        } else if (op == 11) {
+            _doResale(j, J[((g >> 110) % 3 + 1 + (g >> 120) % 2) % 3], x / 3);
+        } else if (op == 12) {
+            _doPrice(40 + (g >> 130) % 85);
+        } else if (op < 15) {
+            _doTime(1 days + (g >> 130) % 25 days);
+        } else if (op == 15) {
+            _doVote(g >> 16);
+        } else if (op < 18) {
+            _doDeclare(_lender((g >> 100) % 7), x / 8, uint64((g >> 60) % (500 * M)));
+        } else if (op < 20) {
+            _doShortfall(s, g >> 16);
+        } else if (op < 24) {
+            _doMissedPayment(g >> 16);
+        } else {
+            _doTender(g >> 16);
+        }
     }
 
     /// @dev Due date of a new loan of this lender. Closes an empty position whose date has passed. False if it cannot borrow.
@@ -298,7 +317,7 @@ contract ModelTest is VaultTest {
         Loan storage l = loans[who];
         bool repaid = l.claim == 0;
         bool covered = _ok(held, outside, cure, seniorDebt);
-        if (_expect(7, _release(who), covered || !repaid, repaid)) {
+        if (_expect(7, _release(who), true, repaid && covered && l.reserve != 0)) {
             wallet[who] += l.reserve;
             reserveCash -= l.reserve;
             l.reserve = 0;
@@ -765,6 +784,9 @@ contract ModelTest is VaultTest {
         for (uint256 k; k < 7; k++) {
             _doDeclare(_lender(k), M, uint64(100 + 60 * life) * M);
         }
+        _doRegister(2, J[life % 3], 0, 10 * M, 0, 30);
+        _doRepayJunior(J[life % 3], ALL);
+        _doRelease(J[life % 3]);
         _doRegister(2, J[life % 3], 0, 10 * M, 0, 30);
         _doLend(0, S[life % 4], 10 * M, 0, 30);
         _doResale(J[life % 3], J[(life + 1) % 3], 110 * M); // for far more than it is worth

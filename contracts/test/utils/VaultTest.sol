@@ -209,7 +209,7 @@ abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
     }
 
     function _release(address who) internal returns (uint256) {
-        return _id(_send("releaseReserve", OUTSIDER, abi.encodeCall(vault.releaseReserve, (who))));
+        return _id(_send("releaseReserve", who, abi.encodeCall(vault.releaseReserve, (who))));
     }
 
     function _twoLoans() internal {

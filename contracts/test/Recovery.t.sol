@@ -172,6 +172,26 @@ contract RecoveryTest is Test, PostQuantum {
     }
 
     /// Someone finishes the recovery without the factory: it still learns where the account is.
+    /// The new key had an address of its own, with money in it and no account yet. It is not lost.
+    function test_the_own_account_of_a_new_key_can_still_be_opened() public {
+        bytes32 hash = keccak256(newKey);
+        address own = accounts.accountOf(hash);
+        vm.deal(own, 1 ether);
+        _choose(RECOVERY);
+        _start(RECOVERY, newKey);
+        skip(RECOVERY_DELAY);
+        accounts.finishRecovery(address(account));
+        assertEq(accounts.accountOf(hash), address(account));
+
+        vm.etch(own, address(new PostQuantumAccount(hash, RECOVERY_DELAY)).code); // to ask it for the hash
+        Order memory out = Order(address(0xCAFE), 1 ether, 30_000, 0, block.timestamp, "");
+        bytes memory signature = _sign(newKey, PostQuantumAccount(payable(own)).hashOrder(out));
+        vm.etch(own, "");
+        assertEq(accounts.createOwnAndExecute(out, newKey, signature), own);
+        assertEq(address(0xCAFE).balance, 1 ether);
+        assertEq(accounts.accountOf(hash), address(account)); // the key still opens the account it took over
+    }
+
     function test_the_factory_learns_it_later() public {
         _choose(RECOVERY);
         _start(RECOVERY, newKey);

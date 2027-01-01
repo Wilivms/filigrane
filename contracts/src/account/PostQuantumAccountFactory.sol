@@ -26,7 +26,7 @@ contract PostQuantumAccountFactory {
     /// @notice The account of the key with this hash: the one it took over, or the one whose address follows from it.
     function accountOf(bytes32 keyHash) public view returns (address account) {
         account = recovered[keyHash];
-        if (account == address(0)) account = Create2.computeAddress(0, keccak256(_code(keyHash)));
+        if (account == address(0)) account = _own(keyHash);
     }
 
     /// @notice Creates the account if needed, then carries out one signed order. Anyone may call it.
@@ -34,9 +34,25 @@ contract PostQuantumAccountFactory {
         external
         returns (address account)
     {
-        bytes32 keyHash = keccak256(publicKey);
-        account = accountOf(keyHash);
+        account = accountOf(keccak256(publicKey));
+        _execute(account, order, publicKey, signature);
+    }
+
+    /// @notice The same for the address that follows from the key itself, when this key also took over another account:
+    ///         what was sent to that address before is not lost.
+    function createOwnAndExecute(Order calldata order, bytes calldata publicKey, bytes calldata signature)
+        external
+        returns (address account)
+    {
+        account = _own(keccak256(publicKey));
+        _execute(account, order, publicKey, signature);
+    }
+
+    function _execute(address account, Order calldata order, bytes calldata publicKey, bytes calldata signature)
+        private
+    {
         if (account.code.length == 0) {
+            bytes32 keyHash = keccak256(publicKey);
             new PostQuantumAccount{salt: 0}(keyHash, recoveryDelay);
             created[account] = true;
             emit AccountCreated(account, keyHash);
@@ -53,6 +69,10 @@ contract PostQuantumAccountFactory {
         (, uint256 readyAt) = its.pending();
         if (readyAt != 0) its.finishRecovery();
         recovered[its.keyHash()] = account;
+    }
+
+    function _own(bytes32 keyHash) private view returns (address) {
+        return Create2.computeAddress(0, keccak256(_code(keyHash)));
     }
 
     function _code(bytes32 keyHash) private view returns (bytes memory) {

@@ -29,18 +29,20 @@ library Declarations {
         emit IVaultEvents.DebtDeclared(msg.sender, d.until, d.debt);
     }
 
-    /// @notice Removes a declaration: its lender at any time, anyone once it has expired.
+    /// @notice Removes a declaration: its lender at any time, anyone once it has expired, but not during a tender, whose
+    ///         closing time the borrower chose.
     function remove(VaultState storage s, address lender) external {
         uint40 until = s.declarations[lender].until;
         require(until != 0, IVaultErrors.NothingToProve());
         require(msg.sender == lender || block.timestamp >= until, IVaultErrors.TooEarly(until));
+        require(msg.sender == lender || !Book.tenderLive(s), IVaultErrors.TenderInProgress());
         _drop(s, lender);
         emit IVaultEvents.DeclarationRemoved(lender);
     }
 
     /// @notice `covered`, and also the total debt under the caller's maximum if it has a live declaration.
     function within(VaultState storage s, ebool covered, euint64 newDebt) internal returns (ebool) {
-        if (!_limits(s, msg.sender)) return covered;
+        if (block.timestamp >= s.declarations[msg.sender].until) return covered;
         return under(s, msg.sender, covered, total(s, newDebt));
     }
 
@@ -50,14 +52,11 @@ library Declarations {
         return FHE.add(FHE.add(inside, s.declared), newDebt);
     }
 
-    /// @notice `ok`, and also `debt` under the maximum of `lender`. Without a live declaration, there is no test.
+    /// @notice `ok`, and also `debt` under the maximum of `lender`, if it has a declaration. In a tender, one that expired
+    ///         still counts: its debt is in the total too, until someone removes it.
     function under(VaultState storage s, address lender, ebool ok, euint64 debt) internal returns (ebool) {
-        if (!_limits(s, lender)) return ok;
+        if (s.declarations[lender].until == 0) return ok;
         return FHE.and(ok, FHE.le(debt, s.declarations[lender].maximum));
-    }
-
-    function _limits(VaultState storage s, address lender) private view returns (bool) {
-        return block.timestamp < s.declarations[lender].until;
     }
 
     /// @notice A declaration goes with the last seat of its lender.

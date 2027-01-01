@@ -162,7 +162,7 @@ contract LoansTest is VaultTest {
         _register(X1, 0, 50 * M);
         _repay(Rank.Junior, X1, ALL);
         _setPrice(62);
-        assertEq(_outcome(_release(X1)), NOT_COVERED);
+        assertEq(_outcome(_release(X1)), UNAVAILABLE);
         assertEq(_reserveOf(X1), 10 * M);
         _setPrice(63); // the outside position no longer counts: 0.8 x 300 x 0.63 = 151.2
         assertEq(_outcome(_release(X1)), DONE);

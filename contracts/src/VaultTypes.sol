@@ -139,6 +139,7 @@ struct Position {
     uint40 due; // 0 when no loan is open
     uint40 closeAsked; // last request to close it
     bool served; // paid by a partial sale: it no longer counts in the turns of the late lenders
+    uint40 releasedAt; // junior only: last request to give its reserve back
     euint64 claim; // principal + interest still owed
     euint64 reserve; // junior only: share of the reserve
     euint64 outside; // junior only: outside position financed, in asset units
