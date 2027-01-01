@@ -143,6 +143,11 @@ const explorer = local ? null : "https://testnet.bscscan.com";
 
 const read = <T>(address: Address, abi: Abi, functionName: string, args: unknown[] = []) =>
   client.readContract({ address, abi, functionName, args } as never) as Promise<T>;
+/** Zama's list of confidential tokens. A token that it withdraws keeps working in the contracts, so money can come back, but it should not go in. */
+const REGISTRY: Address = "0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43", registryAbi = [{ type: "function", name: "isConfidentialTokenValid", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "bool" }] }] as const;
+let withdrawn: { at: number; value: Promise<boolean> } | null = null;
+/** Asked at most every ten minutes, with the other readings. Without an answer, nobody is stopped. */
+const isWithdrawn = () => (withdrawn && performance.now() - withdrawn.at < 600_000 ? withdrawn : (withdrawn = { at: performance.now(), value: read<boolean>(REGISTRY, registryAbi, "isConfidentialTokenValid", [factory.cash]).then((ok) => !ok, () => { withdrawn = null; return false; }) })).value;
 const same = (a?: string | null, b?: string | null) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
 // ---------------------------------------------------------------- wallet and decryption
@@ -691,6 +696,7 @@ async function load(near = false) {
   parts.push(...(await Promise.all(pairs(missing).map((g) => take(g, [])))));
   last = (few ? [before, ...parts] : parts).reduce((a, b) => a.with(b));
   const look = from(last);
+  if (account) void isWithdrawn(); // known before the first loan
   // The vaults of the demo and those of this account stay in the list, however many vaults visitors create.
   const wanted = all.filter((v) => linked.includes(v) || always.some((d) => same(d, v)) || (!first && latest.includes(v)));
   const listed = await Promise.all(wanted.map((v) => readVault(v, look)));
@@ -1418,9 +1424,12 @@ const api: any = {
   error: (e: unknown) => {
     if (e instanceof BaseError) {
       const revert = e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null, reason = revert?.data?.errorName;
+      // The token speaks for itself, in words that the ABI of the vault does not have.
+      if (/0xca86d8c9/.test(e.message)) return "The dollar token has blocked one of these addresses. Nothing moved. Only the operator of the token can change that.";
+      if (/0xd93c0665/.test(e.message)) return "The dollar token is paused. Nothing moved. Try again later.";
       if (/reject|denied/i.test(e.message)) return "You closed the wallet request. Nothing was sent.";
       if (/insufficient funds|exceeds the balance|exceeds allowance/i.test(e.message)) return "This account has no test gas left. Nothing was sent. Try again in a minute.";
-      return ({ TermsUnavailable: "This offer is no longer available.", DifferentTerms: "This lender already has a loan here with another due date. It has to be the same.", TooEarly: "It is too early to ask again.", NotEnoughLenders: "An exception needs at least four first-rank lenders.", NoAlarm: "No answer is old enough yet. Check the coverage first, then wait.", NotDue: "This loan is not due yet.", NotAccepted: "This fund does not accept declarations.", NothingToProve: "There is nothing left to do here.", AlreadyVoted: "You already voted.", ExceptionInProgress: "Lenders are voting on an exception. New loans wait until it ends.", TooManyLenders: "This rank is full.", TooLate: "The time is over.", StalePrice: "The price feed has stopped. Try again later.", WrongState: "The vault has moved on. Look again in a moment.", NoInviteLeft: "You have used all your invitations for this round.", AlreadyInvited: "This account is already invited.", NothingToCollect: "There is nothing left to collect.", NoOffer: "This position is no longer offered to you.", AlreadyAdmitted: "This account can already hold a loan here.", AlreadyBid: "You already made your offer.", NoTender: "This tender is over.", TenderInProgress: "A tender is in progress. Wait until it ends.", InvalidDate: "These dates are not possible: at most 7 days for the answers, and a due date after them." } as Record<string, string>)[reason ?? ""] ?? `${reason ?? e.shortMessage} Nothing moved.`;
+      return ({ TermsUnavailable: "This offer is no longer available.", DifferentTerms: "This lender already has a loan here with another due date. It has to be the same.", TooEarly: "It is too early to ask again.", NotEnoughLenders: "An exception needs at least four first-rank lenders.", NoAlarm: "No answer is old enough yet. Check the coverage first, then wait.", NotDue: "This loan is not due yet.", Blocked: "The dollar token has blocked this account, so the fund cannot repay it. It cannot call the loan late.", NotAccepted: "This fund does not accept declarations.", NothingToProve: "There is nothing left to do here.", AlreadyVoted: "You already voted.", ExceptionInProgress: "Lenders are voting on an exception. New loans wait until it ends.", TooManyLenders: "This rank is full.", TooLate: "The time is over.", StalePrice: "The price feed has stopped. Try again later.", WrongState: "The vault has moved on. Look again in a moment.", NoInviteLeft: "You have used all your invitations for this round.", AlreadyInvited: "This account is already invited.", NothingToCollect: "There is nothing left to collect.", NoOffer: "This position is no longer offered to you.", AlreadyAdmitted: "This account can already hold a loan here.", AlreadyBid: "You already made your offer.", NoTender: "This tender is over.", TenderInProgress: "A tender is in progress. Wait until it ends.", InvalidDate: "These dates are not possible: at most 7 days for the answers, and a due date after them." } as Record<string, string>)[reason ?? ""] ?? `${reason ?? e.shortMessage} Nothing moved.`;
     }
     return (e as Error).message.split("\n")[0];
   },
@@ -1785,6 +1794,7 @@ const api: any = {
 };
 const unitsOf = (i: number, thousands: number) => BigInt(Math.round((thousands * K * 10 ** decimals[i]!) / db.price[i]));
 
+for (const act of ["lend", "propose", "openTender", "offer"] as const) { const go = api[act] as (...args: any[]) => Promise<unknown>; (api as any)[act] = async (...args: any[]) => { if (await isWithdrawn()) throw new Error("Zama has withdrawn this dollar token from its list. No new loan here. Repayments, refunds and sales still work."); return go(...args); }; }
 // While an operation is on its way, the connection is for it: what only refreshes the page waits.
 for (const act of ["lend", "deposit", "withdraw", "repay", "propose", "openTender", "cancelTender", "offer", "countTender", "practice", "helpersVote", "conclude", "cancelOffer", "ask", "vote", "sell", "check", "bid", "confirm", "declare", "undeclare", "addCash", "takeCash", "reserve", "quit", "protect", "unprotect", "invite", "finish", "buy", "collect", "attack", "open", "faucet"] as const) (api as any)[act] = undisturbed(api[act] as (...args: any[]) => Promise<unknown>);
 (window as any).Model = api;

@@ -33,10 +33,10 @@ library Tenders {
     /// @dev Places served in one transaction. Up to this many offers, one transaction serves them all and a second one
     ///      does the interest and the decision.
     uint256 private constant PLACES = 4;
-    /// @dev Seconds between the last possible offer and the count: about 11 blocks. A block of BSC is final after two others.
+    /// @dev Seconds between the last possible offer and the count: about 6 blocks. A block of BSC is final after two others.
     ///      Zama's network reads rights before that: with the last offer and the count dropped together, the fund would know
     ///      the rates and could still cancel.
-    uint256 private constant SETTLED = 5;
+    uint256 private constant SETTLED = 3;
 
     // ---------------------------------------------------------------- opening and offers
 

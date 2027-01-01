@@ -28,7 +28,7 @@ contract ReorgTest is VaultTest {
     /// it knows what its lenders ask and has borrowed nothing.
     function test_a_dropped_count_does_not_let_the_fund_leave() public {
         _asked();
-        vm.warp(block.timestamp + 5);
+        vm.warp(block.timestamp + 3);
         uint256 dropped = vm.snapshotState();
         _readTheRate();
         vm.revertToState(dropped);
@@ -40,7 +40,7 @@ contract ReorgTest is VaultTest {
     /// The same, with the other way out: with less collateral, the decision would lend nothing.
     function test_a_dropped_count_does_not_let_the_fund_take_its_collateral() public {
         _asked();
-        vm.warp(block.timestamp + 5);
+        vm.warp(block.timestamp + 3);
         uint256 dropped = vm.snapshotState();
         _readTheRate();
         vm.revertToState(dropped);
@@ -56,7 +56,7 @@ contract ReorgTest is VaultTest {
     function test_the_count_waits_until_the_last_offer_is_final() public {
         _asked();
         _fails(IVaultErrors.NoTender.selector, OUTSIDER, abi.encodeCall(vault.countTender, ()));
-        vm.warp(block.timestamp + 4);
+        vm.warp(block.timestamp + 2);
         _fails(IVaultErrors.NoTender.selector, OUTSIDER, abi.encodeCall(vault.countTender, ()));
         vm.warp(block.timestamp + 1);
         _readTheRate();

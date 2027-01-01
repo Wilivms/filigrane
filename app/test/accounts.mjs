@@ -62,7 +62,7 @@ async function guardian({ run, until, check, press }, shot) {
   await run("document.querySelector('#positions .tk [data-w=Guard]').click()");
   await until("document.getElementById('gg')", 20);
   await shot?.("guard");
-  await run(`{const f=(i,v)=>{document.getElementById(i).value=v};f('gr','${keys[0]}');f('gg','${keys[1]}')}`);
+  await run(`{const f=(i,v)=>{const e=document.getElementById(i);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))};f('gr','${keys[0]}');f('gg','${keys[1]}')}`);
   await press("Protect this loan for 30 days");
   await check("the guardian gets its two keys", until(`/yes, three things only/.test(${text("positions")})`, 60));
   await check("and the chain agrees", run(`Model.guardian(${lent}.v).then(g=>!!g&&g.acts&&g.until>Date.now()+29*864e5)`));

@@ -141,7 +141,7 @@ contract TenderTest is VaultTest {
         _count(IVaultErrors.NoTender.selector);
         _offerLoan(_seat(3), 30 * M, 100, 0);
         assertTrue(vault.tender(1).complete);
-        assertEq(vault.tender(1).closesAt, block.timestamp + 5);
+        assertEq(vault.tender(1).closesAt, block.timestamp + 3);
         assertLt(vault.tender(1).closesAt, closes);
         closes = vault.tender(1).closesAt;
         _count(IVaultErrors.NoTender.selector);

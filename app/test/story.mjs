@@ -293,7 +293,19 @@ async function access(t) {
   await check("choosing a line of the list shows it again", run(`!${panel}.querySelector('form')`));
 }
 
-const only = process.env.ONLY, parts = { story, rate, poor, lost, vote, large, slow, behind, late, dates, access };
+/** Zama can take the dollar token out of its list. New money stops, and what is lent can still come back. */
+async function withdrawn(t) {
+  const { check, run, until } = t, list = "0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43";
+  await ask("anvil_setCode", [list, "0x60206000f3"]); // answers false
+  await fund(t);
+  const tried = async (code) => run(`(${code}).then(()=>'went through',e=>Model.error(e))`);
+  await check("no offer is sent", /withdrawn this dollar token/.test(await tried("Model.propose({to:'0x1111111111111111111111111111111111111111',rank:1,days:60,rate:2},()=>{})")));
+  await check("no tender is opened", /withdrawn this dollar token/.test(await tried("Model.openTender({amount:10,rate:5,days:60,minutes:60,invite:[]},()=>{})")));
+  await check("collateral still moves", until("Model.deposit(0,10,()=>{}).then(r=>r===1)", 30));
+  await ask("anvil_setCode", [list, "0x"]);
+}
+
+const only = process.env.ONLY, parts = { withdrawn, story, rate, poor, lost, vote, large, slow, behind, late, dates, access };
 for (const [name, work] of Object.entries(parts)) if (!only || name === only) await page(0, work, "#play", name === "behind" ? BEHIND : "");
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);
