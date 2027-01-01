@@ -723,6 +723,10 @@ contract ModelTest is VaultTest {
         _life(10104875014698042934868906827755099995);
     }
 
+    function test_seeds_that_once_failed_4() public {
+        _life(3855249517518295875594983965751806); // found by the checks on GitHub
+    }
+
     function _life(uint256 seed) internal {
         _start();
         for (uint256 n; n < 24; n++) {

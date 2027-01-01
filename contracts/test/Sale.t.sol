@@ -96,6 +96,10 @@ contract SaleTest is VaultTest {
         (externalEuint64 h, bytes memory p) = _enc(B1, 110 * M);
         _fails(IVaultErrors.NotInvited.selector, B1, abi.encodeCall(vault.bid, (h, p)));
         _fails(IVaultErrors.NotLender.selector, OUTSIDER, abi.encodeCall(vault.inviteBidder, (OUTSIDER)));
+        address[2] memory nobody = [address(0), address(vault)];
+        for (uint256 i; i < 2; i++) {
+            _fails(IVaultErrors.InvalidAddress.selector, L1, abi.encodeCall(vault.inviteBidder, (nobody[i])));
+        }
         _invite(L1, B1);
         _fails(IVaultErrors.TooEarly.selector, OUTSIDER, abi.encodeCall(vault.tallyBids, ()));
         vm.warp(block.timestamp + 6 hours);
@@ -109,8 +113,13 @@ contract SaleTest is VaultTest {
         _invite(L1, B1);
         _bid(B1, 120 * M);
         _tallyBids();
-        _fails(IVaultErrors.TooEarly.selector, OUTSIDER, abi.encodeCall(vault.restartSale, ()));
-        vm.warp(block.timestamp + 1 hours + 1);
+        uint256 until = block.timestamp + 1 hours;
+        vm.warp(until); // the last second of the proof
+        vm.prank(OUTSIDER);
+        (bool ok, bytes memory out) = address(vault).call(abi.encodeCall(vault.restartSale, ()));
+        assertFalse(ok);
+        assertEq(out, abi.encodeWithSelector(IVaultErrors.TooEarly.selector, until + 1));
+        vm.warp(until + 1);
         _send("restartSale", OUTSIDER, abi.encodeCall(vault.restartSale, ()));
         (,,, uint256 minimum,,,,) = vault.sale();
         assertEq(minimum, 8000); // same minimum
