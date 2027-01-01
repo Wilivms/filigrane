@@ -14,6 +14,8 @@
    ask Nym's directory for the list of its nodes, and open a socket to port 9001, the one of Nym's entry gateways. Set before
    anything else loads. No policy stops WebRTC, so it is removed. test/leaks.mjs tries every way out for real. */
 try { if ((sessionStorage.getItem('filigrane.private') ?? localStorage.getItem('filigrane.private')) === '1') { const m = document.createElement('meta'); m.httpEquiv = 'Content-Security-Policy'; m.content = "default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'none'; form-action 'none'; base-uri 'none'; connect-src 'self' blob: data: wss://*:9001 https://validator.nymtech.net"; document.head.append(m); for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection']) delete window[k]; } } catch (e) { }
+/* On a slow phone the page is drawn seconds before its program is here. The last button pressed meanwhile is kept, and app.js presses it again. */
+addEventListener('click', window.early = e => { window.early.on = e.target.closest?.('button') ?? null; });
 </script>
 <style>
 @font-face{font-family:'Bodoni Moda';font-weight:600;font-display:swap;src:url(lib/bodoni.woff2) format('woff2')}@font-face{font-family:'Hanken Grotesk';font-weight:400 600;font-display:swap;src:url(lib/hanken.woff2) format('woff2')}

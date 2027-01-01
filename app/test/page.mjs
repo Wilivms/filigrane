@@ -3,7 +3,7 @@
  *
  *   npm run test:page -- http://localhost:8123        the site must be served there, built for a chain with a seeded demo
  *
- * CHROME gives the path of the browser. ONLY=down, ONLY=rights, ONLY=bare, ONLY=early, ONLY=eyes, ONLY=phone, ONLY=wide, ONLY=passkey or ONLY=300 (one clock) runs one part.
+ * CHROME gives the path of the browser. ONLY=down, ONLY=rights, ONLY=bare, ONLY=early, ONLY=eyes, ONLY=phone, ONLY=wide, ONLY=hurry, ONLY=passkey or ONLY=300 (one clock) runs one part.
  */
 import { DIRECT, failed, page } from "./browser.mjs";
 
@@ -168,11 +168,19 @@ async function door({ run, until, check, sleep }) {
   await run("document.querySelector('#acc').click()");
   await check("its window says what the servers see", run(said("the servers see your internet address")));
 }
+/** The program of the page comes three seconds after its picture, as on a slow phone. A button pressed in between is not forgotten. */
+const LATE = "{const a=Element.prototype.append;Element.prototype.append=function(...x){return /app.js$/.test(x[0]?.src)?void setTimeout(()=>a.apply(this,x),3000):a.apply(this,x)}}";
+async function hurry({ check, until, click, run }) {
+  await check("the page is drawn, and its program is not here yet", run("!!document.querySelector('#views button')&&!document.querySelector('#views').onclick"));
+  await click("#views button", "Lender A");
+  await check("the button pressed too early works in the end", until("document.querySelector('#views').onclick&&document.querySelectorAll('#views button')[1].getAttribute('aria-pressed')==='true'", 20));
+}
 const only = process.env.ONLY, parts = { 0: looking, 20: looking, 300: looking, "-300": looking, down, rights, bare, early, passkey };
 // Alone and first: a transaction of another part moves the clock of a local node, and ends the vote and the sale.
 if (!only || only === "eyes") await page(0, eyes);
 if (!only || only === "phone") await page(0, phone, "#home");
 if (!only || only === "door") await page(0, door, "#lend");
+if (!only || only === "hurry") await page(0, hurry, "#home", LATE, false);
 if (!only || only === "wide") await page(0, wide, "#home");
 await Promise.all(Object.entries(parts).filter(([name]) => !only || name === only).map(([name, work]) => page(["down", "rights", "bare", "early"].includes(name) ? 0 : name === "passkey" ? 300 : Number(name), work, "#positions", name === "passkey" ? DIRECT : "")));
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
