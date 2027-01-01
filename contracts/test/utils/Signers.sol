@@ -5,7 +5,8 @@ import {CommonBase} from "forge-std/Base.sol";
 import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 import {WebAuthn} from "@openzeppelin/contracts/utils/cryptography/WebAuthn.sol";
 import {Order} from "../../src/account/PostQuantumAccount.sol";
-import {SignedAccount} from "../../src/account/SignedAccount.sol";
+import {Rank} from "../../src/VaultTypes.sol";
+import {GuardAction, GuardOrder, IGuardedVault, SignedAccount} from "../../src/account/SignedAccount.sol";
 
 /// @dev Real signatures of wallets and passkeys for the tests.
 abstract contract Signers is CommonBase {
@@ -76,5 +77,38 @@ abstract contract Signers is CommonBase {
         vm.prank(address(0xCA881E8));
         (ok, out) = who.call(abi.encodeCall(account.execute, (order, _walletKey(secret), signature)));
         if (ok) out = abi.decode(out, (bytes));
+    }
+
+    uint256 private constant GUARD_SECRET = uint256(keccak256("the guard of everyone"));
+
+    /// @dev The three things that a guard can ask for go through the guard. The owner chooses it at the first one.
+    function _callSignedOrGuarded(address who, address target, bytes memory data)
+        internal
+        returns (bool ok, bytes memory out)
+    {
+        bytes4 what = bytes4(data);
+        GuardAction action;
+        if (what == IGuardedVault.confirmShortfall.selector) action = GuardAction.ConfirmShortfall;
+        else if (what == IGuardedVault.confirmOverdue.selector) action = GuardAction.ConfirmOverdue;
+        else if (what == IGuardedVault.collect.selector) action = GuardAction.Collect;
+        else return _callSigned(who, target, data);
+        Rank rank;
+        if (data.length > 4) {
+            assembly ("memory-safe") {
+                rank := mload(add(data, 36))
+            }
+        }
+        (SignedAccount account,) = _becomeSigned(who);
+        address guard = vm.addr(GUARD_SECRET);
+        if (account.guardOf(guard).until <= block.timestamp || account.guardOf(guard).vault != target) {
+            uint40 until = uint40(block.timestamp + 30 days);
+            (ok, out) = _callSigned(who, who, abi.encodeCall(account.setGuard, (guard, target, until, 7)));
+            require(ok, "the guard was not set");
+        }
+        GuardOrder memory order =
+            GuardOrder(target, action, rank, account.guardOf(guard).nonce, block.timestamp + 10 minutes);
+        bytes memory signature = _walletSign(GUARD_SECRET, account.hashGuardOrder(order));
+        vm.prank(address(0xCA881E8));
+        return who.call(abi.encodeCall(account.executeAsGuard, (order, signature)));
     }
 }

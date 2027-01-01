@@ -97,8 +97,7 @@ library Defaults {
     /// @dev Zama's wrapper can refuse an address. The borrower can then not repay it, however much it wants to. Called by hand:
     ///      a token without this function blocks nobody.
     function _blocked(VaultState storage s, address lender) private view returns (bool) {
-        (bool ok, bytes memory out) =
-            address(s.cash).staticcall(abi.encodeWithSignature("isBlocked(address)", lender));
+        (bool ok, bytes memory out) = address(s.cash).staticcall(abi.encodeWithSignature("isBlocked(address)", lender));
         return ok && out.length == 32 && uint256(bytes32(out)) == 1;
     }
 

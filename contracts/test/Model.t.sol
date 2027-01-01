@@ -180,6 +180,11 @@ contract ModelTest is VaultTest {
         (points, pointsUntil, nextVote, lastCheck, resume) = (0, 0, 0, 0, 0);
     }
 
+    /// @dev Ordinary, post-quantum and signed accounts share every vault of the model, and guards ask for verdicts and payouts.
+    function _mixed() internal pure override returns (bool) {
+        return true;
+    }
+
     function _step(uint256 g) internal {
         uint256 op = g % 27;
         uint64 x = uint64((g >> 16) % (120 * M)) + 1;

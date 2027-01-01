@@ -105,10 +105,14 @@ abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
         return encryptUint64(x, address(vault), who);
     }
 
+    /// @dev Called after each transaction, for the tests that compare them.
+    function _sent(string memory name, bytes memory data, uint256 gas_) internal virtual {}
+
     function _send(string memory name, address who, bytes memory data) internal returns (bytes memory out) {
         resetHCU();
         bool ok;
         (ok, out) = _call(who, data);
+        _sent(name, data, vm.lastCallGas().gasTotalUsed); // without what the test itself spends
         if (!ok) {
             assembly {
                 revert(add(out, 32), mload(out))
@@ -129,8 +133,18 @@ abstract contract VaultTest is TestFhevm, PostQuantum, Signers {
     function _call(address who, bytes memory data) private returns (bool ok, bytes memory out) {
         if (vm.envOr("POST_QUANTUM", false)) return _callByOrder(who, address(vault), data);
         if (vm.envOr("SIGNED", false)) return _callSigned(who, address(vault), data);
+        if (_mixed()) {
+            uint256 kind = uint256(keccak256(abi.encode("kind", who))) % 3;
+            if (kind == 1) return _callByOrder(who, address(vault), data);
+            if (kind == 2) return _callSignedOrGuarded(who, address(vault), data);
+        }
         vm.prank(who);
         return address(vault).call(data);
+    }
+
+    /// @dev Whether the actors of a test are ordinary accounts, post-quantum ones and signed ones with a guard, side by side.
+    function _mixed() internal view virtual returns (bool) {
+        return false;
     }
 
     /// @dev Expects the call to revert with this selector.

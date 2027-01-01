@@ -70,9 +70,8 @@ contract RecoveryTest is Test, PostQuantum {
     function _request(bytes32 recovery, bytes memory to) private view returns (bytes memory) {
         uint256 deadline = block.timestamp + 10 minutes;
         bytes32 message = account.hashReplaceKey(keccak256(to), account.recoveryNumber(), deadline);
-        return abi.encodeCall(
-            account.startRecovery, (deadline, to, _sign(to, message), _signRecovery(recovery, message))
-        );
+        return
+            abi.encodeCall(account.startRecovery, (deadline, to, _sign(to, message), _signRecovery(recovery, message)));
     }
 
     function _bring(bytes memory call) private {
