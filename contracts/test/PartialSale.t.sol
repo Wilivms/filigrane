@@ -87,6 +87,39 @@ contract PartialSaleTest is VaultTest {
         assertFalse(_inPart());
     }
 
+    /// An eighth is sold, so an eighth is what the others lose: 240 of weight less 30, plus 30 of cash, for 210 owed and 30
+    /// late. Exactly enough. Counted as a quarter, a solvent fund would be sold whole.
+    function test_the_smallest_lot_leaves_exactly_enough() public {
+        _lendAt(L1, 210 * M, 0, due + 60 days);
+        _lend(L2, 30 * M);
+        assertTrue(_declareOverdue(Rank.Senior, L2));
+        assertTrue(_inPart());
+        assertEq(_lot(0), 12_500_000);
+        assertTrue(_partRound(L1, B1, 30 * M));
+        assertEq(_cashOf(L2), 1000 * M);
+        assertTrue(_holds());
+    }
+
+    /// An exception lowers what the seniors need, not what a late junior needs. Once that junior is paid, it needs nothing.
+    /// The 50 it holds elsewhere bring the weight to 225. A quarter less and 60 of cash make 228.75, for 90% of 208 and the
+    /// 40 of the junior: 227.2. Counted once more, the junior would ask for 4 more, and the fund would be sold whole.
+    function test_a_late_junior_that_is_paid_no_longer_counts_under_an_exception() public {
+        address[4] memory four = [L1, L2, L3, L4];
+        for (uint256 i; i < 4; i++) {
+            _lendAt(four[i], 52 * M, 0, due + 60 days);
+        }
+        _register(X1, 0, 50 * M);
+        (externalEuint64 h, bytes memory p) = _enc(FUND, 0);
+        _send("requestException", FUND, abi.encodeCall(vault.requestException, (10, due + 30 days, h, p)));
+        for (uint256 i; i < 4; i++) {
+            _vote(four[i], 0);
+        }
+        assertTrue(_endVote());
+        assertTrue(_declareOverdue(Rank.Junior, X1));
+        assertTrue(_inPart());
+        assertEq(_lot(0), 25 * M);
+    }
+
     /// The friend is late at the same time as an honest lender of the same rank, and there is not enough for both.
     function test_attack_a_friend_is_paid_before_another_late_lender() public {
         _register(X1, 0, 120 * M); // honest, 96 owed

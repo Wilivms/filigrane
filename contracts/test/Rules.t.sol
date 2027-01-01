@@ -2,6 +2,7 @@
 pragma solidity ^0.8.27;
 
 import {externalEuint64} from "encrypted-types/EncryptedTypes.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IVaultErrors} from "../src/interfaces/IVaultErrors.sol";
 import {Risk} from "../src/lib/Risk.sol";
 import "./utils/VaultTest.sol";
@@ -242,5 +243,140 @@ contract RulesTest is VaultTest {
         (bool ok, bytes memory out) = address(vault).call(data);
         assertFalse(ok);
         assertEq(out, abi.encodeWithSelector(IVaultErrors.TooEarly.selector, date));
+    }
+
+    // ---------------------------------------------------------------- resale of a second-rank loan
+
+    function _offerBytes(address seller, address buyer) private returns (bytes memory) {
+        (externalEuint64 h, bytes memory p) = _enc(seller, M);
+        return abi.encodeCall(vault.offerPosition, (buyer, h, p));
+    }
+
+    function test_only_two_different_lenders_trade_a_loan() public {
+        _register(X1, 0, 50 * M);
+        _fails(IVaultErrors.NotLender.selector, X1, _offerBytes(X1, X2));
+        _fails(IVaultErrors.NotLender.selector, X2, _offerBytes(X2, X1));
+        _fails(IVaultErrors.InvalidAddress.selector, X1, _offerBytes(X1, X1));
+    }
+
+    /// @dev The buyer pays for the claim and for its reserve: it reads both before it accepts. Nobody else does.
+    function test_the_buyer_reads_what_it_buys() public {
+        _register(X1, 0, 50 * M);
+        _seat(Rank.Junior, X2);
+        Position memory p = vault.position(Rank.Junior, X1);
+        assertFalse(_acl().persistAllowed(euint64.unwrap(p.reserve), X2));
+        _offer(X1, X2, 40 * M);
+        assertTrue(_acl().persistAllowed(euint64.unwrap(p.claim), X2));
+        assertTrue(_acl().persistAllowed(euint64.unwrap(p.reserve), X2));
+        assertFalse(_acl().persistAllowed(euint64.unwrap(p.claim), L1));
+        assertFalse(_acl().persistAllowed(euint64.unwrap(p.reserve), L1));
+    }
+
+    function test_an_offer_of_a_loan_is_cancelled_once_and_used_once() public {
+        bytes memory cancel = abi.encodeCall(vault.cancelOffer, ());
+        _register(X1, 0, 50 * M);
+        _fails(IVaultErrors.NoOffer.selector, X1, cancel);
+        _offer(X1, X2, 40 * M);
+        _send("cancelOffer", X1, cancel);
+        _fails(IVaultErrors.NoOffer.selector, X1, cancel);
+        _offer(X1, X2, 40 * M);
+        assertEq(_outcome(_buy(X2, X1, 40 * M, 0)), DONE);
+        // Without this, the seller would be paid again with what it lends next.
+        TypedValue[] memory v = new TypedValue[](2);
+        (v[0], v[1]) = (tvUint64(40 * M), tvUint64(0));
+        EncryptedInput memory e = encryptValues(v, address(vault), X2);
+        _fails(
+            IVaultErrors.NoOffer.selector,
+            X2,
+            abi.encodeCall(vault.buyPosition, (X1, e.externalEuint64At(0), e.externalEuint64At(1), e.inputProof()))
+        );
+    }
+
+    /// @dev The buyer takes the date and the asset of the loan: it has no loan here, or one with both the same.
+    function test_a_loan_is_bought_with_the_same_date_and_the_same_asset() public {
+        _register(X1, 0, 50 * M);
+        uint256 snapshot = vm.snapshotState();
+        _registerAt(X2, 1, M, 0, due);
+        _offer(X1, X2, M);
+        _fails(IVaultErrors.DifferentTerms.selector, X2, _purchase(X2, X1));
+        vm.revertToState(snapshot);
+        _registerAt(X2, 0, M, 0, due + 1);
+        _offer(X1, X2, M);
+        _fails(IVaultErrors.DifferentTerms.selector, X2, _purchase(X2, X1));
+        vm.revertToState(snapshot);
+        _register(X2, 0, M);
+        _offer(X1, X2, M);
+        _send("buyPosition", X2, _purchase(X2, X1));
+    }
+
+    function _purchase(address buyer, address seller) private returns (bytes memory) {
+        TypedValue[] memory v = new TypedValue[](2);
+        (v[0], v[1]) = (tvUint64(ALL), tvUint64(0));
+        EncryptedInput memory e = encryptValues(v, address(vault), buyer);
+        return
+            abi.encodeCall(vault.buyPosition, (seller, e.externalEuint64At(0), e.externalEuint64At(1), e.inputProof()));
+    }
+
+    /// @dev While the chain waits for the proof that the seat of the buyer is empty, it cannot fill it. To the second.
+    function test_a_seat_that_is_closing_buys_nothing() public {
+        _register(X1, 0, 50 * M);
+        _offer(X1, X2, M);
+        _send("requestClose", FUND, abi.encodeCall(vault.requestClose, (Rank.Junior, X2)));
+        uint256 until = block.timestamp + vault.delays().proofWindow;
+        bytes memory buy = _purchase(X2, X1);
+        vm.warp(until);
+        vm.prank(X2);
+        (bool ok, bytes memory out) = address(vault).call(buy);
+        assertFalse(ok);
+        assertEq(out, abi.encodeWithSelector(IVaultErrors.TooEarly.selector, until + 1));
+        vm.warp(until + 1);
+        _send("buyPosition", X2, buy);
+    }
+
+    /// @dev A lender paid by a partial sale leaves the line of the late ones. Whoever buys what is left of its loan stays out of
+    ///      the line only if it has nothing of its own in it.
+    function test_the_turn_of_a_late_lender_follows_its_own_loan() public {
+        _lendAt(L1, 100 * M, 0, due + 60 days);
+        _register(X1, 0, 50 * M);
+        _register(X2, 0, 5 * M);
+        _seat(Rank.Junior, X3);
+        assertTrue(_declareOverdue(Rank.Junior, X1));
+        _invite(L1, B1);
+        _bid(B1, 65 * M);
+        _tallyBids();
+        assertTrue(_settlePart());
+        assertTrue(vault.position(Rank.Junior, X1).served);
+        uint256 snapshot = vm.snapshotState();
+        _offer(X1, X3, M);
+        _send("buyPosition", X3, _purchase(X3, X1));
+        assertTrue(vault.position(Rank.Junior, X3).served);
+        assertEq(vault.position(Rank.Junior, X3).due, due);
+        vm.revertToState(snapshot);
+        _offer(X1, X2, M);
+        _send("buyPosition", X2, _purchase(X2, X1));
+        assertFalse(vault.position(Rank.Junior, X2).served);
+    }
+
+    // ---------------------------------------------------------------- prices
+
+    /// @dev Under this price, one unit of cash is more units of the asset than the 16 bits of the factor can say.
+    function test_the_lowest_price_is_the_first_one_that_fits() public {
+        assertLe(Math.ceilDiv(Risk.PRICE_UNIT, Risk.MIN_UNIT_PRICE), 1 << 16);
+        assertGt(Math.ceilDiv(Risk.PRICE_UNIT, Risk.MIN_UNIT_PRICE - 1), 1 << 16);
+        AssetConfig[3] memory a = _assets();
+        MockFeed feed = new MockFeed(9, int256(Risk.MIN_UNIT_PRICE)); // with 9 decimals the answer is the price itself
+        a[0].feed = feed;
+        FiligraneFactory f = new FiligraneFactory(cash, a, _delays());
+        vm.prank(FUND);
+        vault = FiligraneVault(f.createVault(false));
+        (uint128 price,) = vault.priceOf(0);
+        assertEq(price, Risk.MIN_UNIT_PRICE);
+        vm.prank(X1);
+        cash.setOperator(address(vault), type(uint48).max);
+        _register(X1, 0, M);
+        feed.set(int256(Risk.MIN_UNIT_PRICE) - 1);
+        uint256 id = _propose(Rank.Junior, X1, 0, due, 0);
+        (externalEuint64 h, bytes memory p) = _enc(X1, M);
+        _fails(IVaultErrors.PriceTooLow.selector, X1, abi.encodeCall(vault.register, (id, h, p)));
     }
 }
