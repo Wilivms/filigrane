@@ -139,6 +139,7 @@ Attacks on a post-quantum account, in [PostQuantumAccount.t.sol](contracts/test/
 - A passkey or a wallet only opens with it. The site no longer offers a wallet that sends by itself, which would use its own connection. If Nym cannot be reached, the visitor can choose to go on without it in that tab, and is told that the servers then see its address. A visitor of the demo starts without it.
 - The exit of the mixnet sees which server is called, not the content (HTTPS), and not who calls. Signing out changes the exit ([cut.mjs](app/test/cut.mjs)). The two accounts of one passkey share an exit, so a node can link them, and so can two accounts used without signing out in between.
 - While it is open and looked at, the page asks the node a question that names nobody after ten quiet seconds, to notice a dead tunnel. The node sees that a page is open, not whose.
+- Just after an operation, the page reads the group of the vault it changed and the groups of this account, not all of them. The node has just received that transaction, so it already knows which account and which vault are behind this exit. The next readings take everything again.
 - The mixnet protects better when many people use it. It does not resist someone who watches the whole network for a long time.
 - It is slower and can be down. The page then stops instead of going around it.
 
