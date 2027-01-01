@@ -839,6 +839,8 @@ async function carry(s: Session, signed: Order) {
 const GUARDS = "filigrane.guards", ALL_POWERS = 7;
 const readGuards = (): Record<string, unknown> => { try { return JSON.parse(localStorage.getItem(GUARDS) ?? "{}"); } catch { return {}; } };
 const keepGuards = (all: Record<string, unknown>) => { try { localStorage.setItem(GUARDS, JSON.stringify(all)); } catch { /* private window */ } };
+/** Zama checks each encrypted amount before it leaves. Without its answer there is nothing to send. */
+const NO_PROOF = "The Zama network does not answer, so your encrypted amount was not sent. Try again in a minute.";
 const LOOKING = "You are only looking. Open a test account to act.";
 async function transact(address: Address, abi: Abi, functionName: string, args: unknown[], s = session!, { value = 0n, quick = false, least = LEAST[functionName] ?? 0n } = {}) {
   if (s.reader) throw new Error(LOOKING);
@@ -868,7 +870,7 @@ async function encryptAs(s: Session, contractAddress: Address, ...values: bigint
   if (s.reader) throw new Error(LOOKING);
   // Nothing is sent onchain here: a node or a relayer that failed once is asked again.
   for (let n = 1; ; n++) try {
-    const { encryptedValues, inputProof } = await s.sdk.encrypt({ values: values.map((v) => ({ value: v, type: "euint64" as const })), contractAddress, userAddress: s.address });
+    const { encryptedValues, inputProof } = await s.sdk.encrypt({ values: values.map((v) => ({ value: v, type: "euint64" as const })), contractAddress, userAddress: s.address }).catch((cause) => { throw new Error(NO_PROOF, { cause }); });
     return [...encryptedValues, inputProof] as Hex[];
   } catch (error) { if (n === 4) throw error; await new Promise((r) => setTimeout(r, 1_000 * n)); }
 }
