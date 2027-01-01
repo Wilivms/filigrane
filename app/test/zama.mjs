@@ -11,6 +11,7 @@ const TROUBLE = `{const f=window.fetch.bind(window);window.__trouble='';window._
   if(/zama/.test(u.host)&&/input-proof/.test(u.pathname)){window.__asked++;
     if(window.__trouble==='refuses')return new Response('{"status":"failed","error":{"label":"internal_server_error","message":"down"}}',{status:500,headers:{'content-type':'application/json'}});
     if(window.__trouble==='lost')throw new TypeError('Failed to fetch');
+    if(window.__trouble==='tunnel')throw new Error('The private connection is not available. Nothing was sent.');
     if(window.__trouble==='slow'&&r.method==='POST')await new Promise(x=>setTimeout(x,20000))}
   return f(i,o)}}`;
 await page(0, async ({ run, until, check }) => {
@@ -29,6 +30,9 @@ await page(0, async ({ run, until, check }) => {
     await check(`the service ${trouble === "lost" ? "cannot be reached" : "refuses"}, asked ${asked} times: after ${Math.round((Date.now() - from) / 1000)} s the page says "${said}"`, /^ERROR The Zama network does not answer, so your encrypted amount was not sent/.test(said) && asked > 0);
     await check("nothing left", sent === 0);
   }
+  await run("window.__trouble='tunnel'");
+  const cut = await act("Model.withdraw(0,10,()=>{})");
+  await check(`when the private connection fails, it is the one that is named: ${cut}`, /^ERROR The private connection is not available/.test(cut));
   await run("window.__trouble='slow'");
   const late = await act("Model.withdraw(0,10,()=>{})");
   await check(`twenty seconds late, it still works: ${late}`, late === "1");
