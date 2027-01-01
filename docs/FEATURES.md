@@ -24,3 +24,20 @@ Press **Lender** or **Fund** at the top. **Start now** makes accounts that last 
 | **Hidden visitor** | Attack | **Find out who is looking**, then turn on the [private connection](PRIVATE-CONNECTION.md), and look again. See the [routing report](ROUTING-REPORT.md) |
 
 The waiting times are those of the demo. The standard vaults give the fund a full day. A normal wallet works too, with your own test gas.
+
+## When something breaks
+
+Each line is a test in a real browser. One wish makes one loan, whatever happens.
+
+| What goes wrong | What the visitor gets | Test |
+|---|---|---|
+| Two clicks, a third one, then Enter | One loan | [failures.mjs](../app/test/failures.mjs) |
+| The tab closes before or after any of the three transactions of a loan | The accounts come back with the tab. The loan is there, or the offer still is | same |
+| The same accounts in two tabs, which lend at the same second | Two loans, and both tabs read the same total | same |
+| The node sends errors or empty pages to half of the questions | The loan goes on, or the page gives the button back | same |
+| The loan leaves and no answer comes back | The page does not say that nothing moved: it sends to Activity | same |
+| Zama's service refuses an encrypted amount, or cannot be reached | After 30 to 40 seconds the page says so, and nothing was sent. Twenty seconds late, it works | [zama.mjs](../app/test/zama.mjs), on the live network |
+| Zama's service does not decrypt | The page offers to try again | [page.mjs](../app/test/page.mjs) |
+| The private connection is cut, or Nym is blocked | The page says so, and sends nothing around it | [cut.mjs](../app/test/cut.mjs), [blocked.mjs](../app/test/blocked.mjs) |
+| A slow phone draws the page seconds before its program | A button pressed meanwhile works when the program is there | [page.mjs](../app/test/page.mjs) |
+| The guardian stops | The page says that it is silent | [letters.mjs](../app/test/letters.mjs) |
