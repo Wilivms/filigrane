@@ -33,7 +33,11 @@ const MOST = 20;
 /** Blocks of history asked at most: public nodes of BSC keep and serve about 10,000, a little more than an hour. */
 const LOGS = 9_000, ROUND = 500;
 
+/** The price a guardian offers: what the node advises, but never under what every validator takes. Its orders leave when time counts. */
+export const fair = (advised: bigint, lowest: bigint) => (advised > lowest ? advised : lowest);
 export interface Place {
+  /** The lowest price of gas that every validator takes. On BSC testnet 2 of 10 take less than 0.1 gwei (1 January 2027), and the public node advises 0.06. */
+  lowest: bigint;
   rpcUrl: string;
   chain: Chain;
   /** As the library of Zama describes this chain. */
@@ -138,7 +142,7 @@ export class Watcher {
       kept: kept.map((_, k) => Number(kept[(Number(lastKept) + kept.length - k) % kept.length]!.at)),
       paid: { ...(sale[6] as bigint[]).map(Number) }, owed: { ...(sale[5] as bigint[]).map(Number) }, collected: { ...collected },
       guard: guardOf && guardOf.vault.toLowerCase() === vault.toLowerCase() ? { until: Number(guardOf.until), powers: Number(guardOf.powers) } : null,
-      guardNonce: guardOf ? Number(guardOf.nonce) : 0, nonce: Number(nonce!.result), price: BigInt(price!.result), handles: { claims, verdict: (verdict as Hex[]).slice(0, 2) },
+      guardNonce: guardOf ? Number(guardOf.nonce) : 0, nonce: Number(nonce!.result), price: fair(BigInt(price!.result), this.place.lowest), handles: { claims, verdict: (verdict as Hex[]).slice(0, 2) },
       ...this.known(claims), knownFrom: this.knownFrom,
     });
   }

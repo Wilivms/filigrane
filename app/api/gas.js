@@ -13,9 +13,10 @@ const transport = http("https://bsc-testnet-rpc.publicnode.com", { retryCount: 3
 const client = createPublicClient({ chain: bscTestnet, transport });
 /** The first node sometimes refuses a transaction because it is full, so both get the same signed one. */
 const nodes = [client, createPublicClient({ chain: bscTestnet, transport: http("https://bsc-testnet.bnbchain.org", { retryCount: 1 }) })];
+/** At 0.1 gwei every validator of BSC testnet takes it. The public node advises less, which 8 of 10 refuse. */
 async function send(account, to, nonce) {
   const wallet = createWalletClient({ account, chain: bscTestnet, transport });
-  const serializedTransaction = await wallet.signTransaction(await wallet.prepareTransactionRequest({ to, value: GIFT, gas: 21_000n, nonce }));
+  const serializedTransaction = await wallet.signTransaction(await wallet.prepareTransactionRequest({ to, value: GIFT, gas: 21_000n, nonce, gasPrice: 100_000_000n }));
   const answers = await Promise.allSettled(nodes.map((n) => n.sendRawTransaction({ serializedTransaction })));
   const taken = answers.find((a) => a.status === "fulfilled");
   if (!taken) throw answers[0].reason;

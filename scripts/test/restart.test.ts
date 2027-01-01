@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { privateKeyToAccount } from "viem/accounts";
-import { Watcher, type Memory } from "../src/guardian/beat.js";
+import { fair, Watcher, type Memory } from "../src/guardian/beat.js";
 import { place } from "../src/guardian/place.js";
 import { settingsFrom } from "../src/guardian/rules.js";
 
@@ -32,4 +32,10 @@ test("the range fits in what a public node serves, wherever the chain is", async
     const [, body] = await asked(head), [{ fromBlock }] = JSON.parse(body!).find((c: { method: string }) => c.method === "eth_getLogs").params, from = Number(fromBlock);
     assert.ok(from >= 0 && head - from <= 9_000 && (from === 0 || head - from >= 8_000), `${head} asks from ${from}`);
   }
+});
+
+test("an order is never offered at a price that most validators refuse", async () => {
+  const { lowest } = await place(97, "http://node.example", 300);
+  assert.equal(fair(60_000_000n, lowest), 100_000_000n);
+  assert.equal(fair(3_000_000_000n, lowest), 3_000_000_000n);
 });
