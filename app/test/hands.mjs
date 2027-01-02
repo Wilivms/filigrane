@@ -12,6 +12,7 @@ if (!rpc) throw new Error("Run it on a local node.");
 const hands = (width, height) => async ({ run, until, check, click, cdp }) => {
   const phone = width < 700, tag = phone ? "phone" : "computer", main = "document.querySelector('main').innerText";
   await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: phone });
+  await sleep(1_500); // while Chrome changes the size of its window, a click lands beside the button
   let shots = 0;
   const shot = async () => { if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/hands-${tag}-${++shots}.png`, Buffer.from((await cdp("Page.captureScreenshot")).data, "base64")); };
   const see = async (what, code, seconds = 60) => { const ok = await check(`${tag}: ${what}`, until(code, seconds)); await shot(); if (!ok) { console.log("    ", await run("JSON.stringify({loans:Model.db.loans.map(l=>[l.who===Model.ME.lender,l.claim,l.rank]),tenders:Model.db.tenders,cash:Model.db.cash})")); console.log(`     ${(await run(main)).replace(/\s+/g, " ").slice(0, 900)}`); throw new Error("the visitor is stuck"); } };

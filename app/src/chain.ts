@@ -620,6 +620,8 @@ const amount = (handle: string) => dollars(value(handle));
 interface Vault { id: Address; borrower: Address; state: (typeof VAULT_STATES)[number]; raw: any }
 const db: any = { loans: [], offers: [], ops: [], assets: ["BTC", "ETH", "BNB"], cash: { lender: null, fund: null }, exc: null, sale: null, past: null, reading: null, later: 0, forMe: [], payouts: [], votes: [], tenders: [], parts: [], vaults: 0, operations: 0, books: null, nap: { vote: null, sale: null }, delays: {} };
 let vaults: Vault[] = [];
+/** Offers that this page has taken. One attempt each: they leave the page with the answer, before the chain is read again. */
+const taken = new Set<string>();
 /** While looking as an account of the demo: the vaults that are not listed. Their votes and sales are public, so they still show. */
 let around: Vault[] = [];
 /** Vaults opened by this page, known before the next reading of the chain. */
@@ -784,7 +786,7 @@ async function arrange(at: Session | null, look: ReturnType<typeof from> = read,
   if (!viewing?.role) db.operations = vaults.reduce((n, v) => n + Number(v.raw.opsCount), 0);
   const now = Date.now();
   db.loans = vaults.filter((v) => v.state === "open" || v.state === "confirming" || (v.state !== "settled" && v.raw.lot?.[0])).flatMap((v) => v.raw.positions.filter((p: any) => p.due > 0).map((p: any) => ({ id: `${v.id}${p.rank}${p.who}`, v: v.id, who: p.who, rank: p.rank === 0 ? 1 : 2, claim: amount(p.claim), reserve: p.rank === 2 ? amount(p.reserve) : null, due: p.due * 1000, accepts: v.raw.accepts, declared: declarationOf(v, p.who), alarm: alarmOf(v, p), told: p.rank === 0 ? toldOf(v) : null, alone: v.raw.positions.filter((q: any) => q.rank === 0).length === 1, sale: p.offer && BigInt(p.offer.buyer) !== 0n ? { buyer: p.offer.buyer, price: amount(p.offer.price) } : null })));
-  db.offers = vaults.filter((v) => v.state === "open").flatMap((v) => v.raw.terms.filter((t: any) => !t.used && t.due * 1000 > now).map((t: any) => { const rate = value(t.interestBps); return { id: `${v.id}${t.n}`, n: t.n, v: v.id, to: t.lender, accepts: v.raw.accepts, rank: t.rank === 0 ? 1 : 2, days: Math.max(1, Math.round((t.due * 1000 - now) / 864e5)), due: t.due * 1000, rate: rate === undefined ? null : Number(rate) / 100 }; }));
+  db.offers = vaults.filter((v) => v.state === "open").flatMap((v) => v.raw.terms.filter((t: any) => !t.used && !taken.has(`${v.id}${t.n}`) && t.due * 1000 > now).map((t: any) => { const rate = value(t.interestBps); return { id: `${v.id}${t.n}`, n: t.n, v: v.id, to: t.lender, accepts: v.raw.accepts, rank: t.rank === 0 ? 1 : 2, days: Math.max(1, Math.round((t.due * 1000 - now) / 864e5)), due: t.due * 1000, rate: rate === undefined ? null : Number(rate) / 100 }; }));
   db.ops = vaults.flatMap((v) => v.raw.operations.map((o: any) => { const units = value(o.amount), out = value(o.outcome); return { id: `${v.id}${o.n}`, n: o.n, at: o.timestamp * 1000, v: v.id, who: o.actor, to: BigInt(o.counterparty) === 0n ? null : o.counterparty, kind: KINDS[o.kind], amt: o.asset === NO_ASSET || units === undefined ? dollars(units) : usd(o.asset, units, v.raw.prices[o.asset][0]), out: out === undefined ? null : Number(out), handle: o.amount }; })).sort((a: any, b: any) => b.at - a.at);
   /** Positions other lenders offer to this account. */
   db.forMe = vaults.filter((v) => v.state === "open").flatMap((v) => v.raw.positions.filter((p: any) => p.offer && same(p.offer.buyer, account)).map((p: any) => ({ id: `${v.id}${p.who}`, v: v.id, who: p.who, price: amount(p.offer.price), gets: value(p.claim) === undefined || value(p.reserve) === undefined ? null : dollars(value(p.claim)! + value(p.reserve)!), due: p.due * 1000 })));
@@ -1076,6 +1078,7 @@ async function operate(vault: Address, step: Step, name: string, args: unknown[]
   const encrypted = await encrypt(vault, ...values);
   step("Confirming onchain");
   const receipt = await transact(vault, vaultAbi, name, [...args, ...encrypted]);
+  if (name === "lend" || name === "register") taken.add(`${vault}${args[0]}`);
   const log = receipt.logs.filter((l) => same(l.address, vault)).map((l) => { try { return decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }) as any; } catch { return null; } }).find((e) => e?.eventName === "OperationRecorded");
   let outcome = 1, fresh: Promise<void> | null = null;
   if (log) {
@@ -1090,6 +1093,7 @@ async function operate(vault: Address, step: Step, name: string, args: unknown[]
     })();
     if (net.on) urgent = reading.catch(() => {}).finally(() => { urgent = null; void reread(true).catch(() => {}); });
     await reading;
+    db.offers = db.offers.filter((o: any) => !taken.has(o.id));
     if (!clear.has(log.args.outcome)) throw new Error("The transaction went through, but its outcome cannot be read yet. See Activity.");
     outcome = Number(clear.get(log.args.outcome));
   }
